@@ -27,8 +27,11 @@ func TestConfigureSystemTrayDesktopApp(t *testing.T) {
 	if app.trayMenu == nil {
 		t.Fatalf("expected tray menu to be configured")
 	}
-	if len(app.trayMenu.Items) != 2 {
-		t.Fatalf("expected two tray menu items, got %d", len(app.trayMenu.Items))
+	if len(app.trayMenu.Items) != 1 {
+		t.Fatalf("expected one tray menu item, got %d", len(app.trayMenu.Items))
+	}
+	if app.trayWindow != window {
+		t.Fatalf("expected tray window to be wired to the main window")
 	}
 
 	setTrayIcon(theme.VariantDark)
@@ -37,14 +40,6 @@ func TestConfigureSystemTrayDesktopApp(t *testing.T) {
 	}
 
 	app.trayMenu.Items[0].Action()
-	if window.showCalls != 1 {
-		t.Fatalf("expected show action to show window once, got %d", window.showCalls)
-	}
-	if window.focusCalls != 1 {
-		t.Fatalf("expected show action to request focus once, got %d", window.focusCalls)
-	}
-
-	app.trayMenu.Items[1].Action()
 	if quitCalls != 1 {
 		t.Fatalf("expected quit action callback once, got %d", quitCalls)
 	}

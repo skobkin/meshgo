@@ -19,12 +19,13 @@ func configureSystemTray(fyApp fyne.App, window fyne.Window, initialVariant fyne
 		desk.SetSystemTrayIcon(resources.TrayIconResource(variant))
 	}
 	setTrayIcon(initialVariant)
+	// SetSystemTrayWindow (Fyne 2.7+) makes a left-click on the tray icon show
+	// the main window directly on Windows / macOS / most Linux desktops, while
+	// a right-click opens the menu below. Less-compliant Linux DEs ignore the
+	// left-tap binding and fall back to opening the menu; in that case the
+	// user has to relaunch without --start-hidden to reach the window.
+	desk.SetSystemTrayWindow(window)
 	desk.SetSystemTrayMenu(fyne.NewMenu("meshgo",
-		fyne.NewMenuItem("Show", func() {
-			appLogger.Debug("system tray show action invoked")
-			window.Show()
-			window.RequestFocus()
-		}),
 		fyne.NewMenuItem("Quit", func() {
 			appLogger.Debug("system tray quit action invoked")
 			quit()

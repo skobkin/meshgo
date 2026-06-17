@@ -39,8 +39,9 @@ func (a *appRunWindowSpy) NewWindow(title string) fyne.Window {
 
 type trayAppSpy struct {
 	fyne.App
-	trayMenu *fyne.Menu
-	trayIcon fyne.Resource
+	trayMenu   *fyne.Menu
+	trayIcon   fyne.Resource
+	trayWindow fyne.Window
 }
 
 func (a *trayAppSpy) SetSystemTrayMenu(menu *fyne.Menu) {
@@ -51,7 +52,9 @@ func (a *trayAppSpy) SetSystemTrayIcon(icon fyne.Resource) {
 	a.trayIcon = icon
 }
 
-func (a *trayAppSpy) SetSystemTrayWindow(fyne.Window) {}
+func (a *trayAppSpy) SetSystemTrayWindow(w fyne.Window) {
+	a.trayWindow = w
+}
 
 type windowSpy struct {
 	fyne.Window
