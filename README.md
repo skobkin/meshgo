@@ -1,3 +1,6 @@
+> [!WARNING]
+> For reasons beyond my control, project development has been frozen for who knows how long.
+
 # MeshGo
 
 [![build status](https://ci.skobk.in/api/badges/5/status.svg?events=push%2Ctag)](https://ci.skobk.in/repos/5)
