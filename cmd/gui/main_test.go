@@ -1,6 +1,24 @@
 package main
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+
+	"fyne.io/fyne/v2"
+)
+
+func TestAppMetadata(t *testing.T) {
+	got := appMetadata("1.2.3")
+	want := fyne.AppMetadata{
+		ID:         "meshgo",
+		Name:       "meshgo",
+		Version:    "1.2.3",
+		Migrations: map[string]bool{"fyneDo": true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("expected %+v, got %+v", want, got)
+	}
+}
 
 func TestParseLaunchOptions(t *testing.T) {
 	tests := []struct {

@@ -25,9 +25,25 @@ import (
 const alreadyRunningMessage = "meshgo is already running for this user.\nClose the existing instance before starting another copy."
 
 func main() {
+	// Must precede every Fyne app creation, including the already-running dialog.
+	fyneapp.SetMetadata(appMetadata(app.BuildVersion()))
+
 	if err := run(); err != nil {
 		slog.Error("run gui app", "error", err)
 		os.Exit(1)
+	}
+}
+
+// appMetadata describes the app to Fyne.
+//
+// The fyneDo migration is safe to declare because goroutines only access the UI
+// through fyne.Do. With it on, fyne.DoAndWait on the UI thread deadlocks.
+func appMetadata(version string) fyne.AppMetadata {
+	return fyne.AppMetadata{
+		ID:         app.Name,
+		Name:       app.Name,
+		Version:    version,
+		Migrations: map[string]bool{"fyneDo": true},
 	}
 }
 

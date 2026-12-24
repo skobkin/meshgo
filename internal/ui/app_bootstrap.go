@@ -5,11 +5,12 @@ import (
 	fyneapp "fyne.io/fyne/v2/app"
 	"fyne.io/fyne/v2/container"
 
+	"github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/resources"
 )
 
 var newFyneApp = func() fyne.App {
-	return fyneapp.NewWithID("meshgo")
+	return fyneapp.NewWithID(app.Name)
 }
 
 func runWithApp(dep RuntimeDependencies, fyApp fyne.App) error {
