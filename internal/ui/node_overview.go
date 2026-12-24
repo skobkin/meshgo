@@ -775,7 +775,7 @@ func showNodeOverviewModal(
 
 	content, stopFn := newNodeOverviewContent(opts)
 	stop = stopFn
-	modal = widget.NewModalPopUp(content, window.Canvas())
+	modal = widget.NewModalPopUp(container.NewPadded(content), window.Canvas())
 	modal.Resize(fyne.NewSize(760, 560))
 	modal.Show()
 }

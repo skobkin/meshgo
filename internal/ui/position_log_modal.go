@@ -41,7 +41,7 @@ func showPositionLogModal(window fyne.Window, dep RuntimeDependencies, node doma
 	body := container.NewStack(loading)
 	closeButton := widget.NewButton("Close", nil)
 	content := container.NewBorder(nil, closeButton, nil, nil, body)
-	modal := widget.NewModalPopUp(content, window.Canvas())
+	modal := widget.NewModalPopUp(container.NewPadded(content), window.Canvas())
 	closeButton.OnTapped = modal.Hide
 	modal.Resize(fyne.NewSize(1040, 560))
 	modal.Show()

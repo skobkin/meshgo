@@ -174,7 +174,7 @@ func showTracerouteModal(
 		}
 	}()
 
-	modal = widget.NewModalPopUp(scroll, window.Canvas())
+	modal = widget.NewModalPopUp(container.NewPadded(scroll), window.Canvas())
 	modal.Resize(fyne.NewSize(740, 520))
 	modal.Show()
 }

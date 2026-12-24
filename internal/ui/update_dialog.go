@@ -107,7 +107,7 @@ func showUpdateDialog(
 		changelogScroll,
 	)
 
-	updateDialog = widget.NewModalPopUp(content, window.Canvas())
+	updateDialog = widget.NewModalPopUp(container.NewPadded(content), window.Canvas())
 	updateDialog.Resize(fyne.NewSize(760, 520))
 	updateDialogLogger.Info(
 		"showing update dialog",

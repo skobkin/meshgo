@@ -75,12 +75,13 @@ func showReactionPicker(fyneCanvas fyne.Canvas, anchor fyne.Position, onPick fun
 		fyneCanvas.RemoveShortcut(escShortcut)
 	}
 
-	popup = widget.NewPopUp(newReactionPickerContent(func(emoji string) {
+	picker := newReactionPickerContent(func(emoji string) {
 		dismiss()
 		if onPick != nil {
 			onPick(emoji)
 		}
-	}), fyneCanvas)
+	})
+	popup = widget.NewPopUp(container.NewPadded(picker), fyneCanvas)
 
 	fyneCanvas.AddShortcut(escShortcut, func(fyne.Shortcut) {
 		dismiss()
