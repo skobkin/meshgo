@@ -250,21 +250,28 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		if applyingForm.Load() {
 			return
 		}
+		// Enforcement can change the form, so it has to run before the comparison.
+		updateFieldAvailability()
 		mu.Lock()
 		dirty = readFormValues() != baselineFormValues
 		mu.Unlock()
 		updateButtons()
 	}
 
+	// applyBaseline shows loaded settings. The page can still be dirty afterwards:
+	// enforced TLS differs from a device that has it off.
+	applyBaseline := func(settings app.NodeMQTTSettings) {
+		applyForm(settings)
+		markDirty()
+	}
+
 	applyLoadedSettings := func(next app.NodeMQTTSettings) {
 		mu.Lock()
 		baseline = cloneNodeMQTTSettings(next)
 		baselineFormValues = nodeMQTTFormValuesFromSettings(baseline)
-		dirty = false
 		settings := cloneNodeMQTTSettings(baseline)
 		mu.Unlock()
-		applyForm(settings)
-		updateButtons()
+		applyBaseline(settings)
 	}
 
 	buildSettingsFromForm := func(target app.NodeSettingsTarget) (app.NodeMQTTSettings, error) {
@@ -419,11 +426,9 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		nodeSettingsTabLogger.Info("node MQTT settings edit canceled", "page_id", pageID)
 		mu.Lock()
 		settings := cloneNodeMQTTSettings(baseline)
-		dirty = false
 		mu.Unlock()
-		applyForm(settings)
+		applyBaseline(settings)
 		controls.SetStatus("Local edits reverted.", 1, 1)
-		updateButtons()
 	}
 
 	saveButton.OnTapped = func() {
@@ -495,14 +500,12 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 				}
 				baseline = cloneNodeMQTTSettings(settings)
 				baselineFormValues = nodeMQTTFormValuesFromSettings(baseline)
-				dirty = false
 				applied := cloneNodeMQTTSettings(baseline)
 				mu.Unlock()
 
-				applyForm(applied)
+				applyBaseline(applied)
 				nodeSettingsTabLogger.Info("saved node MQTT settings", "page_id", pageID, "node_id", target.NodeID)
 				controls.SetStatus("Saved MQTT settings.", 3, 3)
-				updateButtons()
 			})
 		}(next)
 	}
