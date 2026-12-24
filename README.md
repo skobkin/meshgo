@@ -13,6 +13,10 @@ It focuses on a practical GUI for connecting to nodes, browsing network data, an
 
 Check [Releases](https://git.skobk.in/skobkin/meshgo/releases) section for latest downloads available.
 
+Linux builds support both X11 and Wayland. They need the Wayland client and xkbcommon libraries at runtime
+(`libwayland-client`, `libwayland-cursor`, `libwayland-egl`, `libxkbcommon`), which most desktop distributions
+already include.
+
 > [!NOTE]
 > Releases are hosted on my private [Forgejo](https://en.wikipedia.org/wiki/Forgejo) instance,
 > Github is used only to mirror the source code for better availability.
