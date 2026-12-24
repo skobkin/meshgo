@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"maps"
 	"testing"
 
 	"fyne.io/fyne/v2"
@@ -39,7 +40,7 @@ func TestResolveRelayNodeDisplayNameByLastByte_UniqueMatch(t *testing.T) {
 	store.Upsert(domain.Node{NodeID: "!111111aa", LongName: "Relay Alpha"})
 	store.Upsert(domain.Node{NodeID: "!222222bb", LongName: "Relay Beta"})
 
-	resolve := resolveRelayNodeDisplayNameByLastByte(store)
+	resolve := singleRelayName(resolveRelayNodeDisplayNames(store))
 	if resolve == nil {
 		t.Fatalf("expected non-nil resolver")
 	}
@@ -54,13 +55,41 @@ func TestResolveRelayNodeDisplayNameByLastByte_AmbiguousMatchReturnsEmpty(t *tes
 	store.Upsert(domain.Node{NodeID: "!111111aa", LongName: "Relay Alpha"})
 	store.Upsert(domain.Node{NodeID: "!222222aa", LongName: "Relay Beta"})
 
-	resolve := resolveRelayNodeDisplayNameByLastByte(store)
+	resolve := singleRelayName(resolveRelayNodeDisplayNames(store))
 	if resolve == nil {
 		t.Fatalf("expected non-nil resolver")
 	}
 
 	if got := resolve(0xaa); got != "" {
 		t.Fatalf("expected empty relay display for ambiguous byte, got %q", got)
+	}
+}
+
+func TestResolveRelayNodeDisplayNames_BulkMatchesSingle(t *testing.T) {
+	store := domain.NewNodeStore()
+	store.Upsert(domain.Node{NodeID: "!111111aa", LongName: " Relay Alpha "})
+	store.Upsert(domain.Node{NodeID: "!222222bb", LongName: "Relay Beta"})
+	store.Upsert(domain.Node{NodeID: "!333333bb", LongName: "Relay Gamma"})
+	store.Upsert(domain.Node{NodeID: "!444444cc"})
+	store.Upsert(domain.Node{NodeID: "!55555500", LongName: "Zero"})
+	store.Upsert(domain.Node{NodeID: "bogus-dd", LongName: "Not canonical"})
+	bulk := resolveRelayNodeDisplayNames(store)
+	single := singleRelayName(bulk)
+
+	relayNodes := []uint32{0x1aa}
+	for relayByte := range uint32(256) {
+		relayNodes = append(relayNodes, relayByte)
+	}
+	names := bulk(relayNodes)
+
+	for _, relayNode := range relayNodes {
+		if got, want := names[relayNode], single(relayNode); got != want {
+			t.Fatalf("relay %#x: bulk %q, single %q", relayNode, got, want)
+		}
+	}
+	want := map[uint32]string{0xaa: "Relay Alpha", 0x1aa: "Relay Alpha", 0xcc: "!444444cc"}
+	if !maps.Equal(names, want) {
+		t.Fatalf("unexpected relay names: %v", names)
 	}
 }
 

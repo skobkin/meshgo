@@ -36,6 +36,7 @@ func (s *NodeStore) Start(ctx context.Context, b bus.MessageBus) {
 	coreSub := b.Subscribe(bus.TopicNodeCore)
 	positionSub := b.Subscribe(bus.TopicNodePosition)
 	telemetrySub := b.Subscribe(bus.TopicNodeTelemetry)
+	go s.publishChanges(ctx, b)
 	go func() {
 		defer b.Unsubscribe(coreSub, bus.TopicNodeCore)
 		defer b.Unsubscribe(positionSub, bus.TopicNodePosition)
@@ -269,16 +270,22 @@ func (s *NodeStore) SnapshotSorted() []Node {
 	return out
 }
 
+// Visit calls visit for every node, in no particular order. The store is locked
+// for reading meanwhile, so visit must not call back into it.
+func (s *NodeStore) Visit(visit func(Node)) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, node := range s.nodes {
+		visit(node)
+	}
+}
+
 func (s *NodeStore) Get(nodeID string) (Node, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	node, ok := s.nodes[nodeID]
 
 	return node, ok
-}
-
-func (s *NodeStore) Changes() <-chan struct{} {
-	return s.changes
 }
 
 func (s *NodeStore) Reset() {
@@ -292,5 +299,24 @@ func (s *NodeStore) notify() {
 	select {
 	case s.changes <- struct{}{}:
 	default:
+	}
+}
+
+// publishChanges is the only consumer of the coalescing changes signal. The store
+// never publishes from Upsert, Load, Reset or its own bus handler: the bus broker
+// blocks while a subscriber buffer is full, so a handler that publishes could
+// deadlock the whole bus during a burst. A signal raised before Start stays
+// buffered and is published once this goroutine runs.
+func (s *NodeStore) publishChanges(ctx context.Context, b bus.MessageBus) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.changes:
+			if ctx.Err() != nil {
+				return
+			}
+			b.Publish(bus.TopicNodeStoreChanged, NodeStoreChanged{})
+		}
 	}
 }

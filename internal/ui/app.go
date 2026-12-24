@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	meshapp "github.com/skobkin/meshgo/internal/app"
-	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
 
@@ -41,12 +40,4 @@ func currentConnStatus(dep RuntimeDependencies) (busmsg.ConnectionStatus, bool) 
 	}
 
 	return dep.Data.CurrentConnStatus()
-}
-
-func nodeChanges(store *domain.NodeStore) <-chan struct{} {
-	if store == nil {
-		return nil
-	}
-
-	return store.Changes()
 }

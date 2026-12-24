@@ -43,9 +43,9 @@ func buildMainView(
 		dep.Data.ChatStore,
 		dep.Actions.Sender,
 		resolveNodeDisplayName(dep.Data.NodeStore),
-		resolveRelayNodeDisplayNameByLastByte(dep.Data.NodeStore),
+		resolveRelayNodeDisplayNames(dep.Data.NodeStore),
 		dep.Data.LocalNodeID,
-		nodeChanges(dep.Data.NodeStore),
+		dep.Data.Bus,
 		dep.Data.LastSelectedChat,
 		dmOpenRequests,
 		dep.Actions.OnChatSelected,
@@ -75,7 +75,7 @@ func buildMainView(
 			showNodeOverviewModal(window, dep, node, switchToChats, openDMChat)
 		}
 	}
-	nodesTab := newNodesTabWithActions(dep.Data.NodeStore, dep.Data.LocalNodeID, DefaultNodeRowRenderer(), NodesTabActions{
+	nodesTab := newNodesTabWithActions(dep.Data.NodeStore, dep.Data.Bus, dep.Data.LocalNodeID, DefaultNodeRowRenderer(), NodesTabActions{
 		OnNodeSecondaryTapped: func(node domain.Node, position fyne.Position) {
 			showNodeContextMenu(
 				window.Canvas(),
@@ -88,6 +88,7 @@ func buildMainView(
 	})
 	mapTab := newMapTab(
 		dep.Data.NodeStore,
+		dep.Data.Bus,
 		dep.Data.LocalNodeID,
 		dep.Data.Paths,
 		dep.Data.Config.UI.MapViewport,

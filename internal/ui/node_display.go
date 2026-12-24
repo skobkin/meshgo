@@ -17,35 +17,56 @@ func resolveNodeDisplayName(store *domain.NodeStore) func(string) string {
 	}
 }
 
-func resolveRelayNodeDisplayNameByLastByte(store *domain.NodeStore) func(uint32) string {
+// relayNamesResolver returns the names of several relay nodes, keyed by the values
+// passed in. A relay is named only if exactly one node ID ends in its last byte;
+// the others are absent from the result.
+type relayNamesResolver func(relayNodes []uint32) map[uint32]string
+
+func resolveRelayNodeDisplayNames(store *domain.NodeStore) relayNamesResolver {
 	if store == nil {
 		return nil
 	}
 
-	return func(relayNode uint32) string {
-		relayByte := relayNode & 0xff
-		if relayByte == 0 {
-			return ""
+	return func(relayNodes []uint32) map[uint32]string {
+		var wanted [256]bool
+		for _, relayNode := range relayNodes {
+			wanted[relayNode&0xff] = true
 		}
+		// Zero means the relay is unknown.
+		wanted[0] = false
 
-		var matched domain.Node
-		matchCount := 0
-		for _, node := range store.SnapshotSorted() {
+		var (
+			matches [256]int
+			matched [256]string
+		)
+		store.Visit(func(node domain.Node) {
 			nodeByte, ok := domain.NodeIDLastByte(node.NodeID)
-			if !ok || nodeByte != relayByte {
-				continue
+			if !ok || !wanted[nodeByte] {
+				return
 			}
-			matched = node
-			matchCount++
-			if matchCount > 1 {
-				return ""
+			matches[nodeByte]++
+			matched[nodeByte] = domain.NodeDisplayName(node)
+		})
+
+		names := make(map[uint32]string, len(relayNodes))
+		for _, relayNode := range relayNodes {
+			if relayByte := relayNode & 0xff; matches[relayByte] == 1 {
+				names[relayNode] = strings.TrimSpace(matched[relayByte])
 			}
-		}
-		if matchCount != 1 {
-			return ""
 		}
 
-		return strings.TrimSpace(domain.NodeDisplayName(matched))
+		return names
+	}
+}
+
+// singleRelayName looks up one relay at a time; it is nil when resolve is.
+func singleRelayName(resolve relayNamesResolver) func(uint32) string {
+	if resolve == nil {
+		return nil
+	}
+
+	return func(relayNode uint32) string {
+		return resolve([]uint32{relayNode})[relayNode]
 	}
 }
 

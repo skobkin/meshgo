@@ -186,6 +186,10 @@ type NodeTelemetry struct {
 	UpdatedAt          time.Time
 }
 
+// NodeStoreChanged tells subscribers that the node store has already applied a
+// change and should be read again.
+type NodeStoreChanged struct{}
+
 // NodeCoreUpdate carries node core data with source metadata.
 type NodeCoreUpdate struct {
 	Core       NodeCore

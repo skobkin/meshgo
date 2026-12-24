@@ -28,7 +28,7 @@ import (
 )
 
 func TestNewMapTabNilStoreShowsPlaceholder(t *testing.T) {
-	tab := newMapTab(nil, nil, meshapp.Paths{}, config.MapViewportConfig{}, config.MapDisplayConfig{}, theme.VariantDark, nil)
+	tab := newMapTab(nil, nil, nil, meshapp.Paths{}, config.MapViewportConfig{}, config.MapDisplayConfig{}, theme.VariantDark, nil)
 	_ = fynetest.NewTempWindow(t, tab)
 
 	if !hasLabelText(tab, "Map is unavailable") {
@@ -40,6 +40,7 @@ func TestNewMapTab_UsesSavedViewportWhenProvided(t *testing.T) {
 	store := domain.NewNodeStore()
 	tabObj := newMapTab(
 		store,
+		nil,
 		nil,
 		meshapp.Paths{},
 		config.MapViewportConfig{Set: true, Zoom: 6, X: 5, Y: -3},
@@ -63,6 +64,7 @@ func TestNewMapTab_DeferredWarmupShowsLoading(t *testing.T) {
 	store := domain.NewNodeStore()
 	tabObj := newMapTab(
 		store,
+		nil,
 		nil,
 		meshapp.Paths{},
 		config.MapViewportConfig{},

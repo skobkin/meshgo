@@ -8,6 +8,7 @@ const (
 	TopicNodePosition     = "node.position"
 	TopicNodeTelemetry    = "node.telemetry"
 	TopicNodeDiscovered   = "node.discovered"
+	TopicNodeStoreChanged = "node.store.changed"
 	TopicChannels         = "channels"
 	TopicTextMessage      = "text.message"
 	TopicMessageStatus    = "message.status"

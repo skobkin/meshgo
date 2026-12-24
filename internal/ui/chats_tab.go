@@ -19,6 +19,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio"
 	"github.com/skobkin/meshgo/internal/textutil"
@@ -56,9 +57,9 @@ func newChatsTab(
 	store *domain.ChatStore,
 	sender MessageSender,
 	nodeNameByID func(string) string,
-	relayNodeNameByLastByte func(uint32) string,
+	relayNodeNames relayNamesResolver,
 	localNodeID func() string,
-	nodeChanges <-chan struct{},
+	messageBus bus.MessageBus,
 	initialSelectedKey string,
 	openRequests <-chan string,
 	onChatSelected func(string),
@@ -66,6 +67,14 @@ func newChatsTab(
 	onShareChannel func(domain.Chat),
 	compactCyrillicEncodingEnabled func() bool,
 ) fyne.CanvasObject {
+	// Without a bus the node store cannot report changes, so nothing is tracked.
+	relayNodeNameByLastByte := singleRelayName(relayNodeNames)
+	var nodeNames *chatNodeNames
+	if messageBus != nil {
+		nodeNames = newChatNodeNames(nodeNameByID, relayNodeNames, localNodeID)
+		nodeNameByID = nodeNames.nameByID
+		relayNodeNameByLastByte = nodeNames.relayNameByLastByte
+	}
 	chats := store.ChatListSorted()
 	previewsByKey := chatPreviewByKey(store, chats, nodeNameByID)
 	selectedKey := strings.TrimSpace(initialSelectedKey)
@@ -742,20 +751,28 @@ func newChatsTab(
 			})
 		}
 	}()
-	if nodeChanges != nil {
+	refreshNodeLabels := func() {
+		// Most node updates change no name, and redrawing closes open tooltips.
+		if !nodeNames.changed() {
+			return
+		}
+		tooltipManager.Hide(nil)
+		previewsByKey = chatPreviewByKey(store, chats, nodeNameByID)
+		// Reaction sender names are resolved when the view is built.
+		messageView.ReactionsByTargetDeviceID = buildChatMessageView(
+			store.Messages(selectedKey), nodeNameByID, localNodeID,
+		).ReactionsByTargetDeviceID
+		chatTitle.SetText(chatTitleByKey(chats, selectedKey, nodeNameByID))
+		refreshReplyIndicator()
+		chatList.Refresh()
+		messageList.Refresh()
+	}
+	if messageBus != nil {
 		chatsLogger.Debug("starting node change listener for chat labels")
-		go func() {
-			for range nodeChanges {
-				fyne.Do(func() {
-					tooltipManager.Hide(nil)
-					previewsByKey = chatPreviewByKey(store, chats, nodeNameByID)
-					chatTitle.SetText(chatTitleByKey(chats, selectedKey, nodeNameByID))
-					refreshReplyIndicator()
-					chatList.Refresh()
-					messageList.Refresh()
-				})
-			}
-		}()
+		// The tab lives as long as the app, so the listener is never stopped.
+		listenNodeStoreChanges(messageBus, refreshNodeLabels)
+		// Catches a name that changed after it was read and before the subscription.
+		refreshNodeLabels()
 	}
 	if openRequests != nil {
 		chatsLogger.Debug("starting chat open request listener")

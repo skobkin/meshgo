@@ -15,7 +15,7 @@ import (
 )
 
 func TestNewNodesTabNilStoreShowsPlaceholder(t *testing.T) {
-	tab := newNodesTab(nil, DefaultNodeRowRenderer())
+	tab := newNodesTab(nil, nil, DefaultNodeRowRenderer())
 	_ = fynetest.NewTempWindow(t, tab)
 
 	if !hasLabelText(tab, "Nodes are unavailable") {

@@ -15,6 +15,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/resources"
 )
@@ -434,12 +435,13 @@ func maxRounded(v float64) int {
 	return n
 }
 
-func newNodesTab(store *domain.NodeStore, renderer NodeRowRenderer) fyne.CanvasObject {
-	return newNodesTabWithActions(store, nil, renderer, NodesTabActions{})
+func newNodesTab(store *domain.NodeStore, messageBus bus.MessageBus, renderer NodeRowRenderer) fyne.CanvasObject {
+	return newNodesTabWithActions(store, messageBus, nil, renderer, NodesTabActions{})
 }
 
 func newNodesTabWithActions(
 	store *domain.NodeStore,
+	messageBus bus.MessageBus,
 	localNodeID func() string,
 	renderer NodeRowRenderer,
 	actions NodesTabActions,
@@ -458,10 +460,9 @@ func newNodesTabWithActions(
 		return container.NewBorder(header, nil, nil, nil, container.NewCenter(placeholder))
 	}
 
-	allNodes := store.SnapshotSorted()
+	var allNodes, nodes []domain.Node
 	appliedFilter := ""
-	nodes := displayNodes(allNodes, appliedFilter, localNodeIDValue(localNodeID))
-	title := widget.NewLabel(nodeCountLabelText(len(allNodes), len(nodes), appliedFilter))
+	title := widget.NewLabel("")
 
 	list := widget.NewList(
 		func() int { return len(nodes) },
@@ -535,16 +536,13 @@ func newNodesTabWithActions(
 		applyFilter(text)
 	}
 
-	go func() {
-		for range store.Changes() {
-			fyne.Do(func() {
-				allNodes = store.SnapshotSorted()
-				nodes = displayNodes(allNodes, appliedFilter, localNodeIDValue(localNodeID))
-				title.SetText(nodeCountLabelText(len(allNodes), len(nodes), appliedFilter))
-				list.Refresh()
-			})
-		}
-	}()
+	reloadNodes := func() {
+		allNodes = store.SnapshotSorted()
+		applyFilter(appliedFilter)
+	}
+	// The tab lives as long as the app, so the listener is never stopped.
+	listenNodeStoreChanges(messageBus, reloadNodes)
+	reloadNodes()
 
 	header := container.NewHBox(title, layout.NewSpacer(), filterWidget)
 

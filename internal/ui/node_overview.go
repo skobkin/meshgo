@@ -13,6 +13,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio"
 	"github.com/skobkin/meshgo/internal/resources"
@@ -21,6 +22,7 @@ import (
 type nodeOverviewOptions struct {
 	Title              string
 	NodeStore          *domain.NodeStore
+	Bus                bus.MessageBus
 	NodeID             func() string
 	OnDirectMessage    func(domain.Node)
 	OnTraceroute       func(domain.Node)
@@ -180,8 +182,6 @@ func newNodeOverviewContent(opts nodeOverviewOptions) (fyne.CanvasObject, func()
 		nil,
 		scroll,
 	)
-
-	stopCh := make(chan struct{})
 
 	resolveNode := func() (domain.Node, bool) {
 		if opts.NodeID == nil || opts.NodeStore == nil {
@@ -381,37 +381,8 @@ func newNodeOverviewContent(opts nodeOverviewOptions) (fyne.CanvasObject, func()
 		setBodyCards(cards)
 	}
 
+	stop := listenNodeStoreChanges(opts.Bus, render)
 	render()
-
-	if opts.NodeStore != nil {
-		changes := opts.NodeStore.Changes()
-	drain:
-		for {
-			select {
-			case <-changes:
-			default:
-				break drain
-			}
-		}
-		go func() {
-			for {
-				select {
-				case <-stopCh:
-					return
-				case <-changes:
-					fyne.DoAndWait(render)
-				}
-			}
-		}()
-	}
-
-	stop := func() {
-		select {
-		case <-stopCh:
-		default:
-			close(stopCh)
-		}
-	}
 
 	return content, stop
 }
@@ -734,6 +705,7 @@ func showNodeOverviewModal(
 	opts := nodeOverviewOptions{
 		Title:           nodeDisplayName(node),
 		NodeStore:       dep.Data.NodeStore,
+		Bus:             dep.Data.Bus,
 		NodeID:          func() string { return nodeID },
 		ShowCloseButton: true,
 		ShowActions:     true,
@@ -784,6 +756,7 @@ func newNodeOverviewSettingsPage(dep RuntimeDependencies) fyne.CanvasObject {
 	content, _ := newNodeOverviewContent(nodeOverviewOptions{
 		Title:     "Node overview",
 		NodeStore: dep.Data.NodeStore,
+		Bus:       dep.Data.Bus,
 		NodeID: func() string {
 			return localNodeSnapshot(dep).ID
 		},

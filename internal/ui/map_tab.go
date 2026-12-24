@@ -25,6 +25,7 @@ import (
 	xwidget "fyne.io/x/fyne/widget"
 
 	meshapp "github.com/skobkin/meshgo/internal/app"
+	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/resources"
@@ -57,6 +58,7 @@ var errMapTileFound = errors.New("map tile found")
 
 func newMapTab(
 	store *domain.NodeStore,
+	messageBus bus.MessageBus,
 	localNodeID func() string,
 	paths meshapp.Paths,
 	initialViewport config.MapViewportConfig,
@@ -106,17 +108,13 @@ func newMapTab(
 		})
 		tab.autoCentered = true
 	}
+	// The tab lives as long as the app, so the listener is never stopped.
+	listenNodeStoreChanges(messageBus, func() {
+		snapshot := store.SnapshotSorted()
+		mapLogger.Debug("applying node store changes to map", "node_count", len(snapshot))
+		tab.setNodes(snapshot, false)
+	})
 	tab.setNodes(store.SnapshotSorted(), true)
-
-	go func() {
-		for range store.Changes() {
-			snapshot := store.SnapshotSorted()
-			fyne.Do(func() {
-				mapLogger.Debug("applying node store changes to map", "node_count", len(snapshot))
-				tab.setNodes(snapshot, false)
-			})
-		}
-	}()
 
 	return tab
 }

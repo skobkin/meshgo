@@ -789,16 +789,8 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 			}
 		}()
 	}
-	if dep.Data.NodeStore != nil {
-		nodeSettingsTabLogger.Debug("starting node LoRa settings page listener for local node store changes", "page_id", pageID)
-		go func() {
-			for range dep.Data.NodeStore.Changes() {
-				fyne.Do(func() {
-					updateButtons()
-				})
-			}
-		}()
-	}
+	// The page lives as long as the app, so the listener is never stopped.
+	listenNodeStoreChanges(dep.Data.Bus, updateButtons)
 	updateButtons()
 
 	content := container.NewVBox(

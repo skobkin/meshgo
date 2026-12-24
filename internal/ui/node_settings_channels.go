@@ -537,6 +537,25 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		reloadFromDevice(true, false)
 	}
 
+	// The page lives as long as the app, so the listener is never stopped.
+	listenNodeStoreChanges(dep.Data.Bus, func() {
+		updateButtonsForNodeChannels(
+			dep,
+			saveGate,
+			&mu,
+			&dirty,
+			&saving,
+			&draft,
+			&maxSlots,
+			saveButton,
+			cancelButton,
+			reloadButton,
+			addButton,
+			clearButton,
+			isConnected,
+		)
+	})
+
 	initial := app.NodeChannelSettingsList{MaxSlots: app.NodeChannelMaxSlots}
 	if target, ok := localTarget(); ok {
 		initial.NodeID = target.NodeID
@@ -572,30 +591,6 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			}
 		}()
 	}
-	if dep.Data.NodeStore != nil {
-		go func() {
-			for range dep.Data.NodeStore.Changes() {
-				fyne.Do(func() {
-					updateButtonsForNodeChannels(
-						dep,
-						saveGate,
-						&mu,
-						&dirty,
-						&saving,
-						&draft,
-						&maxSlots,
-						saveButton,
-						cancelButton,
-						reloadButton,
-						addButton,
-						clearButton,
-						isConnected,
-					)
-				})
-			}
-		}()
-	}
-
 	content := container.NewVBox(
 		form,
 		statusHint,

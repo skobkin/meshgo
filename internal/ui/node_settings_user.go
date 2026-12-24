@@ -46,6 +46,8 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		saving       bool
 		mu           sync.Mutex
 		applyingForm atomic.Bool
+		// fromStore is what the local store held when the form was last filled from it.
+		fromStore app.NodeUserSettings
 	)
 
 	isConnected := func() bool {
@@ -109,27 +111,40 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		}
 	}
 
-	refreshFromLocalStore := func() {
+	localStoreSettings := func() (app.NodeUserSettings, bool) {
 		target, ok := localTarget()
+		if !ok {
+			return app.NodeUserSettings{}, false
+		}
+		settings := app.NodeUserSettings{
+			NodeID: target.NodeID,
+		}
+		snapshot := localNodeSnapshot(dep)
+		if snapshot.Present {
+			settings.LongName = strings.TrimSpace(snapshot.Node.LongName)
+			settings.ShortName = strings.TrimSpace(snapshot.Node.ShortName)
+			settings.IsUnmessageable = snapshot.Node.IsUnmessageable != nil && *snapshot.Node.IsUnmessageable
+		}
+
+		return settings, true
+	}
+
+	refreshFromLocalStore := func() {
+		next, ok := localStoreSettings()
 		if !ok {
 			nodeSettingsTabLogger.Debug("local node settings are unavailable: local node ID is unknown")
 			controls.SetStatus("Local node ID is not available yet.", 0, 1)
 
 			return
 		}
-		next := app.NodeUserSettings{
-			NodeID: target.NodeID,
-		}
-		snapshot := localNodeSnapshot(dep)
-		if snapshot.Present {
-			next.LongName = strings.TrimSpace(snapshot.Node.LongName)
-			next.ShortName = strings.TrimSpace(snapshot.Node.ShortName)
-			next.IsUnmessageable = snapshot.Node.IsUnmessageable != nil && *snapshot.Node.IsUnmessageable
-		}
-
 		shouldApply := false
 		mu.Lock()
 		if !dirty && !saving {
+			fromStore = next
+			// The store has no HAM flag, so keep the one last loaded or saved.
+			if baseline.NodeID == next.NodeID {
+				next.HamLicensed = baseline.HamLicensed
+			}
 			baseline = next
 			current = next
 			shouldApply = true
@@ -288,18 +303,22 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		}()
 	}
 
+	// The page lives as long as the app, so the listener is never stopped.
+	listenNodeStoreChanges(dep.Data.Bus, func() {
+		next, ok := localStoreSettings()
+		mu.Lock()
+		changed := ok && next != fromStore
+		mu.Unlock()
+		if changed {
+			refreshFromLocalStore()
+
+			return
+		}
+		// Updates of other nodes must not overwrite the form or its status.
+		updateButtons()
+	})
 	refreshFromLocalStore()
 
-	if dep.Data.NodeStore != nil {
-		nodeSettingsTabLogger.Debug("starting node settings page listener for local node store changes", "page_id", pageID)
-		go func() {
-			for range dep.Data.NodeStore.Changes() {
-				fyne.Do(func() {
-					refreshFromLocalStore()
-				})
-			}
-		}()
-	}
 	if dep.Data.Bus != nil {
 		nodeSettingsTabLogger.Debug("starting node settings page listener for connection status updates", "page_id", pageID)
 		connSub := dep.Data.Bus.Subscribe(bus.TopicConnStatus)
