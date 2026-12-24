@@ -10,6 +10,8 @@ require (
 	github.com/cskr/pubsub v1.0.2
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
+	github.com/skobkin/go4updates v0.2.0
+	github.com/skobkin/go4updates/ui/fyne v0.2.0
 	go.bug.st/serial v1.8.0
 	golang.org/x/mod v0.44.0
 	golang.org/x/sys v0.51.0
@@ -51,8 +53,6 @@ require (
 	github.com/rymdport/portal v0.4.2 // indirect
 	github.com/saltosystems/winrt-go v0.0.0-20261015065339-8ef619c103a3 // indirect
 	github.com/sirupsen/logrus v1.9.4 // indirect
-	github.com/skobkin/go4updates v0.2.0 // indirect
-	github.com/skobkin/go4updates/ui/fyne v0.2.0 // indirect
 	github.com/soypat/cyw43439 v0.2.0 // indirect
 	github.com/soypat/lneto v0.4.0 // indirect
 	github.com/soypat/seqs v0.0.0-20260125140838-2c1c6b1bd69e // indirect

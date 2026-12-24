@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/platform"
@@ -97,4 +98,16 @@ func (r *Runtime) syncAutostart(cfg config.AppConfig, trigger string) error {
 	slog.Info("autostart registration synced", "trigger", trigger, "enabled", cfg.UI.Autostart.Enabled, "mode", mode)
 
 	return nil
+}
+
+func normalizeSemver(version string) string {
+	trimmed := strings.TrimSpace(version)
+	if trimmed == "" {
+		return ""
+	}
+	if !strings.HasPrefix(trimmed, "v") {
+		return "v" + trimmed
+	}
+
+	return trimmed
 }

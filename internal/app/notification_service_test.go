@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	updates "github.com/skobkin/go4updates"
+
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/domain"
@@ -307,21 +309,17 @@ func TestNotificationServiceUpdateAvailableOnLaterSnapshot(t *testing.T) {
 	defer cancel()
 	service.Start(ctx)
 
-	messageBus.Publish(bus.TopicUpdateSnapshot, UpdateSnapshot{
-		CurrentVersion:  "1.0.0",
-		UpdateAvailable: false,
-		Latest: ReleaseInfo{
-			Version: "1.1.0",
-		},
+	messageBus.Publish(bus.TopicUpdateSnapshot, updates.Result{
+		CurrentVersion: "1.0.0",
+		Status:         updates.StatusUpToDate,
+		Latest:         &updates.Release{Version: "1.1.0"},
 	})
 	sender.assertCount(t, 0)
 
-	messageBus.Publish(bus.TopicUpdateSnapshot, UpdateSnapshot{
-		CurrentVersion:  "1.0.0",
-		UpdateAvailable: true,
-		Latest: ReleaseInfo{
-			Version: "1.1.0",
-		},
+	messageBus.Publish(bus.TopicUpdateSnapshot, updates.Result{
+		CurrentVersion: "1.0.0",
+		Status:         updates.StatusUpdateAvailable,
+		Latest:         &updates.Release{Version: "1.1.0"},
 	})
 	gotNotifications := sender.waitForCount(t, 1)
 	if got := gotNotifications[0].Title; got != "Update available: 1.1.0" {
@@ -346,30 +344,24 @@ func TestNotificationServiceUpdateAvailableDedupesAndNotifiesNewer(t *testing.T)
 	defer cancel()
 	service.Start(ctx)
 
-	messageBus.Publish(bus.TopicUpdateSnapshot, UpdateSnapshot{
-		CurrentVersion:  "1.0.0",
-		UpdateAvailable: true,
-		Latest: ReleaseInfo{
-			Version: "1.1.0",
-		},
+	messageBus.Publish(bus.TopicUpdateSnapshot, updates.Result{
+		CurrentVersion: "1.0.0",
+		Status:         updates.StatusUpdateAvailable,
+		Latest:         &updates.Release{Version: "1.1.0"},
 	})
 	sender.waitForCount(t, 1)
 
-	messageBus.Publish(bus.TopicUpdateSnapshot, UpdateSnapshot{
-		CurrentVersion:  "1.0.0",
-		UpdateAvailable: true,
-		Latest: ReleaseInfo{
-			Version: "1.1.0",
-		},
+	messageBus.Publish(bus.TopicUpdateSnapshot, updates.Result{
+		CurrentVersion: "1.0.0",
+		Status:         updates.StatusUpdateAvailable,
+		Latest:         &updates.Release{Version: "1.1.0"},
 	})
 	sender.assertCount(t, 1)
 
-	messageBus.Publish(bus.TopicUpdateSnapshot, UpdateSnapshot{
-		CurrentVersion:  "1.0.0",
-		UpdateAvailable: true,
-		Latest: ReleaseInfo{
-			Version: "1.2.0",
-		},
+	messageBus.Publish(bus.TopicUpdateSnapshot, updates.Result{
+		CurrentVersion: "1.0.0",
+		Status:         updates.StatusUpdateAvailable,
+		Latest:         &updates.Release{Version: "1.2.0"},
 	})
 	gotNotifications := sender.waitForCount(t, 2)
 	if got := gotNotifications[1].Title; got != "Update available: 1.2.0" {
@@ -401,12 +393,10 @@ func TestNotificationServiceUpdateAvailableRespectsSettingsAndForeground(t *test
 	defer cancel()
 	service.Start(ctx)
 
-	snapshot := UpdateSnapshot{
-		CurrentVersion:  "1.0.0",
-		UpdateAvailable: true,
-		Latest: ReleaseInfo{
-			Version: "1.1.0",
-		},
+	snapshot := updates.Result{
+		CurrentVersion: "1.0.0",
+		Status:         updates.StatusUpdateAvailable,
+		Latest:         &updates.Release{Version: "1.1.0"},
 	}
 	messageBus.Publish(bus.TopicUpdateSnapshot, snapshot)
 	sender.assertCount(t, 0)
@@ -415,24 +405,20 @@ func TestNotificationServiceUpdateAvailableRespectsSettingsAndForeground(t *test
 	cfg.UI.Notifications.NotifyWhenFocused = true
 	cfg.UI.Notifications.Events.UpdateAvailable = false
 	cfgMu.Unlock()
-	messageBus.Publish(bus.TopicUpdateSnapshot, UpdateSnapshot{
-		CurrentVersion:  "1.0.0",
-		UpdateAvailable: true,
-		Latest: ReleaseInfo{
-			Version: "1.2.0",
-		},
+	messageBus.Publish(bus.TopicUpdateSnapshot, updates.Result{
+		CurrentVersion: "1.0.0",
+		Status:         updates.StatusUpdateAvailable,
+		Latest:         &updates.Release{Version: "1.2.0"},
 	})
 	sender.assertCount(t, 0)
 
 	cfgMu.Lock()
 	cfg.UI.Notifications.Events.UpdateAvailable = true
 	cfgMu.Unlock()
-	messageBus.Publish(bus.TopicUpdateSnapshot, UpdateSnapshot{
-		CurrentVersion:  "1.0.0",
-		UpdateAvailable: true,
-		Latest: ReleaseInfo{
-			Version: "1.3.0",
-		},
+	messageBus.Publish(bus.TopicUpdateSnapshot, updates.Result{
+		CurrentVersion: "1.0.0",
+		Status:         updates.StatusUpdateAvailable,
+		Latest:         &updates.Release{Version: "1.3.0"},
 	})
 	gotNotifications := sender.waitForCount(t, 1)
 	if got := gotNotifications[0].Title; got != "Update available: 1.3.0" {

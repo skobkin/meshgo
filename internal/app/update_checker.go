@@ -2,84 +2,56 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	updates "github.com/skobkin/go4updates"
+	"github.com/skobkin/go4updates/source/forgejo"
+	"github.com/skobkin/go4updates/watch"
+
 	"github.com/skobkin/meshgo/internal/bus"
-	"golang.org/x/mod/semver"
 )
 
 const (
 	defaultUpdateCheckInterval  = 12 * time.Hour
 	defaultUpdateRequestTimeout = 15 * time.Second
-	defaultReleaseQueryURL      = "https://git.skobk.in/api/v1/repos/skobkin/meshgo/releases?draft=false&pre-release=false&limit=5"
+	updateServerURL             = "https://git.skobk.in"
+	updateRepository            = "skobkin/meshgo"
+	updateReleaseLimit          = 5
 )
-
-// ReleaseInfo contains release metadata used by update UI.
-type ReleaseInfo struct {
-	Version     string
-	Body        string
-	HTMLURL     string
-	PublishedAt time.Time
-}
-
-// UpdateSnapshot stores a single successful update check result.
-type UpdateSnapshot struct {
-	CurrentVersion  string
-	Latest          ReleaseInfo
-	Releases        []ReleaseInfo
-	UpdateAvailable bool
-	CheckedAt       time.Time
-}
 
 // UpdateCheckerDependencies describes external dependencies and options for UpdateChecker.
 type UpdateCheckerDependencies struct {
 	CurrentVersion string
-	Endpoint       string
-	HTTPClient     *http.Client
-	Interval       time.Duration
-	MessageBus     bus.MessageBus
-	Logger         *slog.Logger
+	// Source overrides the application release feed.
+	Source     updates.Source
+	Interval   time.Duration
+	MessageBus bus.MessageBus
+	Logger     *slog.Logger
 }
 
-// UpdateChecker periodically fetches releases and publishes update snapshots.
+// UpdateChecker periodically checks releases and publishes updates.Result to the bus.
 type UpdateChecker struct {
 	currentVersion string
-	endpoint       string
-	client         *http.Client
 	interval       time.Duration
+	watcher        *watch.Watcher
 	messageBus     bus.MessageBus
 	logger         *slog.Logger
-
-	mu          sync.RWMutex
-	latest      UpdateSnapshot
-	latestKnown bool
 
 	startOnce sync.Once
 }
 
-type forgejoRelease struct {
-	TagName     string    `json:"tag_name"`
-	Body        string    `json:"body"`
-	HTMLURL     string    `json:"html_url"`
-	PublishedAt time.Time `json:"published_at"`
-}
-
-func NewUpdateChecker(dep UpdateCheckerDependencies) *UpdateChecker {
-	endpoint := strings.TrimSpace(dep.Endpoint)
-	if endpoint == "" {
-		endpoint = defaultReleaseQueryURL
-	}
-
-	client := dep.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: defaultUpdateRequestTimeout}
+func NewUpdateChecker(dep UpdateCheckerDependencies) (*UpdateChecker, error) {
+	source := dep.Source
+	if source == nil {
+		forgejoSource, err := forgejo.New(updateServerURL, updateRepository)
+		if err != nil {
+			return nil, fmt.Errorf("configure update source: %w", err)
+		}
+		source = forgejoSource
 	}
 
 	interval := dep.Interval
@@ -92,214 +64,92 @@ func NewUpdateChecker(dep UpdateCheckerDependencies) *UpdateChecker {
 		logger = slog.Default()
 	}
 
+	currentVersion := strings.TrimSpace(dep.CurrentVersion)
+	watcher := watch.New(nil, watch.Options{Interval: interval, Timeout: defaultUpdateRequestTimeout})
+	if err := watcher.Add(updateRepository, updates.Target{
+		CurrentVersion: currentVersion,
+		Source:         source,
+		Fetch:          updates.FetchOptions{Limit: updateReleaseLimit},
+	}); err != nil {
+		return nil, fmt.Errorf("register update target: %w", err)
+	}
+
 	return &UpdateChecker{
-		currentVersion: strings.TrimSpace(dep.CurrentVersion),
-		endpoint:       endpoint,
-		client:         client,
+		currentVersion: currentVersion,
 		interval:       interval,
+		watcher:        watcher,
 		messageBus:     dep.MessageBus,
 		logger:         logger,
-	}
+	}, nil
 }
 
+// Start begins periodic checks until ctx ends. It does not block.
 func (c *UpdateChecker) Start(ctx context.Context) {
 	if c == nil {
 		return
 	}
 
 	c.startOnce.Do(func() {
-		go c.run(ctx)
+		if c.currentVersion == DevBuildVersion {
+			c.logger.Info("update checker disabled in dev build", "current_version", c.currentVersion)
+
+			return
+		}
+
+		c.logger.Info("update checker started", "repository", updateRepository, "interval", c.interval.String(), "current_version", c.currentVersion)
+
+		// Subscribe before running so that the first check is not missed.
+		events, unsubscribe := c.watcher.Subscribe()
+		go func() {
+			defer unsubscribe()
+			for event := range events {
+				c.handleEvent(ctx, event)
+			}
+			c.logger.Info("update checker stopped")
+		}()
+		go func() {
+			if err := c.watcher.Run(ctx); err != nil {
+				c.logger.Warn("run update checker", "error", err)
+			}
+		}()
 	})
 }
 
-func (c *UpdateChecker) CurrentSnapshot() (UpdateSnapshot, bool) {
-	if c == nil {
-		return UpdateSnapshot{}, false
+func (c *UpdateChecker) handleEvent(ctx context.Context, event watch.Event) {
+	// The bus is closed after ctx ends, and publishing to a closed bus blocks forever.
+	if ctx.Err() != nil {
+		return
+	}
+	if event.State.LastError != nil {
+		c.logger.Warn("check for updates", "error", event.State.LastError)
+
+		return
 	}
 
-	c.mu.RLock()
-	snapshot := c.latest
-	known := c.latestKnown
-	c.mu.RUnlock()
+	result := event.State.Result
+	if result == nil || result.Latest == nil {
+		c.logger.Debug("update check completed: no releases found")
 
-	return snapshot, known
-}
-
-func (c *UpdateChecker) run(ctx context.Context) {
-	c.logger.Info("update checker started", "endpoint", c.endpoint, "interval", c.interval.String(), "current_version", c.currentVersion)
-
-	c.logger.Debug("running initial update check")
-	if err := c.checkAndPublish(ctx); err != nil {
-		c.logger.Warn("check for updates", "error", err)
+		return
 	}
 
-	ticker := time.NewTicker(c.interval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			c.logger.Info("update checker stopped")
-
-			return
-		case <-ticker.C:
-			c.logger.Debug("running scheduled update check")
-			if err := c.checkAndPublish(ctx); err != nil {
-				c.logger.Warn("check for updates", "error", err)
-			}
-		}
-	}
-}
-
-func (c *UpdateChecker) checkAndPublish(ctx context.Context) error {
-	c.logger.Debug("checking for updates")
-
-	snapshot, err := c.fetchSnapshot(ctx)
-	if err != nil {
-		return err
-	}
-
-	c.mu.Lock()
-	c.latest = snapshot
-	c.latestKnown = true
-	c.mu.Unlock()
-
-	c.publishToBus(snapshot)
+	c.publishToBus(*result)
 	c.logger.Info(
 		"update check completed",
-		"checked_at", snapshot.CheckedAt.Format(time.RFC3339),
-		"current_version", snapshot.CurrentVersion,
-		"latest_version", snapshot.Latest.Version,
-		"update_available", snapshot.UpdateAvailable,
-		"release_count", len(snapshot.Releases),
+		"checked_at", result.CheckedAt.UTC().Format(time.RFC3339),
+		"current_version", result.CurrentVersion,
+		"latest_version", result.Latest.Version,
+		"update_available", result.Status == updates.StatusUpdateAvailable,
+		"release_count", len(result.Feed.Releases),
 	)
-
-	return nil
 }
 
-func (c *UpdateChecker) publishToBus(snapshot UpdateSnapshot) {
+func (c *UpdateChecker) publishToBus(result updates.Result) {
 	if c.messageBus == nil {
 		c.logger.Debug("update snapshot publish skipped: message bus is nil")
 
 		return
 	}
-	c.messageBus.Publish(bus.TopicUpdateSnapshot, snapshot)
+	c.messageBus.Publish(bus.TopicUpdateSnapshot, result)
 	c.logger.Debug("published update snapshot to bus", "topic", bus.TopicUpdateSnapshot)
-}
-
-func (c *UpdateChecker) fetchSnapshot(ctx context.Context) (UpdateSnapshot, error) {
-	releases, err := c.fetchReleases(ctx)
-	if err != nil {
-		return UpdateSnapshot{}, err
-	}
-	if len(releases) == 0 {
-		return UpdateSnapshot{}, fmt.Errorf("release API response is empty")
-	}
-
-	latest := releases[0]
-	updateAvailable := isReleaseNewer(c.currentVersion, latest.Version)
-	c.logger.Debug(
-		"resolved latest release",
-		"current_version", c.currentVersion,
-		"latest_version", latest.Version,
-		"release_count", len(releases),
-		"update_available", updateAvailable,
-	)
-
-	return UpdateSnapshot{
-		CurrentVersion:  c.currentVersion,
-		Latest:          latest,
-		Releases:        releases,
-		UpdateAvailable: updateAvailable,
-		CheckedAt:       time.Now().UTC(),
-	}, nil
-}
-
-func (c *UpdateChecker) fetchReleases(ctx context.Context) ([]ReleaseInfo, error) {
-	c.logger.Debug("requesting releases", "endpoint", c.endpoint)
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint, nil)
-	if err != nil {
-		return nil, fmt.Errorf("create releases request: %w", err)
-	}
-	req.Header.Set("Accept", "application/json")
-
-	// #nosec G704 -- endpoint is configured by the app; this request is expected behavior for update checks.
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request releases: %w", err)
-	}
-	defer func() {
-		_ = resp.Body.Close()
-	}()
-	c.logger.Debug("received releases response", "status_code", resp.StatusCode)
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		trimmedBody := strings.TrimSpace(string(body))
-		if trimmedBody == "" {
-			return nil, fmt.Errorf("request releases: unexpected status %d", resp.StatusCode)
-		}
-
-		return nil, fmt.Errorf("request releases: unexpected status %d: %s", resp.StatusCode, trimmedBody)
-	}
-
-	var payload []forgejoRelease
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("decode releases response: %w", err)
-	}
-
-	releases := make([]ReleaseInfo, 0, len(payload))
-	skippedWithoutVersion := 0
-	for _, item := range payload {
-		version := strings.TrimSpace(item.TagName)
-		if version == "" {
-			skippedWithoutVersion++
-
-			continue
-		}
-		releases = append(releases, ReleaseInfo{
-			Version:     version,
-			Body:        strings.TrimSpace(item.Body),
-			HTMLURL:     strings.TrimSpace(item.HTMLURL),
-			PublishedAt: item.PublishedAt,
-		})
-	}
-	c.logger.Debug(
-		"parsed releases response",
-		"items_total", len(payload),
-		"items_without_version", skippedWithoutVersion,
-		"items_usable", len(releases),
-	)
-
-	return releases, nil
-}
-
-func isReleaseNewer(currentVersion string, latestVersion string) bool {
-	current := normalizeSemver(currentVersion)
-	latest := normalizeSemver(latestVersion)
-
-	latestValid := semver.IsValid(latest)
-	if !latestValid {
-		return false
-	}
-
-	currentValid := semver.IsValid(current)
-	if !currentValid {
-		return true
-	}
-
-	return semver.Compare(current, latest) < 0
-}
-
-func normalizeSemver(version string) string {
-	trimmed := strings.TrimSpace(version)
-	if trimmed == "" {
-		return ""
-	}
-	if !strings.HasPrefix(trimmed, "v") {
-		return "v" + trimmed
-	}
-
-	return trimmed
 }

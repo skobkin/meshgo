@@ -5,16 +5,17 @@ import (
 
 	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
-	meshapp "github.com/skobkin/meshgo/internal/app"
+
+	updates "github.com/skobkin/go4updates"
 )
 
 func TestUpdateIndicatorApplySnapshotAndTap(t *testing.T) {
 	app := fynetest.NewApp()
 	t.Cleanup(app.Quit)
 
-	var opened meshapp.UpdateSnapshot
+	var opened updates.Result
 	var openCalls int
-	indicator := newUpdateIndicator(theme.VariantLight, false, func(snapshot meshapp.UpdateSnapshot) {
+	indicator := newUpdateIndicator(theme.VariantLight, false, func(snapshot updates.Result) {
 		openCalls++
 		opened = snapshot
 	})
@@ -31,12 +32,10 @@ func TestUpdateIndicatorApplySnapshotAndTap(t *testing.T) {
 		t.Fatalf("expected no tap callback when update is unknown")
 	}
 
-	snapshot := meshapp.UpdateSnapshot{
-		CurrentVersion:  "0.6.0",
-		UpdateAvailable: true,
-		Latest: meshapp.ReleaseInfo{
-			Version: "0.7.0",
-		},
+	snapshot := updates.Result{
+		CurrentVersion: "0.6.0",
+		Status:         updates.StatusUpdateAvailable,
+		Latest:         &updates.Release{Version: "0.7.0"},
 	}
 	indicator.ApplySnapshot(snapshot)
 
@@ -66,9 +65,9 @@ func TestUpdateIndicatorApplyThemeAndHideWhenNoUpdate(t *testing.T) {
 		t.Fatalf("expected themed update icon")
 	}
 
-	indicator.ApplySnapshot(meshapp.UpdateSnapshot{
-		CurrentVersion:  "0.7.0",
-		UpdateAvailable: false,
+	indicator.ApplySnapshot(updates.Result{
+		CurrentVersion: "0.7.0",
+		Status:         updates.StatusUpToDate,
 	})
 	if indicator.Button().Visible() {
 		t.Fatalf("expected hidden update button when update is unavailable")

@@ -203,11 +203,16 @@ func Initialize(parent context.Context) (*Runtime, error) {
 	)
 	rt.Connectivity.Traceroute.Start(ctx)
 
-	rt.Core.UpdateChecker = NewUpdateChecker(UpdateCheckerDependencies{
+	updatesLogger := logMgr.Logger("updates")
+	updateChecker, err := NewUpdateChecker(UpdateCheckerDependencies{
 		CurrentVersion: BuildVersion(),
 		MessageBus:     b,
-		Logger:         logMgr.Logger("updates"),
+		Logger:         updatesLogger,
 	})
+	if err != nil {
+		updatesLogger.Warn("initialize update checker", "error", err)
+	}
+	rt.Core.UpdateChecker = updateChecker
 
 	return rt, nil
 }

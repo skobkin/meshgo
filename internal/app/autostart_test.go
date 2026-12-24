@@ -8,6 +8,25 @@ import (
 	"github.com/skobkin/meshgo/internal/platform"
 )
 
+func TestNormalizeSemver(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "empty", in: "", want: ""},
+		{name: "plain", in: "0.7.0", want: "v0.7.0"},
+		{name: "already prefixed", in: "v0.7.0", want: "v0.7.0"},
+		{name: "trim spaces", in: " 0.7.0 ", want: "v0.7.0"},
+	}
+
+	for _, tt := range tests {
+		if got := normalizeSemver(tt.in); got != tt.want {
+			t.Fatalf("%s: normalizeSemver(%q) = %q, want %q", tt.name, tt.in, got, tt.want)
+		}
+	}
+}
+
 func TestAutostartSyncWarningError(t *testing.T) {
 	warning := &AutostartSyncWarning{Err: errors.New("boom")}
 	if got := warning.Error(); got != "autostart sync failed: boom" {

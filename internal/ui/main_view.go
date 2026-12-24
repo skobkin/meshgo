@@ -4,7 +4,9 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/widget"
 
-	meshapp "github.com/skobkin/meshgo/internal/app"
+	updates "github.com/skobkin/go4updates"
+	fyneupdate "github.com/skobkin/go4updates/ui/fyne/update"
+
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 	"github.com/skobkin/meshgo/internal/resources"
@@ -21,7 +23,7 @@ type mainView struct {
 
 func buildMainView(
 	dep RuntimeDependencies,
-	fyApp fyne.App,
+	_ fyne.App,
 	window fyne.Window,
 	initialVariant fyne.ThemeVariant,
 	initialStatus busmsg.ConnectionStatus,
@@ -123,8 +125,8 @@ func buildMainView(
 	updateIndicator := newUpdateIndicator(
 		initialVariant,
 		false,
-		func(snapshot meshapp.UpdateSnapshot) {
-			showUpdateDialog(window, fyApp.Settings().ThemeVariant(), snapshot, openExternalURL)
+		func(snapshot updates.Result) {
+			showUpdateDialog(window, snapshot, fyneupdate.SelfUpdate{})
 		},
 	)
 	connStatusPresenter := newConnectionStatusPresenter(

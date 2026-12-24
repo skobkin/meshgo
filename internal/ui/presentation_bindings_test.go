@@ -10,7 +10,8 @@ import (
 	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 
-	meshapp "github.com/skobkin/meshgo/internal/app"
+	updates "github.com/skobkin/go4updates"
+
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
@@ -150,12 +151,10 @@ func TestBindPresentationListenersAppliesInitialAndLiveUpdates(t *testing.T) {
 		messageBus.Close()
 	}()
 
-	messageBus.Publish(bus.TopicUpdateSnapshot, meshapp.UpdateSnapshot{
-		CurrentVersion:  "0.6.0",
-		UpdateAvailable: true,
-		Latest: meshapp.ReleaseInfo{
-			Version: "0.7.0",
-		},
+	messageBus.Publish(bus.TopicUpdateSnapshot, updates.Result{
+		CurrentVersion: "0.6.0",
+		Status:         updates.StatusUpdateAvailable,
+		Latest:         &updates.Release{Version: "0.7.0"},
 	})
 
 	waitForCondition(t, func() bool {
@@ -166,8 +165,8 @@ func TestBindPresentationListenersAppliesInitialAndLiveUpdates(t *testing.T) {
 			status.TransportName == "serial" &&
 			status.Target == "/dev/ttyUSB0" &&
 			known &&
-			snapshot.UpdateAvailable &&
-			snapshot.Latest.Version == "0.7.0" &&
+			updateAvailable(snapshot) &&
+			latestVersion(snapshot) == "0.7.0" &&
 			refreshCalls.Load() >= 1
 	})
 
@@ -177,12 +176,10 @@ func TestBindPresentationListenersAppliesInitialAndLiveUpdates(t *testing.T) {
 		Target:        "/dev/ttyUSB0",
 		Err:           "link lost",
 	})
-	messageBus.Publish(bus.TopicUpdateSnapshot, meshapp.UpdateSnapshot{
-		CurrentVersion:  "0.7.0",
-		UpdateAvailable: false,
-		Latest: meshapp.ReleaseInfo{
-			Version: "0.7.0",
-		},
+	messageBus.Publish(bus.TopicUpdateSnapshot, updates.Result{
+		CurrentVersion: "0.7.0",
+		Status:         updates.StatusUpToDate,
+		Latest:         &updates.Release{Version: "0.7.0"},
 	})
 
 	waitForCondition(t, func() bool {
@@ -194,8 +191,8 @@ func TestBindPresentationListenersAppliesInitialAndLiveUpdates(t *testing.T) {
 			status.Target == "/dev/ttyUSB0" &&
 			status.Err == "link lost" &&
 			known &&
-			!snapshot.UpdateAvailable &&
-			snapshot.Latest.Version == "0.7.0" &&
+			!updateAvailable(snapshot) &&
+			latestVersion(snapshot) == "0.7.0" &&
 			refreshCalls.Load() >= 2
 	})
 }

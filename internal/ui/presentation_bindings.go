@@ -5,7 +5,8 @@ import (
 
 	"fyne.io/fyne/v2"
 
-	meshapp "github.com/skobkin/meshgo/internal/app"
+	updates "github.com/skobkin/go4updates"
+
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
 
@@ -96,7 +97,7 @@ func bindPresentationListeners(
 	}
 
 	appLogger.Debug("starting update snapshot listener")
-	stopUpdateSnapshots := startUpdateSnapshotListener(dep.Data.Bus, func(snapshot meshapp.UpdateSnapshot) {
+	stopUpdateSnapshots := startUpdateSnapshotListener(dep.Data.Bus, func(snapshot updates.Result) {
 		callbackGate.Do(func() {
 			if updateIndicator != nil {
 				updateIndicator.ApplySnapshot(snapshot)

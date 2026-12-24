@@ -7,7 +7,8 @@ import (
 
 	"fyne.io/fyne/v2"
 
-	meshapp "github.com/skobkin/meshgo/internal/app"
+	updates "github.com/skobkin/go4updates"
+
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
@@ -125,7 +126,7 @@ func listenNodeStoreChangesOn(messageBus bus.MessageBus, schedule func(func()), 
 
 func startUpdateSnapshotListener(
 	messageBus bus.MessageBus,
-	onSnapshot func(meshapp.UpdateSnapshot),
+	onSnapshot func(updates.Result),
 ) func() {
 	if messageBus == nil {
 		appLogger.Debug("skipping update snapshot listener: message bus is nil")
@@ -148,7 +149,7 @@ func startUpdateSnapshotListener(
 
 					return
 				}
-				snapshot, ok := raw.(meshapp.UpdateSnapshot)
+				snapshot, ok := raw.(updates.Result)
 				if !ok {
 					appLogger.Debug("ignoring unexpected update snapshot payload", "payload_type", fmt.Sprintf("%T", raw))
 

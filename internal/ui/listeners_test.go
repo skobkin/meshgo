@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	meshapp "github.com/skobkin/meshgo/internal/app"
+	updates "github.com/skobkin/go4updates"
+
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
@@ -65,11 +66,11 @@ func TestStartUpdateSnapshotListenerStopPreventsFurtherCallbacks(t *testing.T) {
 	defer messageBus.Close()
 
 	var calls atomic.Int64
-	stop := startUpdateSnapshotListener(messageBus, func(_ meshapp.UpdateSnapshot) {
+	stop := startUpdateSnapshotListener(messageBus, func(_ updates.Result) {
 		calls.Add(1)
 	})
 
-	messageBus.Publish(bus.TopicUpdateSnapshot, meshapp.UpdateSnapshot{CurrentVersion: "0.6.0"})
+	messageBus.Publish(bus.TopicUpdateSnapshot, updates.Result{CurrentVersion: "0.6.0"})
 	waitForCondition(t, func() bool {
 		return calls.Load() == 1
 	})
@@ -77,7 +78,7 @@ func TestStartUpdateSnapshotListenerStopPreventsFurtherCallbacks(t *testing.T) {
 	stop()
 
 	before := calls.Load()
-	messageBus.Publish(bus.TopicUpdateSnapshot, meshapp.UpdateSnapshot{CurrentVersion: "0.7.0"})
+	messageBus.Publish(bus.TopicUpdateSnapshot, updates.Result{CurrentVersion: "0.7.0"})
 	time.Sleep(100 * time.Millisecond)
 
 	if calls.Load() != before {

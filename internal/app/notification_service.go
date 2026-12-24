@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 
+	updates "github.com/skobkin/go4updates"
+
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/domain"
@@ -118,7 +120,7 @@ func (s *NotificationService) Start(ctx context.Context) {
 				if !ok {
 					return
 				}
-				snapshot, ok := raw.(UpdateSnapshot)
+				snapshot, ok := raw.(updates.Result)
 				if !ok {
 					continue
 				}
@@ -225,9 +227,9 @@ func (s *NotificationService) handleConnectionStatus(status busmsg.ConnectionSta
 	})
 }
 
-func (s *NotificationService) handleUpdateSnapshot(snapshot UpdateSnapshot) {
+func (s *NotificationService) handleUpdateSnapshot(snapshot updates.Result) {
 	prefs := s.notificationPrefs()
-	if !snapshot.UpdateAvailable {
+	if snapshot.Status != updates.StatusUpdateAvailable || snapshot.Latest == nil {
 		return
 	}
 	if !s.shouldNotify(prefs, prefs.Events.UpdateAvailable) {
