@@ -198,7 +198,7 @@ func TestNodeSettingsServiceLoadNewModuleSettings(t *testing.T) {
 									GetModuleConfigResponse: &generated.ModuleConfig{
 										PayloadVariant: &generated.ModuleConfig_CannedMessage{
 											CannedMessage: &generated.ModuleConfig_CannedMessageConfig{
-												Enabled: true, Rotary1Enabled: true,
+												Enabled: true, Rotary1Enabled: true, //nolint:staticcheck // Verify deprecated field round-trip.
 												InputbrokerEventCw: generated.ModuleConfig_CannedMessageConfig_LEFT,
 											},
 										},

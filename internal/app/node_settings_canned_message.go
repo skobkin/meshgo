@@ -56,8 +56,8 @@ func (s *NodeSettingsService) SaveCannedMessageSettings(ctx context.Context, tar
 							InputbrokerEventCcw:   generated.ModuleConfig_CannedMessageConfig_InputEventChar(settings.InputBrokerEventCCW),
 							InputbrokerEventPress: generated.ModuleConfig_CannedMessageConfig_InputEventChar(settings.InputBrokerEventPress),
 							Updown1Enabled:        settings.UpDown1Enabled,
-							Enabled:               settings.Enabled,
-							AllowInputSource:      settings.AllowInputSource,
+							Enabled:               settings.Enabled,          //nolint:staticcheck // device protocol still exposes deprecated fields
+							AllowInputSource:      settings.AllowInputSource, //nolint:staticcheck // device protocol still exposes deprecated fields
 							SendBell:              settings.SendBell,
 						},
 					},

@@ -42,7 +42,7 @@ func (s *NodeSettingsService) SaveDisplaySettings(ctx context.Context, target No
 			Display: &generated.Config_DisplayConfig{
 				ScreenOnSecs:           settings.ScreenOnSecs,
 				AutoScreenCarouselSecs: settings.AutoScreenCarouselSecs,
-				CompassNorthTop:        settings.CompassNorthTop,
+				CompassNorthTop:        settings.CompassNorthTop, //nolint:staticcheck // Kept for Android parity while this proto field remains present upstream.
 				FlipScreen:             settings.FlipScreen,
 				Units:                  generated.Config_DisplayConfig_DisplayUnits(settings.Units),
 				Oled:                   generated.Config_DisplayConfig_OledType(settings.Oled),

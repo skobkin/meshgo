@@ -49,7 +49,7 @@ func (s *NodeSettingsService) SaveMQTTSettings(ctx context.Context, target NodeS
 				Username:             settings.Username,
 				Password:             settings.Password,
 				EncryptionEnabled:    settings.EncryptionEnabled,
-				JsonEnabled:          settings.JSONEnabled,
+				JsonEnabled:          settings.JSONEnabled, //nolint:staticcheck // Preserve legacy settings from older firmware.
 				TlsEnabled:           settings.TLSEnabled,
 				Root:                 settings.Root,
 				ProxyToClientEnabled: settings.ProxyToClientEnabled,

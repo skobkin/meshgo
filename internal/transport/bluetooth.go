@@ -670,7 +670,10 @@ func enableBluetoothNotificationsWithTimeout(
 	case <-ctx.Done():
 		_ = device.Disconnect()
 		select {
-		case <-done:
+		case err := <-done:
+			if err != nil {
+				transportLogger("bluetooth").Debug("enable notifications aborted after cancel", "error", err)
+			}
 		case <-time.After(2 * time.Second):
 		}
 

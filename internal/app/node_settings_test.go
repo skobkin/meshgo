@@ -655,7 +655,7 @@ func TestNodeSettingsServiceLoadDisplaySettings_MatchesReplyID(t *testing.T) {
 								Display: &generated.Config_DisplayConfig{
 									ScreenOnSecs:           600,
 									AutoScreenCarouselSecs: 15,
-									CompassNorthTop:        true,
+									CompassNorthTop:        true, //nolint:staticcheck // Kept for Android parity while this proto field remains present upstream.
 									FlipScreen:             true,
 									Units:                  generated.Config_DisplayConfig_IMPERIAL,
 									Oled:                   generated.Config_DisplayConfig_OLED_SH1106,
@@ -1164,7 +1164,7 @@ func TestNodeSettingsServiceLoadMQTTSettings_MatchesReplyID(t *testing.T) {
 									Username:             "mesh",
 									Password:             "secret",
 									EncryptionEnabled:    true,
-									JsonEnabled:          true,
+									JsonEnabled:          true, //nolint:staticcheck // Verify legacy older-firmware compatibility.
 									TlsEnabled:           true,
 									Root:                 "mesh",
 									ProxyToClientEnabled: true,
