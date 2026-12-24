@@ -245,13 +245,9 @@ func newManagedNodeSettingsPage[T any](
 		base := clone(baseline)
 		mu.Unlock()
 		next, err := form.read(base, target)
-		if err != nil {
-			updateButtons()
-
-			return
-		}
 		mu.Lock()
-		dirty = fingerprint(next) != baselineFingerprint
+		// Unreadable values are unsaved edits too: Cancel reverts them and Save reports the problem.
+		dirty = err != nil || fingerprint(next) != baselineFingerprint
 		mu.Unlock()
 		updateButtons()
 	}

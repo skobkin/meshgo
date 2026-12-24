@@ -154,3 +154,30 @@ func assertManagedSettingsButtons(
 		}
 	})
 }
+
+func TestManagedNodeSettingsUnreadableFormCanBeCanceled(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+
+	page, onOpened := newNodeAmbientLightingSettingsPage(newNodeSettingsRuntimeDeps(&nodeSettingsActionSpy{}), nil)
+	loadNodeSettingsTestPage(t, page, onOpened)
+
+	fyne.DoAndWait(func() {
+		entry := mustFindFormEntry(t, page, "Red")
+		original := entry.Text
+		typeAndLeave(entry, "x")
+
+		save := mustFindButtonByText(t, page, "Save")
+		cancel := mustFindButtonByText(t, page, "Cancel")
+		if save.Disabled() || cancel.Disabled() {
+			t.Fatalf("expected Save and Cancel to be enabled after a bad first edit")
+		}
+
+		fynetest.Tap(cancel)
+		if entry.Text != original {
+			t.Errorf("expected Cancel to revert the value, got %q", entry.Text)
+		}
+		assertSettingsNotDirty(t, page)
+	})
+}
