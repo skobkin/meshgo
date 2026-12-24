@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/layout"
 	fynetest "fyne.io/fyne/v2/test"
@@ -293,5 +294,25 @@ func TestCloneRichTextSegments_DeepCopy(t *testing.T) {
 	}
 	if clonedList.StartNumber() != 3 {
 		t.Fatalf("list start number should be independent copy, got %d", clonedList.StartNumber())
+	}
+}
+
+func TestNewTooltipBubble_HasThemeShadow(t *testing.T) {
+	app := fynetest.NewApp()
+	defer app.Quit()
+
+	bubble := NewTooltipBubble(widget.NewLabel("tooltip"))
+	bg, ok := bubble.Objects[0].(*canvas.Rectangle)
+	if !ok {
+		t.Fatalf("expected *canvas.Rectangle background, got %T", bubble.Objects[0])
+	}
+
+	want := canvas.Shadow{
+		Color:      app.Settings().Theme().Color(theme.ColorNameShadow, app.Settings().ThemeVariant()),
+		BlurRadius: 14,
+		Offset:     fyne.NewPos(0, 4),
+	}
+	if bg.Shadow != want {
+		t.Fatalf("expected shadow %+v, got %+v", want, bg.Shadow)
 	}
 }

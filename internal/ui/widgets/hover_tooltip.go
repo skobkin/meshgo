@@ -14,6 +14,12 @@ import (
 
 var _ desktop.Hoverable = (*TooltipWidget)(nil)
 
+// Tooltip shadow geometry, matching Fyne's pop-up elevation level.
+const (
+	tooltipShadowBlurRadius = 14
+	tooltipShadowOffsetY    = 4
+)
+
 // TooltipHideDelay is the delay before hiding a tooltip after the mouse leaves the widget.
 const TooltipHideDelay = 200 * time.Millisecond
 
@@ -328,13 +334,18 @@ func (m *HoverTooltipManager) Hide(owner fyne.CanvasObject) {
 
 // NewTooltipBubble creates a tooltip bubble container with styled background for the given content.
 func NewTooltipBubble(content fyne.CanvasObject) *fyne.Container {
-	bgColor := theme.DefaultTheme().Color(theme.ColorNameOverlayBackground, theme.VariantDark)
+	th, variant := theme.DefaultTheme(), theme.VariantDark
 	if app := fyne.CurrentApp(); app != nil {
-		bgColor = app.Settings().Theme().Color(theme.ColorNameOverlayBackground, app.Settings().ThemeVariant())
+		th, variant = app.Settings().Theme(), app.Settings().ThemeVariant()
 	}
 
-	bg := canvas.NewRectangle(bgColor)
+	bg := canvas.NewRectangle(th.Color(theme.ColorNameOverlayBackground, variant))
 	bg.CornerRadius = theme.Padding()
+	bg.Shadow = canvas.Shadow{
+		Color:      th.Color(theme.ColorNameShadow, variant),
+		BlurRadius: tooltipShadowBlurRadius,
+		Offset:     fyne.NewPos(0, tooltipShadowOffsetY),
+	}
 
 	return container.NewStack(bg, container.NewPadded(content))
 }
