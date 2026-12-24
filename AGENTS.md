@@ -14,6 +14,7 @@
 ## Build, Test, and Development Commands
 - `go build ./...`: build all binaries and packages.
 - `go test ./...`: run all unit tests.
+- `-tags no_selfupdate`: variant without the self-update code, for package-manager builds.
 - `go run ./cmd/gui`: start the desktop app.
 - `go run ./cmd/debug --host <node-ip> --no-subscribe`: run one-shot initial config/debug flow.
 - `go run ./cmd/debug --host <node-ip> --listen-for 30s`: subscribe for a bounded session.
@@ -27,6 +28,9 @@
 ## Coding Style & Naming Conventions
 - Language: Go (`go 1.26` in `go.mod`). `toolchain go1.27.5` is a minimum only where `GOTOOLCHAIN=auto` (as in the release image); the `golang` CI images set `local` and use their own Go version.
 - Linux GUI builds use Fyne 2.8 with both X11 and Wayland support and need these development packages (Debian/Ubuntu names): `pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxxf86vm-dev libwayland-dev libxkbcommon-dev`.
+- Import `go4updates/selfupdate`, directly or through `go4updates/ui/fyne/update/selfupdater`, only in files built without the `no_selfupdate` tag (`internal/ui/selfupdate_enabled.go` and its test).
+- `internal/app` must not import Fyne or `go4updates/ui/fyne`: `cmd/debug` uses it and is released with `CGO_ENABLED=0`.
+- The archive `name_template`, the binary name and `checksums.txt` in `.goreleaser.yml` are a contract with already installed versions: changing any of them breaks their self-update.
 - Formatting is mandatory: run `gofmt -w` on changed Go files.
 - Package names are short lowercase nouns (`ui`, `domain`, `persistence`).
 - Exported identifiers: `PascalCase`; internal helpers: `camelCase`.
@@ -49,8 +53,11 @@
 - Before finishing work and saying it is done, run the same baseline checks as CI:
   - `go fmt ./...` (and ensure changed files are formatted)
   - `go vet ./...`
+  - `go vet -tags no_selfupdate ./...`
   - `golangci-lint run ./...`
+  - `golangci-lint run --build-tags no_selfupdate`
   - `go test ./...`
+  - `go test -tags no_selfupdate ./internal/ui/...`
 - If `PLAN.md` exists in the repository root and is relevant to the current task, update implementation progress there before finishing:
   - Mark completed items by checking relevant task checkboxes.
   - And/or update the `Current Status` section at the beginning with a short written progress summary.

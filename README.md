@@ -20,6 +20,21 @@ also use `libwayland-cursor`, `libwayland-egl` and `libxkbcommon`. Desktop distr
 > Releases are hosted on my private [Forgejo](https://en.wikipedia.org/wiki/Forgejo) instance,
 > Github is used only to mirror the source code for better availability.
 
+## Updates
+
+Release builds check [Releases](https://git.skobk.in/skobkin/meshgo/releases) for a new version at start and every
+12 hours. When there is one, a button with its number appears in the sidebar and opens a dialog with the release notes.
+
+**Update** in that dialog downloads the archive for your platform, verifies it against the release's `checksums.txt`
+(SHA-256) and replaces the program file. **Restart** then starts the new version. Nothing is installed unless you ask.
+
+- The program's directory must be writable by your user, otherwise **Update** is disabled.
+- The previous version is kept next to the program as `<program>.go4updates.old` until the next successful start.
+- Version 0.22.1 and older cannot update themselves. Install the newer release by hand once.
+
+Packagers: build with `-tags no_selfupdate` to remove the self-update code; the dialog still shows new versions
+(set `internal/app.Version` through `-ldflags -X`, as `.goreleaser.yml` does, because `dev` builds do not check).
+
 ## Screenshots
 
 ![chat view](docs/screenshot_chat.png)
