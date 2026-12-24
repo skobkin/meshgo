@@ -2,6 +2,8 @@ module github.com/skobkin/meshgo
 
 go 1.26.0
 
+toolchain go1.27.5
+
 require (
 	fyne.io/fyne/v2 v2.8.5
 	fyne.io/x/fyne v0.0.0-20261222103538-316a51df9f16

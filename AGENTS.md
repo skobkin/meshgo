@@ -25,7 +25,7 @@
 - Commit both files together when icon changes: `cmd/gui/icon_windows.ico` and `cmd/gui/icon_windows_amd64.syso`.
 
 ## Coding Style & Naming Conventions
-- Language: Go (`go 1.26` in `go.mod`).
+- Language: Go (`go 1.26` in `go.mod`). `toolchain go1.27.5` is a minimum only where `GOTOOLCHAIN=auto` (as in the release image); the `golang` CI images set `local` and use their own Go version.
 - Linux GUI builds use Fyne 2.8 with both X11 and Wayland support and need these development packages (Debian/Ubuntu names): `pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxxf86vm-dev libwayland-dev libxkbcommon-dev`.
 - Formatting is mandatory: run `gofmt -w` on changed Go files.
 - Package names are short lowercase nouns (`ui`, `domain`, `persistence`).
