@@ -58,15 +58,19 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 
 	enabledBox := widget.NewCheck("", nil)
 	addressEntry := widget.NewEntry()
+	addressEntry.Validator = nodeMQTTTextLenValidator("address", nodeMQTTAddressMaxLen)
 	addressEntry.SetPlaceHolder(nodeMQTTDefaultAddress)
 	usernameEntry := widget.NewEntry()
+	usernameEntry.Validator = nodeMQTTTextLenValidator("username", nodeMQTTUsernameMaxLen)
 	passwordEntry := widget.NewEntry()
+	passwordEntry.Validator = nodeMQTTTextLenValidator("password", nodeMQTTPasswordMaxLen)
 	passwordEntry.Password = true
 	encryptionEnabledBox := widget.NewCheck("", nil)
 	jsonEnabledBox := widget.NewCheck("", nil)
 	jsonEnabledBox.Disable()
 	tlsEnabledBox := widget.NewCheck("", nil)
 	rootEntry := widget.NewEntry()
+	rootEntry.Validator = nodeMQTTTextLenValidator("root topic", nodeMQTTRootMaxLen)
 	rootEntry.SetPlaceHolder("msh")
 	proxyToClientEnabledBox := widget.NewCheck("", nil)
 
@@ -704,6 +708,12 @@ func validateNodeMQTTTextFieldLen(fieldName, value string, maxLen int) error {
 	}
 
 	return nil
+}
+
+func nodeMQTTTextLenValidator(fieldName string, maxLen int) fyne.StringValidator {
+	return func(value string) error {
+		return validateNodeMQTTTextFieldLen(fieldName, value, maxLen)
+	}
 }
 
 func nodeMQTTTLSRequired(address string, proxyToClientEnabled bool) bool {

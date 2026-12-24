@@ -47,6 +47,21 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 	txPowerEntry := widget.NewEntry()
 	paFanDisabledBox := widget.NewCheck("", nil)
 
+	usesManualModem := func() bool { return !useModemPresetBox.Checked }
+	bandwidthEntry.Validator = nodeSettingsValidatorWhen(
+		usesManualModem,
+		nodeSettingsFieldValidator("bandwidth", parseNodeLoRaUint32Field),
+	)
+	spreadFactorEntry.Validator = nodeSettingsValidatorWhen(
+		usesManualModem,
+		nodeSettingsFieldValidator("spread factor", parseNodeLoRaUint32Field),
+	)
+	codingRateEntry.Validator = nodeSettingsValidatorWhen(
+		usesManualModem,
+		nodeSettingsFieldValidator("coding rate", parseNodeLoRaUint32Field),
+	)
+	txPowerEntry.Validator = nodeSettingsFieldValidator("TX power", parseNodeLoRaInt32Field)
+
 	modemPresetItem := widget.NewFormItem("Modem preset", modemPresetSelect)
 	bandwidthItem := widget.NewFormItem("Bandwidth", bandwidthEntry)
 	spreadFactorItem := widget.NewFormItem("Spread factor", spreadFactorEntry)
@@ -71,10 +86,10 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		widget.NewFormItem("TX enabled", txEnabledBox),
 		widget.NewFormItem("Override duty cycle", overrideDutyCycleBox),
 		widget.NewFormItem("Hop limit", hopLimitSelect),
-		widget.NewFormItem("Frequency slot", frequencySlotEntry),
+		newNodeSettingsRequiredFormItem("Frequency slot", frequencySlotEntry),
 		widget.NewFormItem("SX126X RX boosted gain", sx126xRxBoostedGainBox),
-		widget.NewFormItem("Override frequency (MHz)", overrideFrequencyEntry),
-		widget.NewFormItem("TX power (dBm)", txPowerEntry),
+		newNodeSettingsRequiredFormItem("Override frequency (MHz)", overrideFrequencyEntry),
+		newNodeSettingsRequiredFormItem("TX power (dBm)", txPowerEntry),
 	)
 	paFanForm := widget.NewForm(
 		widget.NewFormItem("PA fan disabled", paFanDisabledBox),
@@ -192,6 +207,59 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 
 		return preview, true
 	}
+
+	// frequencySlotLimitSettings holds the form values that decide the number of
+	// frequency slots. It reports false for values that Save rejects on their own.
+	frequencySlotLimitSettings := func() (app.NodeLoRaSettings, bool) {
+		mu.Lock()
+		settings := cloneNodeLoRaSettings(baseline)
+		mu.Unlock()
+
+		region, err := nodeLoRaParseEnumLabel("region frequency plan", regionSelect.Selected, nodeLoRaRegionOptions)
+		if err != nil {
+			return app.NodeLoRaSettings{}, false
+		}
+		settings.Region = region
+		settings.UsePreset = useModemPresetBox.Checked
+		if settings.UsePreset {
+			settings.ModemPreset, err = nodeLoRaParseEnumLabel("modem preset", modemPresetSelect.Selected, nodeLoRaModemPresetOptions)
+		} else {
+			settings.Bandwidth, err = parseNodeLoRaUint32Field("bandwidth", bandwidthEntry.Text)
+		}
+
+		return settings, err == nil
+	}
+	// Save replaces an automatic value with 0, so the computed text shown in the
+	// field is not checked.
+	frequencySlotEntry.Validator = nodeSettingsValidatorWhen(
+		func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+
+			return !channelNumAuto
+		},
+		func(raw string) error {
+			channelNum, err := parseNodeLoRaUint32Field("frequency slot", raw)
+			if err != nil {
+				return err
+			}
+			settings, ok := frequencySlotLimitSettings()
+			if !ok {
+				return nil
+			}
+
+			return validateNodeLoRaFrequencySlot(settings, channelNum)
+		},
+	)
+	overrideFrequencyEntry.Validator = nodeSettingsValidatorWhen(
+		func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+
+			return !overrideFrequencyAuto
+		},
+		nodeSettingsFieldValidator("override frequency", parseNodeLoRaFloat32Field),
+	)
 
 	refreshComputedDisplay := func() {
 		mu.Lock()
@@ -347,6 +415,9 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		if needsRefresh {
 			formContent.Refresh()
 		}
+
+		setNodeSettingsFormItemsRequired(manualForm, !showPreset, bandwidthItem, spreadFactorItem, codingRateItem)
+		revalidateNodeSettingsEntries(bandwidthEntry, spreadFactorEntry, codingRateEntry, frequencySlotEntry)
 	}
 
 	updateButtons := func() {
@@ -463,8 +534,8 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		next.OverrideFrequency = overrideFrequency
 		next.TxPower = txPower
 		next.PaFanDisabled = paFanDisabledBox.Checked
-		if maxChannels := nodeLoRaNumChannels(next); maxChannels > 0 && channelNum > maxChannels {
-			return app.NodeLoRaSettings{}, fmt.Errorf("frequency slot must be between 0 and %d for selected region/settings", maxChannels)
+		if err := validateNodeLoRaFrequencySlot(next, channelNum); err != nil {
+			return app.NodeLoRaSettings{}, err
 		}
 
 		return next, nil
@@ -969,6 +1040,14 @@ func parseNodeLoRaHopLimitField(raw string) (uint32, error) {
 	}
 
 	return value, nil
+}
+
+func validateNodeLoRaFrequencySlot(settings app.NodeLoRaSettings, channelNum uint32) error {
+	if maxChannels := nodeLoRaNumChannels(settings); maxChannels > 0 && channelNum > maxChannels {
+		return fmt.Errorf("frequency slot must be between 0 and %d for selected region/settings", maxChannels)
+	}
+
+	return nil
 }
 
 func nodeLoRaSetHopLimitSelect(selectWidget *widget.Select, value uint32) {

@@ -780,9 +780,11 @@ func showNodeChannelEditDialog(
 	}
 
 	nameEntry := widget.NewEntry()
+	nameEntry.Validator = nodeSettingsValidator(parseNodeChannelName)
 	nameEntry.SetText(strings.TrimSpace(initial.Name))
 	pskEntry := widget.NewEntry()
 	pskEntry.Password = true
+	pskEntry.Validator = nodeSettingsValidator(parseNodeChannelPSK)
 	pskEntry.SetText(encodeNodeSettingsKeyBase64(initial.PSK))
 	pskCopyButton := widget.NewButton("Copy", nil)
 	uplinkBox := widget.NewCheck("", nil)
@@ -871,9 +873,9 @@ func buildNodeChannelFromForm(
 	muted bool,
 	positionLabel string,
 ) (app.NodeChannelSettings, error) {
-	name := strings.TrimSpace(nameText)
-	if len([]byte(name)) > nodeChannelsDefaultNameMaxBytes {
-		return app.NodeChannelSettings{}, fmt.Errorf("name must be at most %d bytes", nodeChannelsDefaultNameMaxBytes)
+	name, err := parseNodeChannelName(nameText)
+	if err != nil {
+		return app.NodeChannelSettings{}, err
 	}
 	psk, err := parseNodeChannelPSK(pskText)
 	if err != nil {
@@ -892,6 +894,15 @@ func buildNodeChannelFromForm(
 		Muted:             muted,
 		PositionPrecision: position,
 	}, nil
+}
+
+func parseNodeChannelName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if len(name) > nodeChannelsDefaultNameMaxBytes {
+		return "", fmt.Errorf("name must be at most %d bytes", nodeChannelsDefaultNameMaxBytes)
+	}
+
+	return name, nil
 }
 
 func parseNodeChannelPSK(raw string) ([]byte, error) {

@@ -1,6 +1,9 @@
 package ui
 
-import "fyne.io/fyne/v2"
+import (
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/widget"
+)
 
 // nodeSettingsValidator turns a parser used on Save into an entry validator,
 // so that both apply the same rule. Assign it before the entry's form renders,
@@ -10,5 +13,56 @@ func nodeSettingsValidator[T any](parse func(string) (T, error)) fyne.StringVali
 		_, err := parse(raw)
 
 		return err
+	}
+}
+
+// nodeSettingsFieldValidator is nodeSettingsValidator for parsers that put the
+// field name into their error messages.
+func nodeSettingsFieldValidator[T any](fieldName string, parse func(string, string) (T, error)) fyne.StringValidator {
+	return nodeSettingsValidator(func(raw string) (T, error) {
+		return parse(fieldName, raw)
+	})
+}
+
+// nodeSettingsValidatorWhen accepts any value while applies reports false,
+// for fields that Save ignores in that state.
+func nodeSettingsValidatorWhen(applies func() bool, validator fyne.StringValidator) fyne.StringValidator {
+	return func(raw string) error {
+		if !applies() {
+			return nil
+		}
+
+		return validator(raw)
+	}
+}
+
+func newNodeSettingsRequiredFormItem(label string, object fyne.CanvasObject) *widget.FormItem {
+	item := widget.NewFormItem(label, object)
+	item.Required = true
+
+	return item
+}
+
+// setNodeSettingsFormItemsRequired shows or hides the required marker of
+// conditionally required fields.
+func setNodeSettingsFormItemsRequired(form *widget.Form, required bool, items ...*widget.FormItem) {
+	changed := false
+	for _, item := range items {
+		if item.Required != required {
+			item.Required = required
+			changed = true
+		}
+	}
+	if changed {
+		form.Refresh()
+	}
+}
+
+// revalidateNodeSettingsEntries refreshes validation state after a change that
+// the entries did not see, such as another widget switching their rule on or off.
+func revalidateNodeSettingsEntries(entries ...*widget.Entry) {
+	for _, entry := range entries {
+		// The result is shown by the entry itself and checked again on Save.
+		_ = entry.Validate()
 	}
 }

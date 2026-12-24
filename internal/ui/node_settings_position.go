@@ -114,22 +114,43 @@ func newNodePositionSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		flagSpeedBox,
 	)
 
+	minimumDistanceEntry.Validator = nodeSettingsFieldValidator("smart minimum distance", parseNodePositionUint32Field)
+	usesFixedPosition := func() bool { return fixedPositionBox.Checked }
+	fixedLatitudeEntry.Validator = nodeSettingsValidatorWhen(
+		usesFixedPosition,
+		nodeSettingsFieldValidator("fixed latitude", parseNodePositionLatitudeField),
+	)
+	fixedLongitudeEntry.Validator = nodeSettingsValidatorWhen(
+		usesFixedPosition,
+		nodeSettingsFieldValidator("fixed longitude", parseNodePositionLongitudeField),
+	)
+	fixedAltitudeEntry.Validator = nodeSettingsValidatorWhen(
+		usesFixedPosition,
+		nodeSettingsFieldValidator("fixed altitude", parseNodePositionInt32Field),
+	)
+	rxGPIOEntry.Validator = nodeSettingsFieldValidator("GPS RX GPIO", parseNodePositionUint32Field)
+	txGPIOEntry.Validator = nodeSettingsFieldValidator("GPS TX GPIO", parseNodePositionUint32Field)
+	gpsEnGPIOEntry.Validator = nodeSettingsFieldValidator("GPS EN GPIO", parseNodePositionUint32Field)
+	fixedLatitudeItem := widget.NewFormItem("Fixed latitude", fixedLatitudeEntry)
+	fixedLongitudeItem := widget.NewFormItem("Fixed longitude", fixedLongitudeEntry)
+	fixedAltitudeItem := widget.NewFormItem("Fixed altitude (meters)", fixedAltitudeEntry)
+
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeIDLabel),
 		widget.NewFormItem("Position broadcast interval", positionBroadcastSecsSelect),
 		widget.NewFormItem("Smart position enabled", smartPositionEnabledBox),
 		widget.NewFormItem("Smart minimum interval", minimumIntervalSelect),
-		widget.NewFormItem("Smart minimum distance (meters)", minimumDistanceEntry),
+		newNodeSettingsRequiredFormItem("Smart minimum distance (meters)", minimumDistanceEntry),
 		widget.NewFormItem("Use fixed position", fixedPositionBox),
-		widget.NewFormItem("Fixed latitude", fixedLatitudeEntry),
-		widget.NewFormItem("Fixed longitude", fixedLongitudeEntry),
-		widget.NewFormItem("Fixed altitude (meters)", fixedAltitudeEntry),
+		fixedLatitudeItem,
+		fixedLongitudeItem,
+		fixedAltitudeItem,
 		widget.NewFormItem("GPS mode (physical hardware)", gpsModeSelect),
 		widget.NewFormItem("GPS update interval", gpsUpdateIntervalSelect),
 		widget.NewFormItem("Position flags", positionFlags),
-		widget.NewFormItem("GPS RX GPIO", rxGPIOEntry),
-		widget.NewFormItem("GPS TX GPIO", txGPIOEntry),
-		widget.NewFormItem("GPS EN GPIO", gpsEnGPIOEntry),
+		newNodeSettingsRequiredFormItem("GPS RX GPIO", rxGPIOEntry),
+		newNodeSettingsRequiredFormItem("GPS TX GPIO", txGPIOEntry),
+		newNodeSettingsRequiredFormItem("GPS EN GPIO", gpsEnGPIOEntry),
 	)
 
 	var (
@@ -261,6 +282,9 @@ func newNodePositionSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			gpsModeSelect.Disable()
 			gpsUpdateIntervalSelect.Disable()
 		}
+
+		setNodeSettingsFormItemsRequired(form, fixedPositionBox.Checked, fixedLatitudeItem, fixedLongitudeItem, fixedAltitudeItem)
+		revalidateNodeSettingsEntries(fixedLatitudeEntry, fixedLongitudeEntry, fixedAltitudeEntry)
 	}
 
 	updateButtons := func() {

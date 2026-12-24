@@ -34,11 +34,22 @@ func newNodeBluetoothSettingsPage(dep RuntimeDependencies, saveGate *nodeSetting
 	fixedPINEntry := widget.NewEntry()
 	fixedPINEntry.SetPlaceHolder("123456")
 
+	// An unreadable mode leaves the zero value, which is not Fixed PIN; Save rejects such a mode first.
+	selectedPairingMode := func() int32 {
+		mode, _ := nodeBluetoothParseEnumLabel("pairing mode", pairingModeSelect.Selected, nodeBluetoothPairingModeOptions)
+
+		return mode
+	}
+	fixedPINEntry.Validator = nodeSettingsValidator(func(raw string) (uint32, error) {
+		return parseNodeBluetoothFixedPINForMode(raw, selectedPairingMode())
+	})
+	fixedPINItem := widget.NewFormItem("Fixed PIN", fixedPINEntry)
+
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeIDLabel),
 		widget.NewFormItem("Bluetooth enabled", enabledBox),
 		widget.NewFormItem("Pairing mode", pairingModeSelect),
-		widget.NewFormItem("Fixed PIN", fixedPINEntry),
+		fixedPINItem,
 	)
 
 	var (
@@ -91,6 +102,8 @@ func newNodeBluetoothSettingsPage(dep RuntimeDependencies, saveGate *nodeSetting
 		} else {
 			fixedPINEntry.Disable()
 		}
+		setNodeSettingsFormItemsRequired(form, selectedPairingMode() == int32(generated.Config_BluetoothConfig_FIXED_PIN), fixedPINItem)
+		revalidateNodeSettingsEntries(fixedPINEntry)
 	}
 
 	updateButtons := func() {
@@ -149,12 +162,9 @@ func newNodeBluetoothSettingsPage(dep RuntimeDependencies, saveGate *nodeSetting
 		if err != nil {
 			return app.NodeBluetoothSettings{}, err
 		}
-		fixedPIN, err := parseNodeBluetoothFixedPINField("fixed PIN", fixedPINEntry.Text)
+		fixedPIN, err := parseNodeBluetoothFixedPINForMode(fixedPINEntry.Text, mode)
 		if err != nil {
 			return app.NodeBluetoothSettings{}, err
-		}
-		if mode == int32(generated.Config_BluetoothConfig_FIXED_PIN) && fixedPIN == 0 {
-			return app.NodeBluetoothSettings{}, fmt.Errorf("fixed PIN must be 6 digits when pairing mode is Fixed PIN")
 		}
 
 		mu.Lock()
@@ -407,6 +417,18 @@ func parseNodeBluetoothFixedPINField(fieldName, raw string) (uint32, error) {
 	}
 
 	return uint32(value), nil
+}
+
+func parseNodeBluetoothFixedPINForMode(raw string, mode int32) (uint32, error) {
+	fixedPIN, err := parseNodeBluetoothFixedPINField("fixed PIN", raw)
+	if err != nil {
+		return 0, err
+	}
+	if mode == int32(generated.Config_BluetoothConfig_FIXED_PIN) && fixedPIN == 0 {
+		return 0, fmt.Errorf("fixed PIN must be 6 digits when pairing mode is Fixed PIN")
+	}
+
+	return fixedPIN, nil
 }
 
 func nodeBluetoothSetEnumSelect(selectWidget *widget.Select, options []nodeBluetoothEnumOption, value int32) {

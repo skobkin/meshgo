@@ -38,16 +38,23 @@ func newNodePowerSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSav
 	minWakeSecsSelect := widget.NewSelect(nil, nil)
 	deviceBatteryINAAddressEntry := widget.NewEntry()
 
+	adcMultiplierOverrideEntry.Validator = nodeSettingsValidatorWhen(
+		func() bool { return adcMultiplierOverrideBox.Checked },
+		nodeSettingsValidator(parseNodePowerADCMultiplier),
+	)
+	deviceBatteryINAAddressEntry.Validator = nodeSettingsFieldValidator("battery INA 2xx I2C address", parseNodePowerUint32Field)
+	adcMultiplierOverrideItem := widget.NewFormItem("ADC multiplier override ratio", adcMultiplierOverrideEntry)
+
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeIDLabel),
 		widget.NewFormItem("Enable power saving mode", powerSavingBox),
 		widget.NewFormItem("Shutdown on power loss", shutdownOnPowerLossSelect),
 		widget.NewFormItem("ADC multiplier override", adcMultiplierOverrideBox),
-		widget.NewFormItem("ADC multiplier override ratio", adcMultiplierOverrideEntry),
+		adcMultiplierOverrideItem,
 		widget.NewFormItem("Wait for Bluetooth duration", waitBluetoothSecsSelect),
 		widget.NewFormItem("Super deep sleep duration", superDeepSleepSecsSelect),
 		widget.NewFormItem("Minimum wake time", minWakeSecsSelect),
-		widget.NewFormItem("Battery INA 2xx I2C address", deviceBatteryINAAddressEntry),
+		newNodeSettingsRequiredFormItem("Battery INA 2xx I2C address", deviceBatteryINAAddressEntry),
 	)
 
 	var (
@@ -134,6 +141,8 @@ func newNodePowerSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSav
 		} else {
 			adcMultiplierOverrideEntry.Disable()
 		}
+		setNodeSettingsFormItemsRequired(form, adcMultiplierOverrideBox.Checked, adcMultiplierOverrideItem)
+		revalidateNodeSettingsEntries(adcMultiplierOverrideEntry)
 	}
 
 	updateButtons := func() {
@@ -225,12 +234,9 @@ func newNodePowerSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSav
 		next.IsPowerSaving = powerSavingBox.Checked
 		next.OnBatteryShutdownAfterSecs = onBatteryShutdownAfterSecs
 		if adcMultiplierOverrideBox.Checked {
-			override, err := parseNodePowerFloat32Field("ADC multiplier override ratio", adcMultiplierOverrideEntry.Text)
+			override, err := parseNodePowerADCMultiplier(adcMultiplierOverrideEntry.Text)
 			if err != nil {
 				return app.NodePowerSettings{}, err
-			}
-			if override <= 0 {
-				return app.NodePowerSettings{}, fmt.Errorf("ADC multiplier override ratio must be greater than zero")
 			}
 			next.AdcMultiplierOverride = override
 		} else {
@@ -505,6 +511,18 @@ func parseNodePowerFloat32Field(fieldName, raw string) (float32, error) {
 	}
 
 	return float32(value), nil
+}
+
+func parseNodePowerADCMultiplier(raw string) (float32, error) {
+	value, err := parseNodePowerFloat32Field("ADC multiplier override ratio", raw)
+	if err != nil {
+		return 0, err
+	}
+	if value <= 0 {
+		return 0, fmt.Errorf("ADC multiplier override ratio must be greater than zero")
+	}
+
+	return value, nil
 }
 
 var nodePowerAllIntervalOptions = []nodeSettingsUint32Option{

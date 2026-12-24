@@ -48,7 +48,9 @@ func newNodeDeviceSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSa
 	buzzerModeSelect := widget.NewSelect(nil, nil)
 	nodeInfoBroadcastSecsSelect := widget.NewSelect(nil, nil)
 	buttonGPIOEntry := widget.NewEntry()
+	buttonGPIOEntry.Validator = nodeSettingsFieldValidator("button GPIO", parseNodeDeviceUint32Field)
 	buzzerGPIOEntry := widget.NewEntry()
+	buzzerGPIOEntry.Validator = nodeSettingsFieldValidator("buzzer GPIO", parseNodeDeviceUint32Field)
 	tzdefEntry := widget.NewEntry()
 	doubleTapAsButtonPressBox := widget.NewCheck("", nil)
 	disableTripleClickBox := widget.NewCheck("", nil)
@@ -59,8 +61,8 @@ func newNodeDeviceSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSa
 		widget.NewFormItem("Role", roleSelect),
 		widget.NewFormItem("Rebroadcast mode", rebroadcastModeSelect),
 		widget.NewFormItem("Node info broadcast interval", nodeInfoBroadcastSecsSelect),
-		widget.NewFormItem("Button GPIO", buttonGPIOEntry),
-		widget.NewFormItem("Buzzer GPIO", buzzerGPIOEntry),
+		newNodeSettingsRequiredFormItem("Button GPIO", buttonGPIOEntry),
+		newNodeSettingsRequiredFormItem("Buzzer GPIO", buzzerGPIOEntry),
 		widget.NewFormItem("Timezone (POSIX TZDEF)", tzdefEntry),
 		widget.NewFormItem("Double tap as button press", doubleTapAsButtonPressBox),
 		widget.NewFormItem("Disable triple-click shortcut", disableTripleClickBox),

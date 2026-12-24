@@ -45,11 +45,16 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 	publicKeyField := container.NewBorder(nil, nil, nil, publicKeyCopyButton, publicKeyEntry)
 	privateKeyField := container.NewBorder(nil, nil, nil, privateKeyCopyButton, privateKeyEntry)
 
+	adminKeysEntry.Validator = nodeSettingsValidator(func(raw string) ([][]byte, error) {
+		return parseNodeSecurityAdminKeys(raw, managedBox.Checked)
+	})
+	adminKeysItem := widget.NewFormItem("Admin keys (base64, one key per line)", adminKeysEntry)
+
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeIDLabel),
 		widget.NewFormItem("Public key (read-only)", publicKeyField),
 		widget.NewFormItem("Private key (read-only)", privateKeyField),
-		widget.NewFormItem("Admin keys (base64, one key per line)", adminKeysEntry),
+		adminKeysItem,
 		widget.NewFormItem("Managed mode", managedBox),
 		widget.NewFormItem("Serial console over Stream API", serialEnabledBox),
 		widget.NewFormItem("Debug log over API", debugLogAPIBox),
@@ -147,6 +152,8 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			reloadButton.Disable()
 		}
 		updateManagedBoxAvailability()
+		setNodeSettingsFormItemsRequired(form, managedBox.Checked, adminKeysItem)
+		revalidateNodeSettingsEntries(adminKeysEntry)
 	}
 
 	markDirty := func() {
@@ -175,12 +182,9 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 	}
 
 	buildSettingsFromForm := func(target app.NodeSettingsTarget) (app.NodeSecuritySettings, error) {
-		adminKeys, err := parseSecurityAdminKeysInput(adminKeysEntry.Text)
+		adminKeys, err := parseNodeSecurityAdminKeys(adminKeysEntry.Text, managedBox.Checked)
 		if err != nil {
 			return app.NodeSecuritySettings{}, err
-		}
-		if managedBox.Checked && len(adminKeys) == 0 {
-			return app.NodeSecuritySettings{}, fmt.Errorf("managed mode requires at least one admin key")
 		}
 
 		mu.Lock()
@@ -438,6 +442,18 @@ func parseSecurityAdminKeysInput(input string) ([][]byte, error) {
 		}
 		seen[keyID] = struct{}{}
 		keys = append(keys, decoded)
+	}
+
+	return keys, nil
+}
+
+func parseNodeSecurityAdminKeys(input string, managed bool) ([][]byte, error) {
+	keys, err := parseSecurityAdminKeysInput(input)
+	if err != nil {
+		return nil, err
+	}
+	if managed && len(keys) == 0 {
+		return nil, fmt.Errorf("managed mode requires at least one admin key")
 	}
 
 	return keys, nil
