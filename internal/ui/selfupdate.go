@@ -3,7 +3,9 @@ package ui
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -41,7 +43,7 @@ func setupSelfUpdate(executable string, logger *slog.Logger) selfUpdateSetup {
 	setup := selfUpdateSetup{selfUpdate: selfUpdate, cleanup: cleanup}
 
 	if selfUpdate.Updater != nil {
-		setup.guard = &installGuard{Updater: selfUpdate.Updater, logger: logger}
+		setup.guard = &installGuard{Updater: selfUpdate.Updater, cleanup: cleanup, logger: logger}
 		setup.selfUpdate.Updater = setup.guard
 	}
 
@@ -54,7 +56,10 @@ func setupSelfUpdate(executable string, logger *slog.Logger) selfUpdateSetup {
 type installGuard struct {
 	fyneupdate.Updater
 
-	logger *slog.Logger
+	// cleanup restores the previous version if a failed Apply left the
+	// executable missing.
+	cleanup func(context.Context) error
+	logger  *slog.Logger
 
 	replacing atomic.Bool
 	installed atomic.Bool
@@ -112,7 +117,40 @@ func (g *installGuard) Apply(
 
 	logUpdateOutcome(g.logger, applied, err)
 
+	if err != nil && g.restoreMissing(ctx, applied.Path) {
+		return fyneupdate.Applied{}, &fyneupdate.Error{
+			Summary:   "The update could not be installed; the previous version was restored",
+			Retryable: true,
+			Err:       err,
+		}
+	}
+
 	return applied, err
+}
+
+// restoreMissing puts the previous version back if a failed Apply left no
+// executable at path, which can happen on Windows. The next start could not
+// do it, as there would be nothing to start.
+func (g *installGuard) restoreMissing(ctx context.Context, path string) bool {
+	if path == "" {
+		return false
+	}
+
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+
+	// Has to run even if a shutdown canceled the update.
+	err := retryCleanup(context.WithoutCancel(ctx), g.cleanup, cleanupAttempts, cleanupRetryDelay)
+	if _, statErr := os.Lstat(path); statErr != nil {
+		g.logger.Error("restore the previous version", "path", path, "error", errors.Join(err, statErr))
+
+		return false
+	}
+
+	g.logger.Info("previous version restored", "path", path)
+
+	return true
 }
 
 // installing reports whether the executable is being replaced.

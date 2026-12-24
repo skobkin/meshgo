@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -36,5 +37,38 @@ func TestRelaunchReturnsStartFailure(t *testing.T) {
 	err := relaunch(executable, func(*exec.Cmd) error { return errStart })
 	if !errors.Is(err, errStart) {
 		t.Fatalf("expected wrapped start failure, got %v", err)
+	}
+}
+
+func TestRelaunchSkipsUnusableStreams(t *testing.T) {
+	closed, err := os.Create(filepath.Join(t.TempDir(), "closed"))
+	if err != nil {
+		t.Fatalf("create stream: %v", err)
+	}
+	if err := closed.Close(); err != nil {
+		t.Fatalf("close stream: %v", err)
+	}
+	usable, err := os.Create(filepath.Join(t.TempDir(), "usable"))
+	if err != nil {
+		t.Fatalf("create stream: %v", err)
+	}
+	t.Cleanup(func() { _ = usable.Close() })
+
+	stdout, stderr := os.Stdout, os.Stderr
+	t.Cleanup(func() { os.Stdout, os.Stderr = stdout, stderr })
+	os.Stdout, os.Stderr = closed, usable
+
+	err = relaunch(filepath.Join(t.TempDir(), "meshgo"), func(cmd *exec.Cmd) error {
+		if cmd.Stdout != nil {
+			t.Errorf("expected unusable stdout to be left out, got %v", cmd.Stdout)
+		}
+		if cmd.Stderr != usable {
+			t.Errorf("expected usable stderr to be inherited, got %v", cmd.Stderr)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("relaunch: %v", err)
 	}
 }

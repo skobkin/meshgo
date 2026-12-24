@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -299,6 +301,77 @@ func TestInstallGuardLogsOutcomeBeforeShutdownReturns(t *testing.T) {
 			t.Fatalf("log = %q, want the outcome", buf.String())
 		}
 	})
+}
+
+func TestInstallGuardRestoresMissingExecutable(t *testing.T) {
+	errInstall := errors.New("replacement failed")
+
+	tests := []struct {
+		name         string
+		present      bool
+		cleanupFails bool
+		wantCleanups int
+		wantRestored bool
+	}{
+		{name: "missing", wantCleanups: 1, wantRestored: true},
+		{name: "missing and not restorable", cleanupFails: true, wantCleanups: cleanupAttempts},
+		// Cleanup would retire the backup of an unconfirmed version.
+		{name: "present", present: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "meshgo")
+			writeExecutable := func() error { return os.WriteFile(path, []byte("binary"), 0o600) }
+
+			if tc.present {
+				if err := writeExecutable(); err != nil {
+					t.Fatalf("write executable: %v", err)
+				}
+			}
+
+			synctest.Test(t, func(t *testing.T) {
+				guard := testInstallGuard(func(context.Context, func(fyneupdate.Progress)) (fyneupdate.Applied, error) {
+					return fyneupdate.Applied{Path: path}, errInstall
+				})
+
+				var cleanups int
+
+				guard.cleanup = func(ctx context.Context) error {
+					cleanups++
+
+					if ctx.Err() != nil {
+						t.Error("cleanup must not be canceled with the update")
+					}
+
+					if tc.cleanupFails {
+						return errors.New("locked")
+					}
+
+					return writeExecutable()
+				}
+
+				ctx, cancel := context.WithCancel(context.Background())
+				cancel()
+
+				applied, err := guard.Apply(ctx, updates.Result{}, nil)
+				if !errors.Is(err, errInstall) {
+					t.Fatalf("Apply error = %v, want the installation failure", err)
+				}
+
+				if cleanups != tc.wantCleanups {
+					t.Fatalf("cleanups = %d, want %d", cleanups, tc.wantCleanups)
+				}
+
+				var updateErr *fyneupdate.Error
+
+				restored := errors.As(err, &updateErr) && updateErr.Retryable && applied.Path == ""
+				if restored != tc.wantRestored {
+					t.Fatalf("Apply = %+v, %v; want restored = %v", applied, err, tc.wantRestored)
+				}
+			})
+		})
+	}
 }
 
 func TestInstallGuardNil(t *testing.T) {
