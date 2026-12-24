@@ -306,6 +306,87 @@ func TestMapTabWidget_PrecisionCirclesOnlyOnHover(t *testing.T) {
 	}
 }
 
+func TestMapTabWidget_RedrawsMarkersOnlyWhenDrawnNodeDataChanges(t *testing.T) {
+	const nodeID = "!00000001"
+	lat, lon, movedLat := 37.7749, -122.4194, 37.7750
+	bits, otherBits := uint32(15), uint32(16)
+	battery := uint32(50)
+	base := domain.Node{NodeID: nodeID, LongName: "Alpha", Latitude: &lat, Longitude: &lon, PositionPrecisionBits: &bits}
+	tests := []struct {
+		name  string
+		nodes func() []domain.Node
+		want  bool
+	}{
+		{
+			name: "telemetry, order and node without position",
+			nodes: func() []domain.Node {
+				node := base
+				node.BatteryLevel = &battery
+				node.LastHeardAt = time.Now()
+
+				return []domain.Node{{NodeID: "!00000002", LongName: "Stranger"}, node}
+			},
+		},
+		{
+			name: "moved",
+			nodes: func() []domain.Node {
+				node := base
+				node.Latitude = &movedLat
+
+				return []domain.Node{node}
+			},
+			want: true,
+		},
+		{
+			name: "renamed",
+			nodes: func() []domain.Node {
+				node := base
+				node.LongName = "Bravo"
+
+				return []domain.Node{node}
+			},
+			want: true,
+		},
+		{
+			name: "precision changed",
+			nodes: func() []domain.Node {
+				node := base
+				node.PositionPrecisionBits = &otherBits
+
+				return []domain.Node{node}
+			},
+			want: true,
+		},
+		{
+			name:  "removed",
+			nodes: func() []domain.Node { return nil },
+			want:  true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			baseMap := xwidget.NewMapWithOptions(xwidget.WithOsmTiles(), xwidget.WithHTTPClient(stubTileClient(t)))
+			tab := newMapTabWidget(baseMap, nil)
+			tab.setNodes([]domain.Node{base}, true)
+			window := fynetest.NewTempWindow(t, tab)
+			window.Resize(fyne.NewSize(800, 600))
+			tab.Refresh()
+			if len(tab.markerLayer.Objects) != 1 {
+				t.Fatalf("expected one marker, got %d", len(tab.markerLayer.Objects))
+			}
+			before := tab.markerLayer.Objects[0]
+
+			tab.setNodes(tc.nodes(), false)
+
+			redrawn := len(tab.markerLayer.Objects) != 1 || tab.markerLayer.Objects[0] != before
+			if redrawn != tc.want {
+				t.Fatalf("redrawn = %v, want %v", redrawn, tc.want)
+			}
+		})
+	}
+}
+
 func TestMapTabWidget_ShowsEmptyLabelWhenNoCoordinates(t *testing.T) {
 	baseMap := xwidget.NewMapWithOptions(
 		xwidget.WithOsmTiles(),

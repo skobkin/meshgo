@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -660,7 +661,32 @@ func (t *mapTabWidget) refreshViewLoadingProgress() {
 	t.viewLoadingLayer.Show()
 }
 
+// drawnMapNode holds the node values that the markers and circles are drawn from.
+type drawnMapNode struct {
+	coordinate    mapCoordinate
+	tooltip       string
+	precisionBits uint32
+}
+
+func drawnMapNodes(nodes []domain.Node) map[string]drawnMapNode {
+	drawn := make(map[string]drawnMapNode, len(nodes))
+	for _, node := range nodes {
+		coord, ok := nodeCoordinate(node)
+		if !ok {
+			continue
+		}
+		entry := drawnMapNode{coordinate: coord, tooltip: mapMarkerTooltip(node)}
+		if node.PositionPrecisionBits != nil {
+			entry.precisionBits = *node.PositionPrecisionBits
+		}
+		drawn[node.NodeID] = entry
+	}
+
+	return drawn
+}
+
 func (t *mapTabWidget) setNodes(nodes []domain.Node, initial bool) {
+	redraw := initial || !maps.Equal(drawnMapNodes(t.nodes), drawnMapNodes(nodes))
 	t.nodes = append([]domain.Node(nil), nodes...)
 	mapLogger.Debug("updating map nodes", "initial", initial, "node_count", len(t.nodes))
 	if initial || !t.autoCentered {
@@ -671,11 +697,16 @@ func (t *mapTabWidget) setNodes(nodes []domain.Node, initial bool) {
 		if t.centerToPreferred(zoom) {
 			mapLogger.Info("auto-centered map viewport", "zoom", t.viewState.Zoom, "x", t.viewState.X, "y", t.viewState.Y)
 			t.autoCentered = true
+			redraw = true
 		} else {
 			mapLogger.Debug("skipped auto-centering: no suitable node coordinates")
 		}
 	}
-	t.renderMarkers()
+	// Most node updates change nothing on the map, and redrawing replaces the
+	// markers, which closes an open tooltip and hides a hovered precision circle.
+	if redraw {
+		t.renderMarkers()
+	}
 }
 
 func mapMarkerResource(variant fyne.ThemeVariant) fyne.Resource {
