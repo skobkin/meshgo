@@ -144,9 +144,12 @@ type UIHooks struct {
 	ShowInfoDialog          func(title, message string, window fyne.Window)
 }
 
-// LaunchOptions controls initial window behavior at startup.
+// LaunchOptions carries what is known about this launch.
 type LaunchOptions struct {
 	StartHidden bool
+	// Executable is the path of the running binary, resolved before anything
+	// could replace it. Empty if unknown, in which case no restart is offered.
+	Executable string
 }
 
 // RuntimeDependencies is the complete dependency graph required to run the UI.

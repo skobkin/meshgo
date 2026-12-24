@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strings"
 	"sync"
@@ -25,12 +26,26 @@ import (
 const alreadyRunningMessage = "meshgo is already running for this user.\nClose the existing instance before starting another copy."
 
 func main() {
+	// Resolved before anything can replace the binary, so that an update and
+	// a restart work on the path this process was started from.
+	executable, executableErr := platform.ResolveExecutablePath()
+
 	// Must precede every Fyne app creation, including the already-running dialog.
 	fyneapp.SetMetadata(appMetadata(app.BuildVersion()))
 
-	if err := run(); err != nil {
+	restart, err := run(executable, executableErr)
+	if err != nil {
 		slog.Error("run gui app", "error", err)
 		os.Exit(1)
+	}
+
+	// run has returned, so its deferred calls released the single-instance
+	// lock and closed the runtime: the new process can take them over.
+	if restart {
+		if err := relaunch(executable, (*exec.Cmd).Start); err != nil {
+			reportRestartFailure(err)
+			os.Exit(1)
+		}
 	}
 }
 
@@ -47,10 +62,10 @@ func appMetadata(version string) fyne.AppMetadata {
 	}
 }
 
-func run() error {
+func run(executable string, executableErr error) (restart bool, err error) {
 	opts, err := parseLaunchOptions(os.Args[1:])
 	if err != nil {
-		return fmt.Errorf("parse launch options: %w", err)
+		return false, fmt.Errorf("parse launch options: %w", err)
 	}
 
 	slog.Info("acquiring single-instance lock", "app_id", app.Name)
@@ -60,12 +75,12 @@ func run() error {
 			slog.Warn("single-instance lock contention: another app instance is already running", "app_id", app.Name)
 			showAlreadyRunningDialog(alreadyRunningMessage)
 
-			return fmt.Errorf("acquire instance lock: %w", err)
+			return false, fmt.Errorf("acquire instance lock: %w", err)
 		}
 		if errors.Is(err, platform.ErrInstanceLockUnsupported) {
 			slog.Warn("single-instance lock is not supported on this platform; continuing without lock", "error", err)
 		} else {
-			return fmt.Errorf("acquire instance lock: %w", err)
+			return false, fmt.Errorf("acquire instance lock: %w", err)
 		}
 	} else {
 		slog.Info("single-instance lock acquired", "app_id", app.Name)
@@ -82,7 +97,7 @@ func run() error {
 
 	rt, err := app.Initialize(ctx)
 	if err != nil {
-		return fmt.Errorf("initialize app runtime: %w", err)
+		return false, fmt.Errorf("initialize app runtime: %w", err)
 	}
 
 	var closeOnce sync.Once
@@ -93,17 +108,23 @@ func run() error {
 	}
 	defer closeRuntime()
 
-	uiDeps := ui.BuildRuntimeDependencies(rt, ui.LaunchOptions{StartHidden: opts.StartHidden}, func() {
+	// Reported only now, so that it reaches the log.
+	if executableErr != nil {
+		slog.Warn("resolve executable path; restart after an update is unavailable", "error", executableErr)
+	}
+
+	launch := ui.LaunchOptions{StartHidden: opts.StartHidden, Executable: executable}
+	uiDeps := ui.BuildRuntimeDependencies(rt, launch, func() {
 		stop()
 		closeRuntime()
 	})
 
-	err = ui.Run(uiDeps)
+	restart, err = ui.Run(uiDeps)
 	if err != nil {
-		return fmt.Errorf("run ui: %w", err)
+		return false, fmt.Errorf("run ui: %w", err)
 	}
 
-	return nil
+	return restart, nil
 }
 
 func showAlreadyRunningDialog(message string) {

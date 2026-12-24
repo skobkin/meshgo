@@ -175,7 +175,7 @@ func TestRun_UsesInjectedAppFactoryAndCallsOnQuit(t *testing.T) {
 		},
 	}
 
-	if err := Run(dep); err != nil {
+	if _, err := Run(dep); err != nil {
 		t.Fatalf("run returned error: %v", err)
 	}
 	if app.runCalls != 1 {
@@ -215,7 +215,7 @@ func TestRun_StartHiddenHidesWindow(t *testing.T) {
 		Launch: LaunchOptions{StartHidden: true},
 	}
 
-	if err := Run(dep); err != nil {
+	if _, err := Run(dep); err != nil {
 		t.Fatalf("run returned error: %v", err)
 	}
 	if app.createdWindow == nil {

@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"context"
+	"log/slog"
+
 	"fyne.io/fyne/v2"
 	fyneapp "fyne.io/fyne/v2/app"
 	"fyne.io/fyne/v2/container"
@@ -13,7 +16,12 @@ var newFyneApp = func() fyne.App {
 	return fyneapp.NewWithID(app.Name)
 }
 
-func runWithApp(dep RuntimeDependencies, fyApp fyne.App) error {
+var (
+	newSelfUpdateSetup = setupSelfUpdate
+	newMainView        = buildMainView
+)
+
+func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err error) {
 	initialVariant := fyApp.Settings().ThemeVariant()
 	fyApp.SetIcon(resources.AppIconResource(initialVariant))
 	appLogger.Info(
@@ -26,12 +34,22 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) error {
 
 	window := fyApp.NewWindow("")
 	window.Resize(fyne.NewSize(1000, 700))
-	view := buildMainView(
+	// The update dialog can only be opened once the app runs, by which time
+	// runtime is set.
+	var runtime *uiRuntime
+
+	selfUpdateLogger := slog.With("component", "ui.selfupdate")
+	update := newSelfUpdateSetup(dep.Launch.Executable, selfUpdateLogger)
+	if update.guard != nil && dep.Launch.Executable != "" {
+		update.selfUpdate.Restart = func() error { return runtime.requestRestart() }
+	}
+
+	view := newMainView(
 		dep,
-		fyApp,
 		window,
 		initialVariant,
 		initialStatus,
+		update.selfUpdate,
 	)
 
 	themeRuntime := newThemeRuntime(fyApp, view.sidebar, view.updateIndicator, view.applyMapTheme, view.connStatusPresenter)
@@ -46,15 +64,23 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) error {
 		view.updateIndicator,
 		view.left.Refresh,
 	)
+	startupCtx, cancelStartup := context.WithCancel(context.Background())
+	defer cancelStartup()
+
 	// Start checks only after listeners are attached so the first snapshot is not missed.
-	if dep.Actions.OnStartUpdateChecker != nil {
-		dep.Actions.OnStartUpdateChecker()
+	startChecks := func() {
+		if dep.Actions.OnStartUpdateChecker != nil {
+			dep.Actions.OnStartUpdateChecker()
+		}
 	}
+	fyApp.Lifecycle().SetOnStarted(func() {
+		go cleanUpThen(startupCtx, selfUpdateLogger, update.cleanup, startChecks)
+	})
 
 	content := container.NewBorder(nil, nil, view.left, nil, view.rightStack)
 	window.SetContent(content)
 
-	uiRuntime := newUIRuntime(
+	runtime = newUIRuntime(
 		fyApp,
 		window,
 		stopNotifications,
@@ -62,13 +88,15 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) error {
 		stopUpdateSnapshots,
 		dep.Actions.OnQuit,
 	)
-	uiRuntime.BindCloseIntercept()
+	runtime.guard = update.guard
+	runtime.cancelStartup = cancelStartup
+	runtime.BindCloseIntercept()
 
-	setTrayIcon := configureSystemTray(fyApp, window, initialVariant, uiRuntime.Quit)
+	setTrayIcon := configureSystemTray(fyApp, window, initialVariant, runtime.Quit)
 	themeRuntime.SetTrayIconSetter(setTrayIcon)
 	themeRuntime.Apply(initialVariant)
 
-	uiRuntime.Run(dep.Launch.StartHidden)
+	runtime.Run(dep.Launch.StartHidden)
 
-	return nil
+	return runtime.restartRequested, nil
 }

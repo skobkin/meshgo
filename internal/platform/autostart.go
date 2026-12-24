@@ -59,7 +59,7 @@ func launchArgsForMode(mode AutostartMode) []string {
 }
 
 func buildLaunchCommand(cfg AutostartConfig) (string, []string, error) {
-	executable, err := resolveExecutablePath()
+	executable, err := ResolveExecutablePath()
 	if err != nil {
 		return "", nil, err
 	}
@@ -67,7 +67,9 @@ func buildLaunchCommand(cfg AutostartConfig) (string, []string, error) {
 	return executable, launchArgsForMode(cfg.Mode), nil
 }
 
-func resolveExecutablePath() (string, error) {
+// ResolveExecutablePath returns the absolute path of the running executable,
+// with symlinks resolved where possible.
+func ResolveExecutablePath() (string, error) {
 	rawPath, err := os.Executable()
 	if err != nil {
 		return "", fmt.Errorf("resolve executable path: %w", err)

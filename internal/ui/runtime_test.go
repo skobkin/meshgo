@@ -1,10 +1,52 @@
 package ui
 
 import (
+	"context"
+	"slices"
 	"testing"
 
 	fynetest "fyne.io/fyne/v2/test"
+
+	fyneupdate "github.com/skobkin/go4updates/ui/fyne/update"
 )
+
+// runningUpdate starts an update that has reached stage and stays there until
+// the returned function is called or the guard cancels it.
+func runningUpdate(t *testing.T, stage fyneupdate.Stage, returned func()) (*installGuard, func()) {
+	t.Helper()
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan struct{})
+	guard := testInstallGuard(func(ctx context.Context, onProgress func(fyneupdate.Progress)) (fyneupdate.Applied, error) {
+		onProgress(fyneupdate.Progress{Stage: stage})
+		close(entered)
+
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+
+		if returned != nil {
+			returned()
+		}
+
+		return fyneupdate.Applied{}, ctx.Err()
+	})
+
+	go func() {
+		defer close(done)
+
+		_, _ = applyGuard(guard)
+	}()
+
+	<-entered
+
+	return guard, func() {
+		close(release)
+		<-done
+	}
+}
 
 func TestUIRuntimeQuitStopsOnceAndQuitsApp(t *testing.T) {
 	base := fynetest.NewApp()
@@ -89,5 +131,85 @@ func TestUIRuntimeRunShowsWindowAndStopsAfterRunReturns(t *testing.T) {
 	}
 	if stopCalls != 1 {
 		t.Fatalf("expected stop callback once, got %d", stopCalls)
+	}
+}
+
+func TestUIRuntimeQuitRefusedWhileInstalling(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+
+	base := fynetest.NewApp()
+	t.Cleanup(base.Quit)
+	app := &appRunQuitSpy{App: base}
+	window := &windowSpy{Window: fynetest.NewTempWindow(t, nil)}
+
+	var onQuitCalls int
+
+	runtime := newUIRuntime(app, window, nil, nil, nil, func() { onQuitCalls++ })
+	guard, finish := runningUpdate(t, fyneupdate.StageInstalling, nil)
+	runtime.guard = guard
+
+	runtime.Quit()
+
+	if app.quitCalls != 0 || onQuitCalls != 0 {
+		t.Fatalf("quit while installing: app quits=%d onQuit=%d", app.quitCalls, onQuitCalls)
+	}
+
+	if window.showCalls != 1 || window.Canvas().Overlays().Top() == nil {
+		t.Fatalf("expected the window shown with a message, shows=%d", window.showCalls)
+	}
+
+	finish()
+	runtime.Quit()
+
+	if app.quitCalls != 1 || onQuitCalls != 1 {
+		t.Fatalf("quit after installing: app quits=%d onQuit=%d", app.quitCalls, onQuitCalls)
+	}
+}
+
+func TestUIRuntimeStopEndsStartupAndUpdateFirst(t *testing.T) {
+	var events []string
+
+	record := func(event string) func() {
+		return func() { events = append(events, event) }
+	}
+
+	runtime := newUIRuntime(nil, nil, record("notifications"), record("listeners"), record("updates"), record("onQuit"))
+	guard, finish := runningUpdate(t, fyneupdate.StageDownloading, record("update returned"))
+	runtime.guard = guard
+	runtime.cancelStartup = record("startup canceled")
+
+	runtime.Quit()
+	finish()
+
+	want := []string{"startup canceled", "update returned", "notifications", "listeners", "updates", "onQuit"}
+	if !slices.Equal(events, want) {
+		t.Fatalf("events = %v, want %v", events, want)
+	}
+}
+
+func TestUIRuntimeRestartRefusedWhileInstalling(t *testing.T) {
+	base := fynetest.NewApp()
+	t.Cleanup(base.Quit)
+	app := &appRunQuitSpy{App: base}
+
+	runtime := newUIRuntime(app, nil, nil, nil, nil, nil)
+	guard, finish := runningUpdate(t, fyneupdate.StageInstalling, nil)
+	runtime.guard = guard
+
+	if err := runtime.requestRestart(); err == nil {
+		t.Fatal("expected restart to be refused while installing")
+	}
+
+	finish()
+	runtime.Quit()
+
+	if runtime.restartRequested {
+		t.Fatal("a refused restart must not be remembered")
+	}
+
+	if app.quitCalls != 1 {
+		t.Fatalf("expected app quit once, got %d", app.quitCalls)
 	}
 }

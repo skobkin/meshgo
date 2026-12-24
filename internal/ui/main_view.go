@@ -23,10 +23,10 @@ type mainView struct {
 
 func buildMainView(
 	dep RuntimeDependencies,
-	_ fyne.App,
 	window fyne.Window,
 	initialVariant fyne.ThemeVariant,
 	initialStatus busmsg.ConnectionStatus,
+	selfUpdate fyneupdate.SelfUpdate,
 ) mainView {
 	settingsConnStatus := widget.NewLabel("")
 	settingsConnStatus.Truncation = fyne.TextTruncateEllipsis
@@ -126,7 +126,7 @@ func buildMainView(
 		initialVariant,
 		false,
 		func(snapshot updates.Result) {
-			showUpdateDialog(window, snapshot, fyneupdate.SelfUpdate{})
+			showUpdateDialog(window, snapshot, selfUpdate)
 		},
 	)
 	connStatusPresenter := newConnectionStatusPresenter(

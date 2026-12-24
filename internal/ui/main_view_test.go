@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	fynetest "fyne.io/fyne/v2/test"
+	fyneupdate "github.com/skobkin/go4updates/ui/fyne/update"
 	meshapp "github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/domain"
@@ -29,13 +30,13 @@ func TestBuildMainViewBuildsSidebarAndPresentationComponents(t *testing.T) {
 
 	view := buildMainView(
 		dep,
-		app,
 		window,
 		app.Settings().ThemeVariant(),
 		busmsg.ConnectionStatus{
 			State:         busmsg.ConnectionStateConnecting,
 			TransportName: "ip",
 		},
+		fyneupdate.SelfUpdate{},
 	)
 
 	if view.left == nil || view.rightStack == nil {

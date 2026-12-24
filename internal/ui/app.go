@@ -10,7 +10,10 @@ import (
 
 var appLogger = slog.With("component", "ui.app")
 
-func Run(dep RuntimeDependencies) error {
+// Run runs the UI until the application exits. restart reports that the user
+// chose to restart after an update: the caller has to start the new version
+// once it has released what this instance holds.
+func Run(dep RuntimeDependencies) (restart bool, err error) {
 	return runWithApp(dep, newFyneApp())
 }
 
