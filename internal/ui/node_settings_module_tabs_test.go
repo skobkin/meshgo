@@ -1,11 +1,14 @@
 package ui
 
 import (
+	"slices"
 	"testing"
 	"time"
 
+	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	fynetest "fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
 )
 
 func TestNodeTabModuleConfigurationIncludesNewTabsInAndroidOrder(t *testing.T) {
@@ -139,7 +142,13 @@ func TestNodeTabNewModuleSettingsExposeExpectedSelectControls(t *testing.T) {
 
 	for _, tc := range testCases {
 		mustSelectAppTabByText(t, tab, tc.tab)
-		waitForCondition(t, func() bool { return tc.calls(spy) == 1 })
-		mustFindSelectWithOption(t, tab, tc.option)
+		// The options are filled after the load call returns, so wait for the option itself.
+		waitForCondition(t, func() bool {
+			return tc.calls(spy) == 1 && walkCanvasObjects(tab, func(object fyne.CanvasObject) bool {
+				selectWidget, ok := object.(*widget.Select)
+
+				return ok && slices.Contains(selectWidget.Options, tc.option)
+			})
+		})
 	}
 }
