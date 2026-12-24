@@ -13,9 +13,8 @@ It focuses on a practical GUI for connecting to nodes, browsing network data, an
 
 Check [Releases](https://git.skobk.in/skobkin/meshgo/releases) section for latest downloads available.
 
-Linux builds support both X11 and Wayland. They need the Wayland client and xkbcommon libraries at runtime
-(`libwayland-client`, `libwayland-cursor`, `libwayland-egl`, `libxkbcommon`), which most desktop distributions
-already include.
+Linux builds support both X11 and Wayland. `libwayland-client` is required to start, even on X11. Wayland sessions
+also use `libwayland-cursor`, `libwayland-egl` and `libxkbcommon`. Desktop distributions normally include all of them.
 
 > [!NOTE]
 > Releases are hosted on my private [Forgejo](https://en.wikipedia.org/wiki/Forgejo) instance,
