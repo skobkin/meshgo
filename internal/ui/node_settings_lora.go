@@ -278,15 +278,17 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		title := channelTitle(preview)
 		if autoChannel {
 			effectiveChannelNum := nodeLoRaEffectiveChannelNum(preview, title)
-			applyingForm.Store(true)
+			// This also runs while a form is being applied, so restore the previous state.
+			wasApplying := applyingForm.Swap(true)
 			frequencySlotEntry.SetText(strconv.FormatUint(uint64(effectiveChannelNum), 10))
-			applyingForm.Store(false)
+			applyingForm.Store(wasApplying)
 		}
 		if autoOverride {
 			effectiveFrequency := nodeLoRaEffectiveRadioFreq(preview, title)
-			applyingForm.Store(true)
+			// This also runs while a form is being applied, so restore the previous state.
+			wasApplying := applyingForm.Swap(true)
 			overrideFrequencyEntry.SetText(strconv.FormatFloat(float64(effectiveFrequency), 'f', -1, 32))
-			applyingForm.Store(false)
+			applyingForm.Store(wasApplying)
 		}
 	}
 

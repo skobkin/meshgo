@@ -172,9 +172,10 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 
 		enforceTLS := nodeMQTTTLSRequired(addressEntry.Text, proxyToClientEnabledBox.Checked)
 		if enforceTLS && !tlsEnabledBox.Checked {
-			applyingForm.Store(true)
+			// This also runs while a form is being applied, so restore the previous state.
+			wasApplying := applyingForm.Swap(true)
 			tlsEnabledBox.SetChecked(true)
-			applyingForm.Store(false)
+			applyingForm.Store(wasApplying)
 		}
 		if isSaving || enforceTLS {
 			tlsEnabledBox.Disable()
