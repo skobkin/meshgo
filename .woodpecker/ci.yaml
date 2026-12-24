@@ -12,7 +12,7 @@ clone:
 
 steps:
   fmt:
-    image: golang:1.25-alpine
+    image: golang:1.27-alpine
     commands:
       - |
         export PATH=/usr/local/go/bin:/go/bin:$PATH
@@ -24,7 +24,7 @@ steps:
         fi
 
   lint:
-    image: golang:1.25-alpine
+    image: golang:1.27-alpine
     commands:
       - export PATH=/usr/local/go/bin:/go/bin:$PATH
       - export CACHE_ROOT="$PWD/.ci-cache"
@@ -33,12 +33,12 @@ steps:
       - export GOPATH="$CACHE_ROOT/gopath"
       - export XDG_CACHE_HOME="$CACHE_ROOT/xdg"
       - mkdir -p "$GOMODCACHE" "$GOCACHE" "$GOPATH/bin" "$XDG_CACHE_HOME"
-      - apk add --no-cache git build-base pkgconf mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
-      - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.10.1
+      - apk add --no-cache git build-base pkgconf mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev wayland-dev libxkbcommon-dev
+      - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
       - $GOPATH/bin/golangci-lint run
 
   vet:
-    image: golang:1.25-alpine
+    image: golang:1.27-alpine
     commands:
       - export PATH=/usr/local/go/bin:/go/bin:$PATH
       - export CACHE_ROOT="$PWD/.ci-cache"
@@ -46,11 +46,11 @@ steps:
       - export GOCACHE="$CACHE_ROOT/gobuild"
       - export GOPATH="$CACHE_ROOT/gopath"
       - mkdir -p "$GOMODCACHE" "$GOCACHE" "$GOPATH/bin"
-      - apk add --no-cache build-base pkgconf mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+      - apk add --no-cache build-base pkgconf mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev wayland-dev libxkbcommon-dev
       - go vet ./...
 
   test:
-    image: golang:1.25-alpine
+    image: golang:1.27-alpine
     commands:
       - export PATH=/usr/local/go/bin:/go/bin:$PATH
       - export CACHE_ROOT="$PWD/.ci-cache"
@@ -58,11 +58,11 @@ steps:
       - export GOCACHE="$CACHE_ROOT/gobuild"
       - export GOPATH="$CACHE_ROOT/gopath"
       - mkdir -p "$GOMODCACHE" "$GOCACHE" "$GOPATH/bin"
-      - apk add --no-cache build-base pkgconf mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+      - apk add --no-cache build-base pkgconf mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev wayland-dev libxkbcommon-dev
       - go test ./...
 
   build:
-    image: golang:1.25-alpine
+    image: golang:1.27-alpine
     when:
       - event: push
     commands:
@@ -72,13 +72,13 @@ steps:
       - export GOCACHE="$CACHE_ROOT/gobuild"
       - export GOPATH="$CACHE_ROOT/gopath"
       - mkdir -p "$GOMODCACHE" "$GOCACHE" "$GOPATH/bin"
-      - apk add --no-cache build-base pkgconf mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+      - apk add --no-cache build-base pkgconf mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev wayland-dev libxkbcommon-dev
       - mkdir -p dist
       - go build -trimpath -o dist/meshgo-debug ./cmd/debug
       - go build -trimpath -o dist/meshgo ./cmd/gui
 
   release:
-    image: goreleaser/goreleaser-cross:v1.25-v2.12.7
+    image: goreleaser/goreleaser-cross:v1.27-v2.20.7
     environment:
       GITEA_TOKEN:
         from_secret: GITEA_TOKEN
@@ -87,7 +87,7 @@ steps:
       - test -n "$FORGE_API_URL" || export FORGE_API_URL="$CI_FORGE_URL/api/v1"
       - test -n "$FORGE_DOWNLOAD_URL" || export FORGE_DOWNLOAD_URL="$CI_FORGE_URL"
       - apt-get update
-      - apt-get install --no-install-recommends -y pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxxf86vm-dev
+      - apt-get install --no-install-recommends -y pkg-config libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxxf86vm-dev libwayland-dev libxkbcommon-dev
       - rm -rf "$PWD/.ci-cache"
       - |
         if [ "$WITH_UPX" = "1" ] || [ "$WITH_UPX" = "true" ]; then
