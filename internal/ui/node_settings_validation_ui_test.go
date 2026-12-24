@@ -61,7 +61,7 @@ func mustFindFormItem(t *testing.T, root fyne.CanvasObject, label string) *widge
 			return false
 		}
 		for _, item := range form.Items {
-			if item.Text == label {
+			if strings.TrimSuffix(item.Text, nodeSettingsRequiredMarker) == label {
 				found = item
 			}
 		}
@@ -73,6 +73,10 @@ func mustFindFormItem(t *testing.T, root fyne.CanvasObject, label string) *widge
 	}
 
 	return found
+}
+
+func isMarkedRequired(item *widget.FormItem) bool {
+	return strings.HasSuffix(item.Text, nodeSettingsRequiredMarker)
 }
 
 func mustFindFormEntry(t *testing.T, root fyne.CanvasObject, label string) *widget.Entry {
@@ -128,7 +132,7 @@ func TestNodeDeviceSettingsInlineValidation(t *testing.T) {
 	fyne.DoAndWait(func() {
 		assertSettingsNotDirty(t, page)
 		entry := mustFindFormEntry(t, page, "Button GPIO")
-		if !mustFindFormItem(t, page, "Button GPIO").Required {
+		if !isMarkedRequired(mustFindFormItem(t, page, "Button GPIO")) {
 			t.Errorf("expected button GPIO to be marked as required")
 		}
 
@@ -172,8 +176,8 @@ func TestNodePositionSettingsConditionalValidation(t *testing.T) {
 			if fixed && entry.Text == "" {
 				typeAndLeave(entry, "200")
 			}
-			if item.Required != fixed {
-				t.Errorf("unexpected required state with fixed=%t: %t (checked=%t disabled=%t text=%q)", fixed, item.Required, fixedBox.Checked, entry.Disabled(), entry.Text)
+			if isMarkedRequired(item) != fixed {
+				t.Errorf("unexpected required marker with fixed=%t: %q", fixed, item.Text)
 			}
 			assertRenderedText(t, page, message, fixed)
 		}
@@ -204,8 +208,8 @@ func TestNodeBluetoothSettingsPairingModeRevalidatesPIN(t *testing.T) {
 			} else {
 				mode.SetSelected("No PIN")
 			}
-			if item.Required != fixed {
-				t.Errorf("unexpected required state with fixed=%t: %t", fixed, item.Required)
+			if isMarkedRequired(item) != fixed {
+				t.Errorf("unexpected required marker with fixed=%t: %q", fixed, item.Text)
 			}
 			assertRenderedText(t, page, message, fixed)
 		}
@@ -237,7 +241,7 @@ func TestNodeSecuritySettingsManagedModeRevalidatesAdminKeys(t *testing.T) {
 		assertRenderedText(t, page, message, true)
 
 		managed.SetChecked(false)
-		if item.Required {
+		if isMarkedRequired(item) {
 			t.Errorf("expected admin keys to be optional without managed mode")
 		}
 		assertRenderedText(t, page, message, false)
@@ -276,7 +280,7 @@ func TestNodeLoRaSettingsFrequencySlotValidation(t *testing.T) {
 
 		// A narrower bandwidth leaves room for more slots.
 		usePreset.SetChecked(false)
-		if !mustFindFormItem(t, page, "Bandwidth").Required {
+		if !isMarkedRequired(mustFindFormItem(t, page, "Bandwidth")) {
 			t.Errorf("expected bandwidth to be required without a preset")
 		}
 		typeAndLeave(mustFindFormEntry(t, page, "Bandwidth"), "31")
@@ -294,7 +298,7 @@ func TestManagedNodeSettingsInlineValidation(t *testing.T) {
 
 	fyne.DoAndWait(func() {
 		assertSettingsNotDirty(t, page)
-		if mustFindFormItem(t, page, "Red").Required {
+		if isMarkedRequired(mustFindFormItem(t, page, "Red")) {
 			t.Errorf("expected red to be optional")
 		}
 

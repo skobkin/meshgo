@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"strings"
+
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/widget"
 )
@@ -36,11 +38,13 @@ func nodeSettingsValidatorWhen(applies func() bool, validator fyne.StringValidat
 	}
 }
 
-func newNodeSettingsRequiredFormItem(label string, object fyne.CanvasObject) *widget.FormItem {
-	item := widget.NewFormItem(label, object)
-	item.Required = true
+// The required marker is a label suffix instead of FormItem.Required: Fyne 2.8
+// takes the label alignment from its own marker segment, which left-aligns
+// required labels. Switch back to FormItem.Required once Fyne fixes that.
+const nodeSettingsRequiredMarker = " *"
 
-	return item
+func newNodeSettingsRequiredFormItem(label string, object fyne.CanvasObject) *widget.FormItem {
+	return widget.NewFormItem(label+nodeSettingsRequiredMarker, object)
 }
 
 // setNodeSettingsFormItemsRequired shows or hides the required marker of
@@ -48,8 +52,12 @@ func newNodeSettingsRequiredFormItem(label string, object fyne.CanvasObject) *wi
 func setNodeSettingsFormItemsRequired(form *widget.Form, required bool, items ...*widget.FormItem) {
 	changed := false
 	for _, item := range items {
-		if item.Required != required {
-			item.Required = required
+		text := strings.TrimSuffix(item.Text, nodeSettingsRequiredMarker)
+		if required {
+			text += nodeSettingsRequiredMarker
+		}
+		if item.Text != text {
+			item.Text = text
 			changed = true
 		}
 	}
