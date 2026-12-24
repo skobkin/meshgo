@@ -33,10 +33,10 @@ func buildNodeAmbientLightingSettingsForm(onChanged func()) nodeManagedSettingsF
 	nodeID := widget.NewLabel("unknown")
 	nodeID.TextStyle = fyne.TextStyle{Monospace: true}
 	ledState := newSettingsCheck(onChanged)
-	current := newNumberEntry(onChanged)
-	red := newNumberEntry(onChanged)
-	green := newNumberEntry(onChanged)
-	blue := newNumberEntry(onChanged)
+	current := newUint32Entry(onChanged)
+	red := newUint32Entry(onChanged)
+	green := newUint32Entry(onChanged)
+	blue := newUint32Entry(onChanged)
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeID),
 		widget.NewFormItem("LED state", ledState),

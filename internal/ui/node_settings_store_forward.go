@@ -34,9 +34,9 @@ func buildNodeStoreForwardSettingsForm(onChanged func()) nodeManagedSettingsForm
 	nodeID.TextStyle = fyne.TextStyle{Monospace: true}
 	enabled := newSettingsCheck(onChanged)
 	heartbeat := newSettingsCheck(onChanged)
-	records := newNumberEntry(onChanged)
-	historyReturnMax := newNumberEntry(onChanged)
-	historyReturnWindow := newNumberEntry(onChanged)
+	records := newUint32Entry(onChanged)
+	historyReturnMax := newUint32Entry(onChanged)
+	historyReturnWindow := newUint32Entry(onChanged)
 	isServer := newSettingsCheck(onChanged)
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeID),

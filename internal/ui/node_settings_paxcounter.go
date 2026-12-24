@@ -35,8 +35,8 @@ func buildNodePaxcounterSettingsForm(onChanged func()) nodeManagedSettingsForm[a
 	enabled := newSettingsCheck(onChanged)
 	updateInterval := widget.NewSelect(nil, nil)
 	updateInterval.OnChanged = func(string) { onChanged() }
-	wifiThreshold := newNumberEntry(onChanged)
-	bleThreshold := newNumberEntry(onChanged)
+	wifiThreshold := newInt32Entry(onChanged)
+	bleThreshold := newInt32Entry(onChanged)
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeID),
 		widget.NewFormItem("Enabled", enabled),

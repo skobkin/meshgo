@@ -55,12 +55,16 @@ func buildNodeNetworkSettingsForm(onChanged func()) nodeManagedSettingsForm[app.
 	ethernetEnabled := newSettingsCheck(onChanged)
 	addressMode := widget.NewSelect(nil, func(string) { onChanged() })
 	ipv4Address := widget.NewEntry()
+	ipv4Address.Validator = nodeSettingsValidator(nodeNetworkParseIPv4)
 	ipv4Address.OnChanged = func(string) { onChanged() }
 	ipv4Gateway := widget.NewEntry()
+	ipv4Gateway.Validator = nodeSettingsValidator(nodeNetworkParseIPv4)
 	ipv4Gateway.OnChanged = func(string) { onChanged() }
 	ipv4Subnet := widget.NewEntry()
+	ipv4Subnet.Validator = nodeSettingsValidator(nodeNetworkParseIPv4)
 	ipv4Subnet.OnChanged = func(string) { onChanged() }
 	ipv4DNS := widget.NewEntry()
+	ipv4DNS.Validator = nodeSettingsValidator(nodeNetworkParseIPv4)
 	ipv4DNS.OnChanged = func(string) { onChanged() }
 	rsyslogServer := widget.NewEntry()
 	rsyslogServer.OnChanged = func(string) { onChanged() }

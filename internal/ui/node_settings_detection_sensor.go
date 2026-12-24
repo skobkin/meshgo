@@ -40,7 +40,7 @@ func buildNodeDetectionSensorSettingsForm(onChanged func()) nodeManagedSettingsF
 	sendBell := newSettingsCheck(onChanged)
 	name := widget.NewEntry()
 	name.OnChanged = func(string) { onChanged() }
-	monitorPin := newNumberEntry(onChanged)
+	monitorPin := newUint32Entry(onChanged)
 	triggerType := widget.NewSelect(nil, nil)
 	triggerType.OnChanged = func(string) { onChanged() }
 	usePullup := newSettingsCheck(onChanged)

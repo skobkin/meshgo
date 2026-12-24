@@ -39,9 +39,9 @@ func buildNodeExternalNotificationSettingsForm(onChanged func()) nodeManagedSett
 	enabled := newSettingsCheck(onChanged)
 	outputMS := widget.NewSelect(nil, nil)
 	outputMS.OnChanged = func(string) { onChanged() }
-	outputGPIO := newNumberEntry(onChanged)
-	outputVibraGPIO := newNumberEntry(onChanged)
-	outputBuzzerGPIO := newNumberEntry(onChanged)
+	outputGPIO := newUint32Entry(onChanged)
+	outputVibraGPIO := newUint32Entry(onChanged)
+	outputBuzzerGPIO := newUint32Entry(onChanged)
 	outputActiveHigh := newSettingsCheck(onChanged)
 	alertMessageLED := newSettingsCheck(onChanged)
 	alertMessageVibra := newSettingsCheck(onChanged)

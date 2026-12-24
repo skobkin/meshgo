@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -425,8 +426,17 @@ func disableWidgets(objects ...fyne.Disableable) func(bool) {
 	}
 }
 
-func newNumberEntry(onChanged func()) *widget.Entry {
+func newUint32Entry(onChanged func()) *widget.Entry {
+	return newNumberEntry(onChanged, nodeSettingsValidator(parseOptionalUint32))
+}
+
+func newInt32Entry(onChanged func()) *widget.Entry {
+	return newNumberEntry(onChanged, nodeSettingsValidator(parseOptionalInt32))
+}
+
+func newNumberEntry(onChanged func(), validator fyne.StringValidator) *widget.Entry {
 	entry := widget.NewEntry()
+	entry.Validator = validator
 	entry.OnChanged = func(string) { onChanged() }
 
 	return entry
@@ -443,7 +453,7 @@ func parseOptionalUint32(raw string) (uint32, error) {
 	}
 	parsed, err := strconv.ParseUint(value, 10, 32)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("must be an integer from 0 to %d", uint32(math.MaxUint32))
 	}
 
 	return uint32(parsed), nil
@@ -456,7 +466,7 @@ func parseOptionalInt32(raw string) (int32, error) {
 	}
 	parsed, err := strconv.ParseInt(value, 10, 32)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("must be an integer from %d to %d", math.MinInt32, math.MaxInt32)
 	}
 
 	return int32(parsed), nil

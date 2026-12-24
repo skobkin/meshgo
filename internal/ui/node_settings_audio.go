@@ -33,13 +33,13 @@ func buildNodeAudioSettingsForm(onChanged func()) nodeManagedSettingsForm[app.No
 	nodeID := widget.NewLabel("unknown")
 	nodeID.TextStyle = fyne.TextStyle{Monospace: true}
 	codec2Enabled := newSettingsCheck(onChanged)
-	pttPin := newNumberEntry(onChanged)
+	pttPin := newUint32Entry(onChanged)
 	bitrate := widget.NewSelect(nil, nil)
 	bitrate.OnChanged = func(string) { onChanged() }
-	i2sWs := newNumberEntry(onChanged)
-	i2sSd := newNumberEntry(onChanged)
-	i2sDin := newNumberEntry(onChanged)
-	i2sSck := newNumberEntry(onChanged)
+	i2sWs := newUint32Entry(onChanged)
+	i2sSd := newUint32Entry(onChanged)
+	i2sDin := newUint32Entry(onChanged)
+	i2sSck := newUint32Entry(onChanged)
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeID),
 		widget.NewFormItem("Codec2 enabled", codec2Enabled),

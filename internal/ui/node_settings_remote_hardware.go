@@ -40,6 +40,7 @@ func buildNodeRemoteHardwareSettingsForm(onChanged func()) nodeManagedSettingsFo
 	enabled := newSettingsCheck(onChanged)
 	allowUndefined := newSettingsCheck(onChanged)
 	availablePins := widget.NewEntry()
+	availablePins.Validator = nodeSettingsValidator(parseUint32List)
 	availablePins.OnChanged = func(string) { onChanged() }
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeID),

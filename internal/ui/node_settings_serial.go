@@ -34,11 +34,11 @@ func buildNodeSerialSettingsForm(onChanged func()) nodeManagedSettingsForm[app.N
 	nodeID.TextStyle = fyne.TextStyle{Monospace: true}
 	enabled := newSettingsCheck(onChanged)
 	echoEnabled := newSettingsCheck(onChanged)
-	rxGPIO := newNumberEntry(onChanged)
-	txGPIO := newNumberEntry(onChanged)
+	rxGPIO := newUint32Entry(onChanged)
+	txGPIO := newUint32Entry(onChanged)
 	baud := widget.NewSelect(nil, nil)
 	baud.OnChanged = func(string) { onChanged() }
-	timeout := newNumberEntry(onChanged)
+	timeout := newUint32Entry(onChanged)
 	mode := widget.NewSelect(nil, nil)
 	mode.OnChanged = func(string) { onChanged() }
 	overrideConsole := newSettingsCheck(onChanged)
