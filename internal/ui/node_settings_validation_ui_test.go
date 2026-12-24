@@ -237,6 +237,9 @@ func TestNodeSecuritySettingsManagedModeRevalidatesAdminKeys(t *testing.T) {
 		// The checkbox is only enabled once a key is present.
 		typeAndLeave(entry, encodeNodeSettingsKeyBase64(make([]byte, 32)))
 		managed.SetChecked(true)
+		if !isMarkedRequired(item) {
+			t.Errorf("expected admin keys to be marked as required in managed mode")
+		}
 		typeAndLeave(entry, "")
 		assertRenderedText(t, page, message, true)
 
@@ -353,6 +356,11 @@ func TestNodeChannelEditDialogInlineValidation(t *testing.T) {
 		if shown == nil || shown.Error() != "PSK is not valid base64" {
 			t.Errorf("unexpected PSK validation state: %v", shown)
 		}
+
+		const nameMessage = "name must be at most 11 bytes"
+		typeAndLeave(mustFindFormEntry(t, form, "Name"), "twelve bytes")
+		assertRenderedText(t, overlay, nameMessage, true)
+		typeAndLeave(mustFindFormEntry(t, form, "Name"), "Ops")
 
 		var save *widget.Button
 		walkRenderedObjects(overlay, func(object fyne.CanvasObject) {
