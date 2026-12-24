@@ -592,8 +592,10 @@ func (t *mapTabWidget) showMapState() {
 	t.scheduleViewLoadingProgressRefresh()
 }
 
+// scheduleAsyncMapRefresh is called from tile fetch goroutines,
+// so UI state must only be read inside fyne.Do.
 func (t *mapTabWidget) scheduleAsyncMapRefresh() {
-	if t == nil || !t.warmupDone {
+	if t == nil {
 		return
 	}
 	seq := atomic.AddUint64(&t.asyncRefreshSeq, 1)

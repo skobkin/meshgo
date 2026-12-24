@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -682,4 +683,18 @@ func mustStubPNG(t *testing.T) []byte {
 	}
 
 	return buf.Bytes()
+}
+
+// Tile fetch goroutines call scheduleAsyncMapRefresh. Meaningful under -race only.
+func TestScheduleAsyncMapRefreshDoesNotReadUIStateOffThread(t *testing.T) {
+	tab := &mapTabWidget{}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tab.scheduleAsyncMapRefresh()
+	}()
+	tab.warmupDone = true
+	<-done
+	// Supersede the pending refresh so the debounced goroutine exits early.
+	atomic.AddUint64(&tab.asyncRefreshSeq, 1)
 }

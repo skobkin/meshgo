@@ -182,7 +182,7 @@ func (s *LazyMarkdownImageSegment) loadImageAsync(root *fyne.Container, contentI
 		"title", title,
 	)
 	go func() {
-		object, err := LoadMarkdownImageObject(source)
+		resource, content, err := LoadMarkdownImageResource(source)
 		fyne.Do(func() {
 			if contentIndex >= len(root.Objects) {
 				LazyMarkdownLogger.Debug(
@@ -211,7 +211,7 @@ func (s *LazyMarkdownImageSegment) loadImageAsync(root *fyne.Container, contentI
 				"source", MarkdownImageSource(source),
 				"title", title,
 			)
-			root.Objects[contentIndex] = object
+			root.Objects[contentIndex] = newMarkdownImageObject(resource, content)
 			root.Refresh()
 		})
 	}()
@@ -229,18 +229,15 @@ func AlignObject(alignment fyne.TextAlign, object fyne.CanvasObject) (*fyne.Cont
 	}
 }
 
-// LoadMarkdownImageObject loads an image from the source URI and returns it as a canvas object.
-func LoadMarkdownImageObject(source fyne.URI) (fyne.CanvasObject, error) {
-	resource, content, err := LoadMarkdownImageResource(source)
-	if err != nil {
-		return nil, err
-	}
+// newMarkdownImageObject builds the canvas object for a loaded image.
+// It must be called on the UI thread.
+func newMarkdownImageObject(resource fyne.Resource, content []byte) fyne.CanvasObject {
 	img := canvas.NewImageFromResource(resource)
 	img.FillMode = canvas.ImageFillContain
 	displaySize := MarkdownImageDisplaySize(content)
 	img.SetMinSize(displaySize)
 
-	return container.NewGridWrap(displaySize, img), nil
+	return container.NewGridWrap(displaySize, img)
 }
 
 // LoadMarkdownImageResource loads image bytes from the source URI and returns them as a fyne resource.
