@@ -97,7 +97,21 @@ func CountMarkdownImageSegments(segments []widget.RichTextSegment) int {
 			count += CountMarkdownImageSegments(current.Items)
 		case *widget.ParagraphSegment:
 			count += CountMarkdownImageSegments(current.Texts)
+		case *widget.TableSegment:
+			count += countMarkdownImageCells(current.Headers)
+			for _, row := range current.Rows {
+				count += countMarkdownImageCells(row)
+			}
 		}
+	}
+
+	return count
+}
+
+func countMarkdownImageCells(cells [][]widget.RichTextSegment) int {
+	count := 0
+	for _, cell := range cells {
+		count += CountMarkdownImageSegments(cell)
 	}
 
 	return count
@@ -126,9 +140,34 @@ func RewriteMarkdownImageSegments(segments []widget.RichTextSegment, altTexts ma
 			clone := *current
 			clone.Texts = RewriteMarkdownImageSegments(current.Texts, altTexts)
 			rewritten = append(rewritten, &clone)
+		case *widget.TableSegment:
+			clone := *current
+			clone.Headers = rewriteMarkdownImageCells(current.Headers, altTexts)
+			if current.Rows != nil {
+				clone.Rows = make([][][]widget.RichTextSegment, len(current.Rows))
+				for i, row := range current.Rows {
+					clone.Rows[i] = rewriteMarkdownImageCells(row, altTexts)
+				}
+			}
+			rewritten = append(rewritten, &clone)
 		default:
 			rewritten = append(rewritten, segment)
 		}
+	}
+
+	return rewritten
+}
+
+// rewriteMarkdownImageCells rewrites the cells of one table row into a new slice.
+// A nil row stays nil, which is how TableSegment marks a missing header.
+func rewriteMarkdownImageCells(cells [][]widget.RichTextSegment, altTexts map[string]string) [][]widget.RichTextSegment {
+	if cells == nil {
+		return nil
+	}
+
+	rewritten := make([][]widget.RichTextSegment, len(cells))
+	for i, cell := range cells {
+		rewritten[i] = RewriteMarkdownImageSegments(cell, altTexts)
 	}
 
 	return rewritten
