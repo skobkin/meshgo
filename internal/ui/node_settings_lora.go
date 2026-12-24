@@ -170,44 +170,6 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		return text
 	}
 
-	previewSettingsFromForm := func() (app.NodeLoRaSettings, bool) {
-		mu.Lock()
-		preview := cloneNodeLoRaSettings(baseline)
-		mu.Unlock()
-
-		region, err := nodeLoRaParseEnumLabel("region frequency plan", regionSelect.Selected, nodeLoRaRegionOptions)
-		if err != nil {
-			return app.NodeLoRaSettings{}, false
-		}
-		preview.Region = region
-		preview.UsePreset = useModemPresetBox.Checked
-		if preview.UsePreset {
-			modemPreset, err := nodeLoRaParseEnumLabel("modem preset", modemPresetSelect.Selected, nodeLoRaModemPresetOptions)
-			if err != nil {
-				return app.NodeLoRaSettings{}, false
-			}
-			preview.ModemPreset = modemPreset
-		} else {
-			bandwidth, err := parseNodeLoRaUint32Field("bandwidth", bandwidthEntry.Text)
-			if err != nil {
-				return app.NodeLoRaSettings{}, false
-			}
-			preview.Bandwidth = bandwidth
-		}
-		channelNum, err := parseNodeLoRaUint32Field("frequency slot", rawChannelNumText())
-		if err != nil {
-			return app.NodeLoRaSettings{}, false
-		}
-		overrideFrequency, err := parseNodeLoRaFloat32Field("override frequency", rawOverrideFrequencyText())
-		if err != nil {
-			return app.NodeLoRaSettings{}, false
-		}
-		preview.ChannelNum = channelNum
-		preview.OverrideFrequency = overrideFrequency
-
-		return preview, true
-	}
-
 	// frequencySlotLimitSettings holds the form values that decide the number of
 	// frequency slots. It reports false for values that Save rejects on their own.
 	frequencySlotLimitSettings := func() (app.NodeLoRaSettings, bool) {
@@ -229,6 +191,25 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 
 		return settings, err == nil
 	}
+	previewSettingsFromForm := func() (app.NodeLoRaSettings, bool) {
+		preview, ok := frequencySlotLimitSettings()
+		if !ok {
+			return app.NodeLoRaSettings{}, false
+		}
+		channelNum, err := parseNodeLoRaUint32Field("frequency slot", rawChannelNumText())
+		if err != nil {
+			return app.NodeLoRaSettings{}, false
+		}
+		overrideFrequency, err := parseNodeLoRaFloat32Field("override frequency", rawOverrideFrequencyText())
+		if err != nil {
+			return app.NodeLoRaSettings{}, false
+		}
+		preview.ChannelNum = channelNum
+		preview.OverrideFrequency = overrideFrequency
+
+		return preview, true
+	}
+
 	// Save replaces an automatic value with 0, so the computed text shown in the
 	// field is not checked.
 	frequencySlotEntry.Validator = nodeSettingsValidatorWhen(

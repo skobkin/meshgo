@@ -96,13 +96,13 @@ func newNodeBluetoothSettingsPage(dep RuntimeDependencies, saveGate *nodeSetting
 		isSaving := saving
 		mu.Unlock()
 
-		mode, err := nodeBluetoothParseEnumLabel("pairing mode", pairingModeSelect.Selected, nodeBluetoothPairingModeOptions)
-		if !isSaving && err == nil && mode == int32(generated.Config_BluetoothConfig_FIXED_PIN) {
+		fixedMode := selectedPairingMode() == int32(generated.Config_BluetoothConfig_FIXED_PIN)
+		if !isSaving && fixedMode {
 			fixedPINEntry.Enable()
 		} else {
 			fixedPINEntry.Disable()
 		}
-		setNodeSettingsFormItemsRequired(form, selectedPairingMode() == int32(generated.Config_BluetoothConfig_FIXED_PIN), fixedPINItem)
+		setNodeSettingsFormItemsRequired(form, fixedMode, fixedPINItem)
 		revalidateNodeSettingsEntries(fixedPINEntry)
 	}
 
