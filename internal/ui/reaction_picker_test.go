@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"fyne.io/fyne/v2"
+	fynetest "fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
 
@@ -107,5 +109,65 @@ func TestShowReactionPicker_NilCanvasIsNoOp(t *testing.T) {
 	})
 	if called {
 		t.Fatalf("expected callback not to fire with nil canvas")
+	}
+}
+
+func TestReactionPickerPosition(t *testing.T) {
+	edge := theme.Padding()
+	canvasSize := fyne.NewSize(800, 600)
+	pickerSize := fyne.NewSize(300, 50)
+
+	tests := []struct {
+		name   string
+		anchor fyne.Position
+		picker fyne.Size
+		want   fyne.Position
+	}{
+		{name: "fits at anchor", anchor: fyne.NewPos(100, 200), picker: pickerSize, want: fyne.NewPos(100, 200)},
+		{name: "clamps right edge", anchor: fyne.NewPos(700, 200), picker: pickerSize, want: fyne.NewPos(800-300-edge, 200)},
+		{name: "clamps bottom edge", anchor: fyne.NewPos(100, 590), picker: pickerSize, want: fyne.NewPos(100, 600-50-edge)},
+		{name: "clamps left and top", anchor: fyne.NewPos(-40, -10), picker: pickerSize, want: fyne.NewPos(edge, edge)},
+		{name: "keeps margin at origin", anchor: fyne.NewPos(0, 0), picker: pickerSize, want: fyne.NewPos(edge, edge)},
+		{name: "wider than canvas", anchor: fyne.NewPos(100, 200), picker: fyne.NewSize(900, 50), want: fyne.NewPos(0, 200)},
+		{name: "taller than canvas", anchor: fyne.NewPos(100, 200), picker: fyne.NewSize(300, 700), want: fyne.NewPos(100, 0)},
+		{name: "no room for margins", anchor: fyne.NewPos(100, 200), picker: fyne.NewSize(798, 50), want: fyne.NewPos(2, 200)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := reactionPickerPosition(tt.anchor, tt.picker, canvasSize); got != tt.want {
+				t.Fatalf("expected %v, got %v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestShowReactionPicker_StaysInsideCanvas(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	app := fynetest.NewApp()
+	defer app.Quit()
+	window := fynetest.NewTempWindow(t, widget.NewLabel("chat"))
+	window.Resize(fyne.NewSize(800, 600))
+	fyneCanvas := window.Canvas()
+
+	showReactionPicker(fyneCanvas, fyne.NewPos(790, 590), nil)
+
+	// The overlay is an internal Fyne container; its only object is the pop-up.
+	overlay, ok := fyneCanvas.Overlays().Top().(fyne.Widget)
+	if !ok {
+		t.Fatalf("expected an overlay widget, got %T", fyneCanvas.Overlays().Top())
+	}
+	popup, ok := fynetest.WidgetRenderer(overlay).Objects()[0].(*widget.PopUp)
+	if !ok {
+		t.Fatalf("expected the overlay to hold a *widget.PopUp")
+	}
+	pos, size, canvasSize := popup.Content.Position(), popup.Content.MinSize(), fyneCanvas.Size()
+	popupPos := popup.Position()
+	right := popupPos.X + pos.X + size.Width
+	bottom := popupPos.Y + pos.Y + size.Height
+	if right > canvasSize.Width || bottom > canvasSize.Height {
+		t.Fatalf("picker overflows canvas %v: right=%v bottom=%v", canvasSize, right, bottom)
 	}
 }

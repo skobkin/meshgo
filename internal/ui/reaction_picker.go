@@ -4,6 +4,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
 
@@ -50,8 +51,8 @@ func newReactionPickerContent(onPick func(emoji string)) fyne.CanvasObject {
 	return container.NewHBox(buttons...)
 }
 
-// showReactionPicker shows a small pop-up anchored to the given canvas
-// position. The onPick callback is invoked with the chosen emoji when
+// showReactionPicker shows a small pop-up with its top-left corner at the
+// given canvas position, shifted as needed to stay inside the canvas. The onPick callback is invoked with the chosen emoji when
 // the user clicks one of the buttons; the pop-up is hidden and the Esc
 // shortcut removed at that point. Esc and click-outside (Fyne's default
 // behaviour for widget.PopUp) dismiss the pop-up without invoking
@@ -81,11 +82,33 @@ func showReactionPicker(fyneCanvas fyne.Canvas, anchor fyne.Position, onPick fun
 			onPick(emoji)
 		}
 	})
-	popup = widget.NewPopUp(container.NewPadded(picker), fyneCanvas)
+	content := container.NewPadded(picker)
+	popup = widget.NewPopUp(content, fyneCanvas)
 
 	fyneCanvas.AddShortcut(escShortcut, func(fyne.Shortcut) {
 		dismiss()
 	})
 
-	popup.ShowAtPosition(anchor)
+	popup.ShowAtPosition(reactionPickerPosition(anchor, content.MinSize(), fyneCanvas.Size()))
+}
+
+// reactionPickerPosition keeps the picker inside the canvas, because Fyne pop-ups
+// no longer do that themselves. An edge margin is kept where the picker leaves
+// room for it, which also avoids the zero position that Fyne treats as "centre
+// the pop-up". A picker larger than the canvas starts at the canvas edge.
+func reactionPickerPosition(anchor fyne.Position, pickerSize, canvasSize fyne.Size) fyne.Position {
+	edge := theme.Padding()
+	clamp := func(value, size, limit float32) float32 {
+		low, high := edge, limit-size-edge
+		if high < low {
+			low, high = 0, max(limit-size, 0)
+		}
+
+		return min(max(value, low), high)
+	}
+
+	return fyne.NewPos(
+		clamp(anchor.X, pickerSize.Width, canvasSize.Width),
+		clamp(anchor.Y, pickerSize.Height, canvasSize.Height),
+	)
 }

@@ -11,14 +11,13 @@ import (
 	"github.com/skobkin/meshgo/internal/radio"
 )
 
-// openReactionPicker computes an anchor above the message row and shows
+// openReactionPicker computes an anchor on the message row and shows
 // the reaction picker pop-up. The user's selection is dispatched as a
 // reaction packet through the supplied sender.
 //
-// The anchor is the row's top-center (absolute), so the pop-up hovers
-// above the message bubble regardless of where on the bubble the user
-// right-clicked. Fyne's widget.PopUp clamps to the canvas if the
-// computed anchor would push the pop-up off-screen.
+// The anchor is the row's top-center (absolute), so the pop-up appears at
+// the top of the message regardless of where on the bubble the user
+// right-clicked. showReactionPicker shifts it to stay inside the canvas.
 //
 // The function is a no-op (besides logging) if the message does not
 // satisfy canReactToMessage, the sender is nil, or the message has no
