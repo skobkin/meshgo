@@ -168,12 +168,7 @@ func (n *tracerouteNavigation) topTrace() *tracerouteDialog {
 // button finds a button of the Node Overview on top.
 func (n *tracerouteNavigation) button(label string) *widget.Button {
 	n.t.Helper()
-	var found *widget.Button
-	walkRenderedObjects(n.top(), func(object fyne.CanvasObject) {
-		if button, ok := object.(*widget.Button); ok && button.Text == label {
-			found = button
-		}
-	})
+	found := overviewButtonNamed(n.top(), label)
 	if found == nil {
 		n.t.Fatalf("no %q button on top", label)
 	}
@@ -207,21 +202,19 @@ func (n *tracerouteNavigation) card(id string) *tracerouteNodeCard {
 
 func (n *tracerouteNavigation) hasButton(label string) bool {
 	n.t.Helper()
-	found := false
-	walkRenderedObjects(n.top(), func(object fyne.CanvasObject) {
-		if button, ok := object.(*widget.Button); ok && button.Text == label {
-			found = true
-		}
-	})
 
-	return found
+	return overviewButtonNamed(n.top(), label) != nil
 }
 
 // overviewCloseButton is the button which closes the Node Overview on top.
 func (n *tracerouteNavigation) overviewCloseButton() *widget.Button {
 	n.t.Helper()
+	overview, ok := n.top().(*nodeOverview)
+	if !ok || !overview.closeButton.Visible() {
+		n.t.Fatalf("the top dialog is %T, not an overview", n.top())
+	}
 
-	return n.button("X")
+	return &overview.closeButton.Button
 }
 
 // overviewShows reports whether the overview on top is the one of a node.
@@ -345,7 +338,7 @@ func TestTracerouteNavigationLocalNodeMode(t *testing.T) {
 	n.startFromNodeMenu()
 
 	fynetest.Tap(n.card(tracerouteFixtureLocalID))
-	if !n.button("Traceroute").Disabled() || !n.button("Chat").Disabled() {
+	if n.hasButton("Traceroute") || n.hasButton("Chat") || n.hasButton("Request") {
 		t.Error("the local node's overview offers actions on itself")
 	}
 	fynetest.Tap(n.overviewCloseButton())
@@ -366,7 +359,7 @@ func TestTracerouteNavigationLocalNodeMode(t *testing.T) {
 func TestTracerouteNavigationNodesTabLocalNodeHasNoSelfActions(t *testing.T) {
 	n := newTracerouteNavigation(t)
 	n.openFromNodesTab(tracerouteFixtureLocalID)
-	if !n.button("Traceroute").Disabled() || !n.button("Chat").Disabled() {
+	if n.hasButton("Traceroute") || n.hasButton("Chat") || n.hasButton("Request") {
 		t.Error("the local node's overview offers actions on itself")
 	}
 }
@@ -391,7 +384,7 @@ func TestTracerouteNavigationLocalityFollowsTheLocalID(t *testing.T) {
 
 	n.dep.Data.NodeStore.Upsert(n.node(tracerouteFixtureKnkrID))
 	n.bus.Publish(bus.TopicNodeStoreChanged, domain.NodeStoreChanged{})
-	n.ui.waitFor(t, func() bool { return chat.Disabled() })
+	n.ui.waitFor(t, func() bool { return n.hasButton("Node settings") && !n.hasButton("Chat") })
 }
 
 func TestTracerouteNavigationReplacesTheTrace(t *testing.T) {

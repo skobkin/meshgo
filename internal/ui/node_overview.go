@@ -1,9 +1,9 @@
 package ui
 
 import (
-	"fmt"
-	"math"
+	"maps"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,809 +15,614 @@ import (
 
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/domain"
-	"github.com/skobkin/meshgo/internal/radio"
 	"github.com/skobkin/meshgo/internal/resources"
+	uiwidgets "github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
+type nodeOverviewHost int
+
+const (
+	overviewHostDialog nodeOverviewHost = iota
+	// overviewHostEmbedded is the Node settings page: no footer and no close
+	// button, and Logs in the header.
+	overviewHostEmbedded
+)
+
+// nodeOverviewOptions separates where the overview is shown from whom it shows.
 type nodeOverviewOptions struct {
-	Title              string
-	NodeStore          *domain.NodeStore
-	Bus                bus.MessageBus
-	NodeID             func() string
-	OnDirectMessage    func(domain.Node)
-	OnTraceroute       func(domain.Node)
-	OnNodeSettings     func()
-	OnRequestUserInfo  func(domain.Node)
-	OnRequestTelemetry func(domain.Node, radio.TelemetryRequestKind)
-	OnTelemetryLog     func(domain.Node)
-	OnPositionLog      func(domain.Node)
-	OnIdentityLog      func(domain.Node)
-	PositionMapURL     func(domain.Node) *url.URL
-	ShowCloseButton    bool
-	OnClose            func()
-	ShowActions        bool
-	ModeLocalNode      bool
-	// Allowed is asked on every render; nil allows everything.
-	Allowed func(NodeAction) bool
+	Host      nodeOverviewHost
+	NodeStore *domain.NodeStore
+	Bus       bus.MessageBus
+	// NodeID, LocalNodeID and Allowed are asked on every render.
+	NodeID      func() string
+	LocalNodeID func() string
+	// Allowed reports whether a node's action is available; nil allows all.
+	Allowed func(nodeID string, action NodeAction) bool
+	// Dispatch runs an action; nil leaves the controls disabled.
+	Dispatch       func(nodeID string, action NodeAction)
+	PositionMapURL func(domain.Node) *url.URL
+	// OnClose closes the dialog.
+	OnClose func()
 }
 
-type overviewMetric struct {
-	Label     string
-	Value     string
-	ColorName fyne.ThemeColorName
+// Measurements in units at the default text size.
+const (
+	overviewEmbeddedMaxWidth = 1080
+	overviewHeaderHeight     = 72
+	overviewFooterHeight     = 60
+)
+
+// Below this width, times the text scale, the cards stack. It must hold all
+// columns of the wide layout with long values.
+var overviewNarrowWidths = map[nodeOverviewHost]float32{
+	overviewHostDialog:   660,
+	overviewHostEmbedded: 760,
+}
+
+type nodeOverviewSpacing struct {
+	inset, gap, cardX, cardY float32
+	valueSize                float32
+}
+
+var overviewSpacings = map[nodeOverviewHost]nodeOverviewSpacing{
+	overviewHostDialog:   {inset: 16, gap: 12, cardX: 16, cardY: 12, valueSize: 3},
+	overviewHostEmbedded: {inset: 24, gap: 16, cardX: 18, cardY: 16, valueSize: 6},
+}
+
+// overviewCardData is one group of measurements.
+type overviewCardData struct {
+	title  string
+	glyph  resources.Glyph
+	fields []overviewField
+}
+
+// overviewData is all that one render shows.
+type overviewData struct {
+	present bool
+	// id is the target; empty while the embedded page doesn't know our ID.
+	id       string
+	node     domain.Node
+	identity nodeIdentityView
+	locality nodeLocality
+	summary  overviewSummary
+	// Power and radio share a row. The other groups follow in order.
+	power, radio, position, environment, airQuality overviewCardData
+	mapURL                                          *url.URL
+	key                                             string
+}
+
+func (d overviewData) sparse() bool {
+	return !d.summary.Promoted && len(d.power.fields)+len(d.radio.fields)+len(d.position.fields)+
+		len(d.environment.fields)+len(d.airQuality.fields) == 0
+}
+
+// shape is what the body is built for. Values change in place while it holds.
+func (d overviewData) shape(narrow bool) string {
+	if !d.present {
+		return "missing " + d.id
+	}
+	var b strings.Builder
+	if narrow {
+		b.WriteString("narrow")
+	}
+	for _, field := range d.summary.Fields {
+		b.WriteString("|" + field.Label)
+	}
+	for _, card := range []overviewCardData{d.power, d.radio, d.position, d.environment, d.airQuality} {
+		b.WriteString("#")
+		for _, field := range card.fields {
+			b.WriteString("|" + field.Label)
+		}
+	}
+	if d.sparse() {
+		b.WriteString("#sparse")
+	}
+
+	return b.String()
+}
+
+// nodeOverview is the content of both hosts.
+type nodeOverview struct {
+	widget.BaseWidget
+
+	opts    nodeOverviewOptions
+	spacing nodeOverviewSpacing
+	narrow  bool
+	data    overviewData
+
+	badge               *nodeShortBadge
+	title               *widget.Label
+	localTag, infraTag  *nodeTag
+	star                *nodeGlyphIcon
+	subtitle            *themedText
+	copyID, closeButton *overviewButton
+	idRow, titleRow     *fyne.Container
+	header, trailing    *fyne.Container
+	headerLine          *overviewLine
+	footer              *fyne.Container
+	footerLine          *overviewLine
+	footerShape         string
+	logsButton          *overviewButton
+	logsMenu            *fyne.Container
+	requestButton       *overviewButton
+	traceButton         *overviewButton
+	chatButton          *overviewButton
+	settingsButton      *overviewButton
+	body                *fyne.Container
+	bodyShape           string
+	bodyUpdates         []func(overviewData)
+	cards               map[string]overviewCardWidgets
+	footerControls      map[string]fyne.Focusable
+	scroll              *container.Scroll
+	tooltips            *fyne.Container
+	tooltipManager      *uiwidgets.HoverTooltipManager
 }
 
 func newNodeOverviewContent(opts nodeOverviewOptions) (fyne.CanvasObject, func()) {
-	title := widget.NewLabelWithStyle(orUnknown(opts.Title), fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	closeButton := widget.NewButton("X", func() {
-		if opts.OnClose != nil {
-			opts.OnClose()
-		}
+	o := newNodeOverview(opts)
+	stop := listenNodeStoreChanges(opts.Bus, o.render)
+	o.render()
+
+	return o, stop
+}
+
+func newNodeOverview(opts nodeOverviewOptions) *nodeOverview {
+	o := &nodeOverview{opts: opts, spacing: overviewSpacings[opts.Host]}
+	o.ExtendBaseWidget(o)
+
+	o.badge = newNodeShortBadge(true)
+	o.title = newOverviewLabel(fyne.TextStyle{Bold: true}, fyne.TextWrapWord)
+	o.title.SizeName = theme.SizeNameSubHeadingText
+	o.localTag = newNodeTag(nodeTagLocal)
+	o.infraTag = newNodeTag(nodeTagInfra)
+	o.star = newNodeGlyphIcon(resources.GlyphStar, nodeColorFair)
+	o.subtitle = newThemedText("", nodeColorMuted)
+	o.subtitle.Style.Monospace = true
+	o.subtitle.SizeOffset = -1
+	o.copyID = newOverviewButton("", theme.ContentCopyIcon(), o.escape(), func() {
+		o.copy("node ID", o.data.id)
 	})
-	if !opts.ShowCloseButton {
-		closeButton.Hide()
+	o.copyID.Importance = widget.LowImportance
+	o.closeButton = newOverviewButton("", theme.CancelIcon(), o.escape(), opts.OnClose)
+	o.closeButton.Importance = widget.LowImportance
+
+	o.titleRow = container.New(overviewTitleLayout{gap: 8}, newOverviewTight(o.title), o.localTag, o.infraTag, o.star)
+	o.idRow = container.New(overviewIDLayout{gap: 2}, o.subtitle)
+	o.logsButton = newOverviewButton("Logs", newNodeGlyph(resources.GlyphLogs, theme.ColorNameForeground), o.escape(), nil)
+	o.logsButton.OnTapped = func() {
+		o.openMenu(overviewLogEntries, o.logsButton, opts.Host == overviewHostDialog)
 	}
-	header := container.NewHBox(title, layout.NewSpacer(), closeButton)
-
-	identityTables := container.NewVBox()
-	publicKeyEntry := widget.NewEntry()
-	publicKeyEntry.Disable()
-	publicKeyCopyButton := widget.NewButton("Copy", func() {
-		if err := copyTextToClipboard(publicKeyEntry.Text); err != nil {
-			nodeSettingsTabLogger.Debug("copy public key from overview failed", "error", err)
-		}
-	})
-	publicKeyCopyButton.Disable()
-	identity := container.NewVBox(
-		identityTables,
-		widget.NewForm(widget.NewFormItem(
-			"Public key",
-			container.NewBorder(nil, nil, nil, publicKeyCopyButton, publicKeyEntry),
-		)),
-	)
-
-	powerSection := container.NewVBox()
-	environmentSection := container.NewVBox()
-	airQualitySection := container.NewVBox()
-	otherSection := container.NewVBox()
-	positionSection := container.NewVBox()
-	firmwareSection := container.NewVBox()
-
-	var requestIdentityButton *widget.Button
-	var requestPowerButton *widget.Button
-	var requestEnvironmentButton *widget.Button
-	var requestAirQualityButton *widget.Button
-	var requestOtherButton *widget.Button
-	if !opts.ModeLocalNode {
-		requestIdentityButton = widget.NewButtonWithIcon("", overviewRefreshIconResource(), nil)
-		requestPowerButton = widget.NewButtonWithIcon("", overviewRefreshIconResource(), nil)
-		requestEnvironmentButton = widget.NewButtonWithIcon("", overviewRefreshIconResource(), nil)
-		requestAirQualityButton = widget.NewButtonWithIcon("", overviewRefreshIconResource(), nil)
-		requestOtherButton = widget.NewButtonWithIcon("", overviewRefreshIconResource(), nil)
-		requestIdentityButton.Disable()
-		requestPowerButton.Disable()
-		requestEnvironmentButton.Disable()
-		requestAirQualityButton.Disable()
-		requestOtherButton.Disable()
+	o.logsMenu = newOverviewMenuButton(o.logsButton)
+	if opts.Host == overviewHostEmbedded {
+		o.trailing = container.NewCenter(o.logsMenu)
+	} else {
+		o.trailing = container.NewCenter(o.closeButton)
 	}
+	o.header = container.New(&overviewHeaderLayout{gap: 12},
+		o.badge, newOverviewStack(2, o.titleRow, o.idRow), o.trailing)
+	o.headerLine = newOverviewLine()
+	o.footer = container.NewStack()
+	o.footerLine = newOverviewLine()
 
-	identityCardActions := make([]fyne.CanvasObject, 0, 1)
-	if requestIdentityButton != nil {
-		identityCardActions = append(identityCardActions, requestIdentityButton)
+	o.tooltips = container.NewWithoutLayout()
+	o.tooltipManager = uiwidgets.NewHoverTooltipManager(o.tooltips)
+	o.body = newOverviewStack(o.spacing.gap)
+	page := overviewInsetLayout{side: o.spacing.inset, top: o.spacing.inset, bottom: o.spacing.inset}
+	if opts.Host == overviewHostEmbedded {
+		page.top, page.maxWidth = 8, overviewEmbeddedMaxWidth
 	}
-	powerCardActions := make([]fyne.CanvasObject, 0, 1)
-	if requestPowerButton != nil {
-		powerCardActions = append(powerCardActions, requestPowerButton)
-	}
-	environmentCardActions := make([]fyne.CanvasObject, 0, 1)
-	if requestEnvironmentButton != nil {
-		environmentCardActions = append(environmentCardActions, requestEnvironmentButton)
-	}
-	airQualityCardActions := make([]fyne.CanvasObject, 0, 1)
-	if requestAirQualityButton != nil {
-		airQualityCardActions = append(airQualityCardActions, requestAirQualityButton)
-	}
-	otherCardActions := make([]fyne.CanvasObject, 0, 1)
-	if requestOtherButton != nil {
-		otherCardActions = append(otherCardActions, requestOtherButton)
-	}
+	o.scroll = container.NewVScroll(container.New(page, o.body))
+	o.scroll.OnScrolled = func(fyne.Position) { o.tooltipManager.Hide(nil) }
 
-	identityCard := overviewCard("Identity", identity, identityCardActions...)
-	powerCard := overviewCard("Telemetry: Power", powerSection, powerCardActions...)
-	environmentCard := overviewCard("Telemetry: Environmental", environmentSection, environmentCardActions...)
-	airQualityCard := overviewCard("Telemetry: Air Quality", airQualitySection, airQualityCardActions...)
-	otherCard := overviewCard("Telemetry: Other", otherSection, otherCardActions...)
-	positionCardTitle := container.NewStack(overviewCardTitleLabel("Position"))
-	positionCard := overviewCardWithTitle(positionCardTitle, positionSection)
-	firmwareCard := overviewCard("Firmware and Board", firmwareSection)
-
-	adminButton := widget.NewButton("Administration", nil)
-	adminButton.Disable()
-	adminCard := overviewCard("Remote Administration", container.NewVBox(
-		widget.NewLabel("Remote administration is not implemented yet."),
-		adminButton,
-	))
-
-	chatButton := widget.NewButton("Chat", nil)
-	tracerouteButton := widget.NewButton("Traceroute", nil)
-	telemetryLogButton := widget.NewButton("Telemetry log", nil)
-	positionLogButton := widget.NewButton("Position log", nil)
-	identityLogButton := widget.NewButton("Identity log", nil)
-	tracerouteLogButton := widget.NewButton("Traceroute log", nil)
-	telemetryLogButton.Disable()
-	positionLogButton.Disable()
-	identityLogButton.Disable()
-	tracerouteLogButton.Disable()
-
-	actionsContent := container.NewVBox(
-		container.NewGridWithColumns(2, chatButton, tracerouteButton),
-		container.NewGridWithColumns(4, telemetryLogButton, positionLogButton, identityLogButton, tracerouteLogButton),
-	)
-	// Offered for the local node only, so it takes no place for the others.
-	settingsButton := widget.NewButton("Node settings", opts.OnNodeSettings)
-	settingsButton.Hide()
-	actionsContent.Add(settingsButton)
-	actionsCard := overviewCard("Actions", actionsContent)
-	if !opts.ShowActions {
-		actionsCard.Hide()
-	}
-
-	body := container.NewVBox(
-		identityCard,
-		powerCard,
-		environmentCard,
-		airQualityCard,
-		otherCard,
-		positionCard,
-		adminCard,
-		firmwareCard,
-		actionsCard,
-	)
-	setBodyCards := func(cards []fyne.CanvasObject) {
-		body.Objects = cards
-		body.Refresh()
-	}
-	scroll := container.NewVScroll(body)
-	scroll.SetMinSize(fyne.NewSize(700, 520))
-	content := container.NewBorder(
-		container.NewVBox(
-			header,
-			widget.NewSeparator(),
-		),
-		nil,
-		nil,
-		nil,
-		scroll,
-	)
-
-	resolveNode := func() (domain.Node, bool) {
-		if opts.NodeID == nil || opts.NodeStore == nil {
-			return domain.Node{}, false
-		}
-		nodeID := strings.TrimSpace(opts.NodeID())
-		if nodeID == "" {
-			return domain.Node{}, false
-		}
-
-		return opts.NodeStore.Get(nodeID)
-	}
-
-	allowed := func(action NodeAction) bool {
-		return opts.Allowed == nil || opts.Allowed(action)
-	}
-
-	render := func() {
-		node, ok := resolveNode()
-		if !ok {
-			setOverviewSectionMetricRows(identityTables, [][]overviewMetric{
-				{
-					{Label: "Node", Value: "information is unavailable"},
-				},
-				{
-					{Label: "Last heard", Value: "unknown"},
-					{Label: "RSSI", Value: "unknown"},
-					{Label: "SNR", Value: "unknown"},
-				},
-			})
-			publicKeyEntry.SetText("")
-			publicKeyCopyButton.Disable()
-			if requestIdentityButton != nil {
-				requestIdentityButton.Disable()
-			}
-			if requestPowerButton != nil {
-				requestPowerButton.Disable()
-			}
-			if requestEnvironmentButton != nil {
-				requestEnvironmentButton.Disable()
-			}
-			if requestAirQualityButton != nil {
-				requestAirQualityButton.Disable()
-			}
-			if requestOtherButton != nil {
-				requestOtherButton.Disable()
-			}
-			setOverviewSectionMetricRows(firmwareSection, [][]overviewMetric{{
-				{Label: "Firmware", Value: "unknown"},
-				{Label: "Board", Value: "unknown"},
-				{Label: "Image", Value: "unavailable (placeholder)"},
-			}})
-			chatButton.Disable()
-			tracerouteButton.Disable()
-			telemetryLogButton.Disable()
-			positionLogButton.Disable()
-			identityLogButton.Disable()
-			settingsButton.Hide()
-			setBodyCards([]fyne.CanvasObject{
-				identityCard,
-				adminCard,
-				firmwareCard,
-				actionsCard,
-			})
-
-			return
-		}
-
-		identityMetrics := []overviewMetric{
-			{Label: "ID", Value: orUnknown(node.NodeID)},
-			{Label: "Short name", Value: orUnknown(node.ShortName)},
-			{Label: "Long name", Value: orUnknown(node.LongName)},
-		}
-		if uptime := overviewUptime(node.UptimeSeconds); uptime != "unknown" {
-			identityMetrics = append(identityMetrics, overviewMetric{Label: "Uptime", Value: uptime})
-		}
-		setOverviewSectionMetricRows(identityTables, [][]overviewMetric{
-			identityMetrics,
-			{
-				{Label: "Last heard", Value: overviewAgo(node.LastHeardAt)},
-				overviewRSSIMetric(node),
-				overviewSNRMetric(node),
-			},
-		})
-		publicKeyEntry.SetText(encodeNodeSettingsKeyBase64(node.PublicKey))
-		if strings.TrimSpace(publicKeyEntry.Text) == "" {
-			publicKeyCopyButton.Disable()
-		} else {
-			publicKeyCopyButton.Enable()
-		}
-
-		if opts.OnDirectMessage != nil && !opts.ModeLocalNode && allowed(NodeActionDirectMessage) {
-			chatButton.Enable()
-			chatButton.OnTapped = func() { opts.OnDirectMessage(node) }
-		} else {
-			chatButton.Disable()
-		}
-		if opts.OnNodeSettings != nil && allowed(NodeActionSettings) {
-			settingsButton.Show()
-		} else {
-			settingsButton.Hide()
-		}
-		if opts.OnTraceroute != nil && !opts.ModeLocalNode && allowed(NodeActionTraceroute) {
-			tracerouteButton.Enable()
-			tracerouteButton.OnTapped = func() { opts.OnTraceroute(node) }
-		} else {
-			tracerouteButton.Disable()
-		}
-		if opts.OnTelemetryLog != nil && allowed(NodeActionTelemetryLog) {
-			telemetryLogButton.Enable()
-			telemetryLogButton.OnTapped = func() { opts.OnTelemetryLog(node) }
-		} else {
-			telemetryLogButton.Disable()
-		}
-		if opts.OnPositionLog != nil && allowed(NodeActionPositionLog) {
-			positionLogButton.Enable()
-			positionLogButton.OnTapped = func() { opts.OnPositionLog(node) }
-		} else {
-			positionLogButton.Disable()
-		}
-		if opts.OnIdentityLog != nil && allowed(NodeActionIdentityLog) {
-			identityLogButton.Enable()
-			identityLogButton.OnTapped = func() { opts.OnIdentityLog(node) }
-		} else {
-			identityLogButton.Disable()
-		}
-		if requestIdentityButton != nil && opts.OnRequestUserInfo != nil && allowed(NodeActionRequestUserInfo) {
-			requestIdentityButton.Enable()
-			requestIdentityButton.OnTapped = func() { opts.OnRequestUserInfo(node) }
-		} else if requestIdentityButton != nil {
-			requestIdentityButton.Disable()
-		}
-		for _, request := range []struct {
-			button *widget.Button
-			action NodeAction
-			kind   radio.TelemetryRequestKind
-		}{
-			{requestPowerButton, NodeActionRequestPower, radio.TelemetryRequestPower},
-			{requestEnvironmentButton, NodeActionRequestEnvironment, radio.TelemetryRequestEnvironment},
-			{requestAirQualityButton, NodeActionRequestAirQuality, radio.TelemetryRequestAirQuality},
-			{requestOtherButton, NodeActionRequestDeviceMetrics, radio.TelemetryRequestDevice},
-		} {
-			switch {
-			case request.button == nil:
-			case opts.OnRequestTelemetry != nil && allowed(request.action):
-				request.button.Enable()
-				request.button.OnTapped = func() { opts.OnRequestTelemetry(node, request.kind) }
-			default:
-				request.button.Disable()
-			}
-		}
-
-		powerMetrics := overviewPowerTelemetryMetrics(node)
-		if len(powerMetrics) > 0 {
-			setOverviewSectionMetrics(powerSection, powerMetrics)
-		}
-
-		envMetrics := overviewEnvironmentTelemetryMetrics(node)
-		if len(envMetrics) > 0 {
-			setOverviewSectionMetrics(environmentSection, envMetrics)
-		}
-		airQualityMetrics := overviewAirQualityTelemetryMetrics(node)
-		if len(airQualityMetrics) > 0 {
-			setOverviewSectionMetrics(airQualitySection, airQualityMetrics)
-		}
-
-		otherMetrics := overviewOtherTelemetryMetrics(node)
-		if len(otherMetrics) > 0 {
-			setOverviewSectionMetrics(otherSection, otherMetrics)
-		}
-
-		positionURL := (*url.URL)(nil)
-		if opts.PositionMapURL != nil {
-			positionURL = opts.PositionMapURL(node)
-		}
-		positionMetrics := overviewPositionMetrics(node)
-		if positionURL != nil {
-			positionCardTitle.Objects = []fyne.CanvasObject{widget.NewHyperlink("Position", positionURL)}
-		} else {
-			positionCardTitle.Objects = []fyne.CanvasObject{overviewCardTitleLabel("Position")}
-		}
-		positionCardTitle.Refresh()
-		if len(positionMetrics) > 0 {
-			setOverviewSectionMetricRows(positionSection, [][]overviewMetric{positionMetrics})
-		}
-
-		setOverviewSectionMetricRows(firmwareSection, [][]overviewMetric{{
-			{Label: "Firmware", Value: orUnknown(node.FirmwareVersion)},
-			{Label: "Board", Value: orUnknown(node.BoardModel)},
-			{Label: "Image", Value: "unavailable (placeholder)"},
-		}})
-
-		cards := make([]fyne.CanvasObject, 0, 9)
-		cards = append(cards, identityCard)
-		if len(powerMetrics) > 0 {
-			cards = append(cards, powerCard)
-		}
-		if len(envMetrics) > 0 {
-			cards = append(cards, environmentCard)
-		}
-		if len(airQualityMetrics) > 0 {
-			cards = append(cards, airQualityCard)
-		}
-		if len(otherMetrics) > 0 {
-			cards = append(cards, otherCard)
-		}
-		if len(positionMetrics) > 0 {
-			cards = append(cards, positionCard)
-		}
-		cards = append(cards, adminCard, firmwareCard, actionsCard)
-		setBodyCards(cards)
-	}
-
-	stop := listenNodeStoreChanges(opts.Bus, render)
-	render()
-
-	return content, stop
+	return o
 }
 
-func overviewCard(title string, body fyne.CanvasObject, actions ...fyne.CanvasObject) *fyne.Container {
-	return overviewCardWithTitle(overviewCardTitleLabel(title), body, actions...)
-}
-
-func overviewCardTitleLabel(title string) fyne.CanvasObject {
-	return widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-}
-
-func overviewCardWithTitle(titleLabel fyne.CanvasObject, body fyne.CanvasObject, actions ...fyne.CanvasObject) *fyne.Container {
-	if len(actions) == 0 {
-		return container.NewVBox(titleLabel, body)
-	}
-	filtered := make([]fyne.CanvasObject, 0, len(actions))
-	for _, action := range actions {
-		if action != nil {
-			filtered = append(filtered, action)
-		}
-	}
-	if len(filtered) == 0 {
-		return container.NewVBox(titleLabel, body)
-	}
-
-	return container.NewVBox(
-		container.NewHBox(titleLabel, layout.NewSpacer(), container.NewHBox(filtered...)),
-		body,
-	)
-}
-
-func overviewRefreshIconResource() fyne.Resource {
-	app := fyne.CurrentApp()
-	if app != nil {
-		if res := resources.UIIconResource(resources.UIIconRefresh, app.Settings().ThemeVariant()); res != nil {
-			return res
-		}
-	}
-	if fallback := resources.UIIconResource(resources.UIIconRefresh, theme.VariantDark); fallback != nil {
-		return fallback
-	}
-
-	return theme.ViewRefreshIcon()
-}
-
-func setOverviewSectionMetrics(section *fyne.Container, metrics []overviewMetric) {
-	setOverviewSectionMetricRows(section, [][]overviewMetric{metrics})
-}
-
-func setOverviewSectionMetricRows(section *fyne.Container, rows [][]overviewMetric) {
-	objects := make([]fyne.CanvasObject, 0, len(rows))
-	for _, row := range rows {
-		if len(row) == 0 {
-			continue
-		}
-		objects = append(objects, overviewMetricsGrid(row, overviewMetricsRowColumnCount(len(row))))
-	}
-	section.Objects = objects
-	section.Refresh()
-}
-
-func overviewMetricsGrid(metrics []overviewMetric, columns int) fyne.CanvasObject {
-	cells := make([]fyne.CanvasObject, 0, len(metrics))
-	for _, metric := range metrics {
-		label := widget.NewLabelWithStyle(metric.Label, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-		cells = append(cells, container.NewVBox(label, overviewMetricValueObject(metric)))
-	}
-
-	return container.NewGridWithColumns(columns, cells...)
-}
-
-func overviewMetricValueObject(metric overviewMetric) fyne.CanvasObject {
-	value := orUnknown(metric.Value)
-	if metric.ColorName == "" {
-		label := widget.NewLabel(value)
-		label.Wrapping = fyne.TextWrapWord
-
-		return label
-	}
-	style := widget.RichTextStyleInline
-	style.ColorName = metric.ColorName
-	rich := widget.NewRichText(&widget.TextSegment{Text: value, Style: style})
-
-	return rich
-}
-
-func overviewMetricsColumnCount(metricCount int) int {
-	switch {
-	case metricCount <= 3:
-		return 2
-	case metricCount <= 8:
-		return 3
-	case metricCount <= 15:
-		return 4
-	default:
-		return 5
-	}
-}
-
-func overviewMetricsRowColumnCount(metricCount int) int {
-	if metricCount < 2 {
-		return 2
-	}
-	if metricCount > 5 {
-		return 5
-	}
-
-	return metricCount
-}
-
-func overviewAgo(t time.Time) string {
-	if t.IsZero() {
-		return "unknown"
-	}
-
-	return formatSeenAgo(t, time.Now())
-}
-
-func overviewRSSIMetric(node domain.Node) overviewMetric {
-	metric := overviewMetric{Label: "RSSI", Value: "unknown"}
-	if node.RSSI != nil {
-		metric.Value = fmt.Sprintf("%d dBm", *node.RSSI)
-		metric.ColorName = signalThemeColorForRSSI(*node.RSSI)
-	}
-
-	return metric
-}
-
-func overviewSNRMetric(node domain.Node) overviewMetric {
-	metric := overviewMetric{Label: "SNR", Value: "unknown"}
-	if node.SNR != nil {
-		metric.Value = fmt.Sprintf("%.2f dB", *node.SNR)
-		metric.ColorName = signalThemeColorForSNR(*node.SNR)
-	}
-
-	return metric
-}
-
-func overviewUptime(uptimeSeconds *uint32) string {
-	if uptimeSeconds == nil {
-		return "unknown"
-	}
-	d := time.Duration(*uptimeSeconds) * time.Second
-	if d < time.Minute {
-		return d.String()
-	}
-	days := d / (24 * time.Hour)
-	d -= days * 24 * time.Hour
-	hours := d / time.Hour
-	d -= hours * time.Hour
-	minutes := d / time.Minute
-	if days > 0 {
-		return fmt.Sprintf("%dd %dh %dm", days, hours, minutes)
-	}
-	if hours > 0 {
-		return fmt.Sprintf("%dh %dm", hours, minutes)
-	}
-
-	return fmt.Sprintf("%dm", minutes)
-}
-
-func overviewPowerTelemetry(node domain.Node) string {
-	return overviewMetricLines(overviewPowerTelemetryMetrics(node))
-}
-
-func overviewPowerTelemetryMetrics(node domain.Node) []overviewMetric {
-	metrics := make([]overviewMetric, 0, 4)
-	if node.BatteryLevel != nil {
-		metrics = append(metrics, overviewMetric{Label: "Battery", Value: fmt.Sprintf("%d%%", *node.BatteryLevel)})
-	}
-	if node.Voltage != nil {
-		metrics = append(metrics, overviewMetric{Label: "Voltage", Value: fmt.Sprintf("%.2f V", *node.Voltage)})
-	}
-	if node.PowerVoltage != nil {
-		metrics = append(metrics, overviewMetric{Label: "Power voltage", Value: fmt.Sprintf("%.2f V", *node.PowerVoltage)})
-	}
-	if node.PowerCurrent != nil {
-		metrics = append(metrics, overviewMetric{Label: "Power current", Value: fmt.Sprintf("%.3f A", *node.PowerCurrent)})
-	}
-
-	return metrics
-}
-
-func overviewEnvironmentTelemetry(node domain.Node) string {
-	return overviewMetricLines(overviewEnvironmentTelemetryMetrics(node))
-}
-
-func overviewEnvironmentTelemetryMetrics(node domain.Node) []overviewMetric {
-	metrics := make([]overviewMetric, 0, 10)
-	if node.Temperature != nil {
-		metrics = append(metrics, overviewMetric{Label: "Temperature", Value: fmt.Sprintf("%.1f C", *node.Temperature)})
-	}
-	if node.Humidity != nil {
-		metrics = append(metrics, overviewMetric{Label: "Humidity", Value: fmt.Sprintf("%.1f%%", *node.Humidity)})
-	}
-	if node.Pressure != nil {
-		metrics = append(metrics, overviewMetric{Label: "Pressure", Value: fmt.Sprintf("%.1f hPa", *node.Pressure)})
-	}
-	if node.SoilTemperature != nil {
-		metrics = append(metrics, overviewMetric{Label: "Soil temperature", Value: fmt.Sprintf("%.1f C", *node.SoilTemperature)})
-	}
-	if node.SoilMoisture != nil {
-		metrics = append(metrics, overviewMetric{Label: "Soil moisture", Value: fmt.Sprintf("%d%%", *node.SoilMoisture)})
-	}
-	if dewPoint, ok := calculateDewPointCelsius(node.Temperature, node.Humidity); ok {
-		metrics = append(metrics, overviewMetric{Label: "Dew point", Value: fmt.Sprintf("%.1f C", dewPoint)})
-	}
-	if node.GasResistance != nil {
-		metrics = append(metrics, overviewMetric{Label: "Gas resistance", Value: fmt.Sprintf("%.2f MOhm", *node.GasResistance)})
-	}
-	if node.Lux != nil {
-		metrics = append(metrics, overviewMetric{Label: "Light", Value: fmt.Sprintf("%.1f lx", *node.Lux)})
-	}
-	if node.UVLux != nil {
-		metrics = append(metrics, overviewMetric{Label: "UV light", Value: fmt.Sprintf("%.1f UVlx", *node.UVLux)})
-	}
-	if node.Radiation != nil {
-		metrics = append(metrics, overviewMetric{Label: "Radiation", Value: fmt.Sprintf("%.2f uR/h", *node.Radiation)})
-	}
-
-	return metrics
-}
-
-func calculateDewPointCelsius(temperature, humidity *float64) (float64, bool) {
-	if temperature == nil || humidity == nil || *humidity <= 0 {
-		return 0, false
-	}
-	const (
-		a = 17.27
-		b = 237.7
-	)
-	alpha := (a * *temperature / (b + *temperature)) + math.Log(*humidity/100.0)
-	if math.IsNaN(alpha) || math.IsInf(alpha, 0) {
-		return 0, false
-	}
-	dewPoint := (b * alpha) / (a - alpha)
-	if math.IsNaN(dewPoint) || math.IsInf(dewPoint, 0) {
-		return 0, false
-	}
-
-	return dewPoint, true
-}
-
-func overviewAirQualityTelemetryMetrics(node domain.Node) []overviewMetric {
-	metrics := make([]overviewMetric, 0, 1)
-	if node.AirQualityIndex != nil {
-		metrics = append(metrics, overviewMetric{Label: "Air quality index", Value: fmt.Sprintf("%.1f", *node.AirQualityIndex)})
-	}
-
-	return metrics
-}
-
-func overviewOtherTelemetry(node domain.Node) string {
-	return overviewMetricLines(overviewOtherTelemetryMetrics(node))
-}
-
-func overviewOtherTelemetryMetrics(node domain.Node) []overviewMetric {
-	metrics := make([]overviewMetric, 0, 2)
-	if node.ChannelUtilization != nil {
-		metrics = append(metrics, overviewMetric{Label: "Channel utilization", Value: fmt.Sprintf("%.2f%%", *node.ChannelUtilization)})
-	}
-	if node.AirUtilTx != nil {
-		metrics = append(metrics, overviewMetric{Label: "TX air utilization", Value: fmt.Sprintf("%.2f%%", *node.AirUtilTx)})
-	}
-
-	return metrics
-}
-
-func overviewPosition(node domain.Node) string {
-	return overviewMetricLines(overviewPositionMetrics(node))
-}
-
-func overviewPositionMetrics(node domain.Node) []overviewMetric {
-	if node.Latitude == nil || node.Longitude == nil {
+// escape is what Escape does on a focused control: nothing for the page.
+func (o *nodeOverview) escape() func() {
+	if o.opts.Host != overviewHostDialog {
 		return nil
 	}
-	metrics := []overviewMetric{
-		{Label: "Latitude", Value: fmt.Sprintf("%.6f", *node.Latitude)},
-		{Label: "Longitude", Value: fmt.Sprintf("%.6f", *node.Longitude)},
-	}
-	if node.Altitude != nil {
-		metrics = append(metrics, overviewMetric{Label: "Altitude", Value: fmt.Sprintf("%d m", *node.Altitude)})
-	}
-	if node.PositionPrecisionBits != nil {
-		metrics = append(metrics, overviewMetric{Label: "Precision", Value: nodeChannelPositionPrecisionLabel(*node.PositionPrecisionBits)})
-	}
-	relevancy := node.PositionUpdatedAt
-	if relevancy.IsZero() {
-		relevancy = node.LastHeardAt
-	}
-	metrics = append(metrics, overviewMetric{Label: "Position age", Value: overviewAgo(relevancy)})
 
-	return metrics
+	return o.opts.OnClose
 }
 
-func overviewMetricLines(metrics []overviewMetric) string {
-	lines := make([]string, 0, len(metrics))
-	for _, metric := range metrics {
-		lines = append(lines, metric.Label+": "+metric.Value)
-	}
-
-	return strings.Join(lines, "\n")
-}
-
-func overviewRequestAction(kind radio.TelemetryRequestKind) NodeAction {
-	switch kind {
-	case radio.TelemetryRequestDevice:
-		return NodeActionRequestDeviceMetrics
-	case radio.TelemetryRequestPower:
-		return NodeActionRequestPower
-	case radio.TelemetryRequestEnvironment:
-		return NodeActionRequestEnvironment
-	case radio.TelemetryRequestAirQuality:
-		return NodeActionRequestAirQuality
-	default:
-		return ""
-	}
-}
-
-// showNodeOverviewModal shows a node in a dialog on top of nav's ones. onClose
-// may be nil; it runs once, however the dialog is closed.
-func showNodeOverviewModal(
-	window fyne.Window,
-	dep RuntimeDependencies,
-	nodeID string,
-	nav nodeNavigation,
-	onClose func(),
-) {
-	if window == nil {
+func (o *nodeOverview) copy(what, value string) {
+	if value == "" {
 		return
 	}
-	nodeID = strings.TrimSpace(nodeID)
-	if nodeID == "" {
+	if err := copyTextToClipboard(value); err != nil {
+		nodeSettingsTabLogger.Debug("copy from node overview failed", "what", what, "error", err)
+	}
+}
+
+func (o *nodeOverview) allowed(action NodeAction) bool {
+	return o.opts.Dispatch != nil && o.data.present &&
+		(o.opts.Allowed == nil || o.opts.Allowed(o.data.id, action))
+}
+
+func (o *nodeOverview) dispatch(action NodeAction) {
+	if o.opts.Dispatch != nil {
+		o.opts.Dispatch(o.data.id, action)
+	}
+}
+
+func (o *nodeOverview) openMenu(entries []overviewMenuEntry, button fyne.CanvasObject, above bool) {
+	id := o.data.id
+	menu := overviewMenu(entries,
+		func(action NodeAction) bool {
+			return o.opts.Dispatch != nil && (o.opts.Allowed == nil || o.opts.Allowed(id, action))
+		},
+		func(action NodeAction) { o.opts.Dispatch(id, action) },
+	)
+	showOverviewMenu(menu, button, above)
+}
+
+func (o *nodeOverview) read() overviewData {
+	var data overviewData
+	if o.opts.NodeID != nil {
+		data.id = strings.TrimSpace(o.opts.NodeID())
+	}
+	if data.id == "" || o.opts.NodeStore == nil {
+		return data
+	}
+	data.node, data.present = o.opts.NodeStore.Get(data.id)
+	if !data.present {
+		return data
+	}
+	var localID string
+	if o.opts.LocalNodeID != nil {
+		localID = strings.TrimSpace(o.opts.LocalNodeID())
+	}
+	node, now := data.node, time.Now()
+	data.identity = nodeIdentity(node, localID)
+	data.locality = nodeLocalityOf(node.NodeID, localID)
+	data.summary = overviewSummaryOf(node, data.locality == nodeLocal, now)
+	data.power = overviewCardData{"Power", resources.GlyphPower, overviewPowerFields(node, data.summary.Promoted)}
+	data.radio = overviewCardData{"Radio usage", resources.GlyphAir, overviewRadioFields(node)}
+	data.position = overviewCardData{"Position", resources.GlyphPin, overviewPositionFields(node, now)}
+	data.environment = overviewCardData{"Environment", resources.GlyphThermometer, overviewEnvironmentFields(node)}
+	data.airQuality = overviewCardData{"Air quality", resources.GlyphWind, overviewAirQualityFields(node)}
+	if o.opts.PositionMapURL != nil && len(data.position.fields) > 0 {
+		data.mapURL = o.opts.PositionMapURL(node)
+	}
+	data.key = encodeNodeSettingsKeyBase64(node.PublicKey)
+
+	return data
+}
+
+// render reads everything again and shows it, keeping what didn't change.
+func (o *nodeOverview) render() {
+	defer o.keepFocus()()
+	o.data = o.read()
+	o.renderHeader()
+	o.renderFooter()
+	if shape := o.data.shape(o.narrow); shape != o.bodyShape {
+		o.bodyShape = shape
+		o.tooltipManager.Hide(nil)
+		o.body.Objects, o.bodyUpdates = o.buildBody(o.data)
+	}
+	for _, update := range o.bodyUpdates {
+		update(o.data)
+	}
+	o.relayout()
+}
+
+// controls are the focusable controls which a render can replace.
+func (o *nodeOverview) controls() map[string]fyne.Focusable {
+	controls := maps.Clone(o.footerControls)
+	if controls == nil {
+		controls = map[string]fyne.Focusable{}
+	}
+	for name, card := range o.cards {
+		if card.control != nil {
+			controls[name] = card.control
+		}
+	}
+
+	return controls
+}
+
+// keepFocus notes the focused control. The returned function moves the focus to
+// the control's replacement, if it got one.
+func (o *nodeOverview) keepFocus() (restore func()) {
+	canvas := fyne.CurrentApp().Driver().CanvasForObject(o)
+	if canvas == nil || canvas.Focused() == nil {
+		return func() {}
+	}
+	focused := canvas.Focused()
+	for name, control := range o.controls() {
+		if control != focused {
+			continue
+		}
+
+		return func() {
+			switch next := o.controls()[name]; next {
+			case focused:
+			case nil:
+				canvas.Unfocus()
+			default:
+				canvas.Focus(next)
+			}
+		}
+	}
+
+	return func() {}
+}
+
+// relayout places everything again after texts changed. It must not refresh
+// the widget itself: render also runs before a new size is set.
+func (o *nodeOverview) relayout() {
+	// Neither a card's Refresh nor a resize to the same size lays its content
+	// out again, so new texts would keep the old ones' room.
+	for _, card := range o.cards {
+		if surface, ok := card.object.(*nodeCard); ok {
+			surface.content.Refresh()
+		}
+	}
+	o.header.Refresh()
+	o.body.Refresh()
+	o.place(o.Size())
+	o.scroll.Refresh()
+}
+
+func (o *nodeOverview) renderHeader() {
+	d := o.data
+	title, subtitle := d.id, ""
+	if d.present {
+		title, subtitle = d.identity.title(), d.identity.subtitle()
+	}
+	if title == "" {
+		title = "Unknown node"
+	}
+	o.title.SetText(title)
+	setObjectShown(o.badge, d.present && d.identity.ShortName != "")
+	o.badge.set(d.identity.ShortName, d.identity.Local)
+	setObjectShown(o.localTag, d.identity.Local)
+	setObjectShown(o.infraTag, d.identity.Infra)
+	setObjectShown(o.star, d.identity.Favorite)
+	o.localTag.sync()
+	o.infraTag.sync()
+	o.star.sync()
+	o.subtitle.SetText(subtitle)
+	setObjectShown(o.idRow, subtitle != "")
+	// An unnamed node has its ID as the title, so the copy button joins that.
+	wantIDRow := []fyne.CanvasObject{o.subtitle}
+	wantTitle := []fyne.CanvasObject{o.titleRow.Objects[0], o.localTag, o.infraTag, o.star}
+	if subtitle != "" {
+		wantIDRow = append(wantIDRow, o.copyID)
+	} else if d.present {
+		wantTitle = append(wantTitle, o.copyID)
+	}
+	if !slices.Equal(o.idRow.Objects, wantIDRow) {
+		o.idRow.Objects, o.titleRow.Objects = wantIDRow, wantTitle
+	} else if !slices.Equal(o.titleRow.Objects, wantTitle) {
+		o.titleRow.Objects = wantTitle
+	}
+	if o.opts.Host == overviewHostEmbedded {
+		setObjectShown(o.trailing, d.present)
+		o.enable(o.logsButton, resources.GlyphLogs, o.opts.Dispatch != nil)
+	}
+}
+
+// enable also keeps the glyph in the color of the button's state.
+func (o *nodeOverview) enable(button *overviewButton, glyph resources.Glyph, enabled bool) {
+	if button.Disabled() == !enabled {
 		return
 	}
-	title := nodeID
-	if node, ok := nodeActionRecord(dep, nodeID); ok {
-		title = nodeDisplayName(node)
+	if enabled {
+		button.Enable()
+	} else {
+		button.Disable()
+	}
+	setNodeButtonGlyph(&button.Button, glyph)
+}
+
+// renderFooter rebuilds the footer only for another set of buttons or layout,
+// so that the focus survives updates.
+func (o *nodeOverview) renderFooter() {
+	d := o.data
+	shown := o.opts.Host == overviewHostDialog && d.present
+	setObjectShown(o.footer, shown)
+	setObjectShown(o.footerLine, shown)
+	if !shown {
+		o.footerShape, o.footerControls = "", nil
+
+		return
+	}
+	local := d.locality == nodeLocal
+	shape := "remote"
+	if local {
+		shape = "local"
+	}
+	if o.narrow {
+		shape += " narrow"
+	}
+	if shape != o.footerShape {
+		o.footerShape = shape
+		o.footer.Objects = []fyne.CanvasObject{o.buildFooter(local)}
+		o.footer.Refresh()
+	}
+	o.enable(o.logsButton, resources.GlyphLogs, o.opts.Dispatch != nil)
+	if local {
+		o.enable(o.settingsButton, resources.GlyphNodeSettings, o.allowed(NodeActionSettings))
+
+		return
+	}
+	o.enable(o.requestButton, resources.GlyphSend, o.opts.Dispatch != nil)
+	o.enable(o.traceButton, resources.GlyphTrace, o.allowed(NodeActionTraceroute))
+	o.enable(o.chatButton, resources.GlyphChats, o.allowed(NodeActionDirectMessage))
+}
+
+func (o *nodeOverview) footerButton(label string, glyph resources.Glyph, primary bool, onTapped func()) *overviewButton {
+	button := newOverviewButton(label, nil, o.escape(), onTapped)
+	if primary {
+		button.Importance = widget.HighImportance
+	}
+	setNodeButtonGlyph(&button.Button, glyph)
+
+	return button
+}
+
+// alignMenuButton keeps a stretched menu button like its neighbours.
+func (o *nodeOverview) alignMenuButton(button *overviewButton) {
+	button.Alignment = widget.ButtonAlignLeading
+	if o.narrow {
+		button.Alignment = widget.ButtonAlignCenter
+	}
+	button.Refresh()
+}
+
+func (o *nodeOverview) buildFooter(local bool) fyne.CanvasObject {
+	o.alignMenuButton(o.logsButton)
+	if local {
+		o.settingsButton = o.footerButton("Node settings", resources.GlyphNodeSettings, true, func() {
+			o.dispatch(NodeActionSettings)
+		})
+		o.footerControls = map[string]fyne.Focusable{"logs": o.logsButton, "settings": o.settingsButton}
+		if o.narrow {
+			return container.NewVBox(o.logsMenu, o.settingsButton)
+		}
+
+		return container.NewHBox(o.logsMenu, layout.NewSpacer(), o.settingsButton)
+	}
+	o.requestButton = o.footerButton("Request", resources.GlyphSend, false, nil)
+	o.requestButton.OnTapped = func() { o.openMenu(overviewRequestEntries, o.requestButton, true) }
+	requestMenu := newOverviewMenuButton(o.requestButton)
+	o.alignMenuButton(o.requestButton)
+	o.traceButton = o.footerButton("Traceroute", resources.GlyphTrace, false, func() {
+		o.dispatch(NodeActionTraceroute)
+	})
+	o.chatButton = o.footerButton("Chat", resources.GlyphChats, true, func() {
+		o.dispatch(NodeActionDirectMessage)
+	})
+	o.footerControls = map[string]fyne.Focusable{
+		"logs": o.logsButton, "request": o.requestButton, "traceroute": o.traceButton, "chat": o.chatButton,
+	}
+	const gap = 8
+	if o.narrow {
+		return container.NewVBox(
+			newOverviewColumns(gap, 0, overviewEvenWeights(2), o.logsMenu, requestMenu),
+			newOverviewColumns(gap, 0, overviewEvenWeights(2), o.traceButton, o.chatButton),
+		)
 	}
 
-	var modal *widget.PopUp
-	var stop func()
-	closed := false
-	closeOverview := func() {
-		if closed {
-			return
-		}
-		closed = true
-		stop()
-		modal.Hide()
-		if onClose != nil {
-			onClose()
-		}
-	}
-	nav = nav.withDialog(closeOverview)
-	dispatch := func(action NodeAction) {
-		dispatchNodeAction(window, dep, nav, nodeID, action)
-	}
-	opts := nodeOverviewOptions{
-		Title:           title,
-		NodeStore:       dep.Data.NodeStore,
-		Bus:             dep.Data.Bus,
-		NodeID:          func() string { return nodeID },
-		ShowCloseButton: true,
-		ShowActions:     true,
-		OnClose:         closeOverview,
-		Allowed:         func(action NodeAction) bool { return nodeActionAvailable(dep, nodeID, action) },
-		OnDirectMessage: func(domain.Node) { dispatch(NodeActionDirectMessage) },
-		OnTraceroute:    func(domain.Node) { dispatch(NodeActionTraceroute) },
-		OnNodeSettings:  func() { dispatch(NodeActionSettings) },
-		OnRequestUserInfo: func(domain.Node) {
-			dispatch(NodeActionRequestUserInfo)
-		},
-		OnRequestTelemetry: func(_ domain.Node, kind radio.TelemetryRequestKind) {
-			dispatch(overviewRequestAction(kind))
-		},
-		OnTelemetryLog: func(domain.Node) { dispatch(NodeActionTelemetryLog) },
-		OnPositionLog:  func(domain.Node) { dispatch(NodeActionPositionLog) },
-		OnIdentityLog:  func(domain.Node) { dispatch(NodeActionIdentityLog) },
-		PositionMapURL: func(target domain.Node) *url.URL {
-			return overviewNodePositionURL(dep, target)
-		},
-	}
+	return container.New(layout.NewCustomPaddedHBoxLayout(gap),
+		o.logsMenu, requestMenu, layout.NewSpacer(), o.traceButton, o.chatButton)
+}
 
-	content, stopFn := newNodeOverviewContent(opts)
-	stop = stopFn
-	modal = widget.NewModalPopUp(container.NewPadded(content), window.Canvas())
-	modal.Resize(fyne.NewSize(760, 560))
-	modal.Show()
+// applyWidth picks the layout for a width. It is called when the host is
+// resized or the theme changes, never from a layout.
+func (o *nodeOverview) applyWidth(width float32) {
+	if width <= 0 {
+		return
+	}
+	if o.opts.Host == overviewHostEmbedded {
+		width = min(width, overviewEmbeddedMaxWidth)
+	}
+	narrow := width < overviewNarrowWidths[o.opts.Host]*nodeTextScale(o.Theme())
+	if narrow == o.narrow {
+		return
+	}
+	o.narrow = narrow
+	o.render()
+}
+
+func (o *nodeOverview) Resize(size fyne.Size) {
+	if size == o.Size() {
+		return
+	}
+	o.applyWidth(size.Width)
+	o.BaseWidget.Resize(size)
+	// Wrapped texts have their heights now.
+	o.scroll.Refresh()
+}
+
+func (o *nodeOverview) CreateRenderer() fyne.WidgetRenderer {
+	return &nodeOverviewRenderer{view: o}
+}
+
+type nodeOverviewRenderer struct{ view *nodeOverview }
+
+func (r *nodeOverviewRenderer) Destroy() {}
+
+func (r *nodeOverviewRenderer) Objects() []fyne.CanvasObject {
+	o := r.view
+
+	return []fyne.CanvasObject{o.header, o.headerLine, o.scroll, o.footerLine, o.footer, o.tooltips}
+}
+
+// MinSize doesn't depend on the content: the body scrolls.
+func (r *nodeOverviewRenderer) MinSize() fyne.Size {
+	return fyne.NewSize(overviewDialogMinWidth, overviewDialogMinHeight)
+}
+
+func (r *nodeOverviewRenderer) Layout(size fyne.Size) { r.view.place(size) }
+
+// Refresh also runs when the theme changed, which can change the text size.
+func (r *nodeOverviewRenderer) Refresh() {
+	o := r.view
+	o.applyWidth(o.Size().Width)
+	o.place(o.Size())
+	o.header.Refresh()
+}
+
+func (o *nodeOverview) place(size fyne.Size) {
+	if size.IsZero() {
+		return
+	}
+	o.tooltips.Resize(size)
+	width, x := size.Width, float32(0)
+	var headerTop, headerHeight float32
+	if o.opts.Host == overviewHostEmbedded {
+		width = min(width, overviewEmbeddedMaxWidth)
+		x = (size.Width - width) / 2
+		headerTop = o.spacing.inset
+	}
+	inner := width - 2*o.spacing.inset
+	// Twice: the title learns its height after the first pass gave it a width.
+	for range 2 {
+		headerHeight = overviewHeightFor(o.header, inner)
+		o.header.Resize(fyne.NewSize(inner, headerHeight))
+	}
+	if o.opts.Host == overviewHostDialog {
+		full := max(overviewHeaderHeight, headerHeight+24)
+		headerTop = (full - headerHeight) / 2
+		o.header.Move(fyne.NewPos(x+o.spacing.inset, headerTop))
+		o.headerLine.Show()
+		o.headerLine.Move(fyne.NewPos(0, full))
+		o.headerLine.Resize(fyne.NewSize(size.Width, 1))
+		headerHeight = full + 1
+	} else {
+		o.header.Move(fyne.NewPos(x+o.spacing.inset, headerTop))
+		o.headerLine.Hide()
+		headerHeight += headerTop + 8
+	}
+	var footerHeight float32
+	if o.footer.Visible() {
+		height := overviewHeightFor(o.footer, inner)
+		footerHeight = max(overviewFooterHeight, height+24)
+		top := size.Height - footerHeight
+		o.footer.Move(fyne.NewPos(o.spacing.inset, top+(footerHeight-height)/2))
+		o.footer.Resize(fyne.NewSize(inner, height))
+		o.footerLine.Move(fyne.NewPos(0, top))
+		o.footerLine.Resize(fyne.NewSize(size.Width, 1))
+	}
+	o.scroll.Move(fyne.NewPos(0, headerHeight))
+	o.scroll.Resize(fyne.NewSize(size.Width, max(0, size.Height-headerHeight-footerHeight)))
 }
 
 func newNodeOverviewSettingsPage(dep RuntimeDependencies) fyne.CanvasObject {
-	dispatch := func(target domain.Node, action NodeAction) {
-		dispatchNodeAction(nil, dep, nodeNavigation{}, target.NodeID, action)
-	}
 	content, _ := newNodeOverviewContent(nodeOverviewOptions{
-		Title:     "Node overview",
-		NodeStore: dep.Data.NodeStore,
-		Bus:       dep.Data.Bus,
-		NodeID: func() string {
-			return currentLocalNodeID(dep)
+		Host:        overviewHostEmbedded,
+		NodeStore:   dep.Data.NodeStore,
+		Bus:         dep.Data.Bus,
+		NodeID:      func() string { return currentLocalNodeID(dep) },
+		LocalNodeID: func() string { return currentLocalNodeID(dep) },
+		Allowed:     func(id string, action NodeAction) bool { return nodeActionAvailable(dep, id, action) },
+		Dispatch: func(id string, action NodeAction) {
+			dispatchNodeAction(nil, dep, nodeNavigation{}, id, action)
 		},
-		ShowActions:   true,
-		ModeLocalNode: true,
-		Allowed: func(action NodeAction) bool {
-			return nodeActionAvailable(dep, currentLocalNodeID(dep), action)
-		},
-		OnTelemetryLog: func(target domain.Node) { dispatch(target, NodeActionTelemetryLog) },
-		OnPositionLog:  func(target domain.Node) { dispatch(target, NodeActionPositionLog) },
-		OnIdentityLog:  func(target domain.Node) { dispatch(target, NodeActionIdentityLog) },
-		PositionMapURL: func(target domain.Node) *url.URL {
-			return overviewNodePositionURL(dep, target)
-		},
+		PositionMapURL: func(target domain.Node) *url.URL { return overviewNodePositionURL(dep, target) },
 	})
 
 	return content

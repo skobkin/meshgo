@@ -656,11 +656,11 @@ func TestMainViewNodeRowOpensOverviewAndReturnsFocus(t *testing.T) {
 		focused.TypedKey(&fyne.KeyEvent{Name: name})
 	}
 	closeOverview := func() {
-		closeButton := overviewButtonNamed(window.Canvas().Overlays().Top(), "X")
-		if closeButton == nil {
-			t.Fatal("the overview has no close button")
+		views := overviewFind[*nodeOverview](window.Canvas().Overlays().Top())
+		if len(views) != 1 {
+			t.Fatalf("%d overviews are on top", len(views))
 		}
-		fynetest.Tap(closeButton)
+		fynetest.Tap(&views[0].closeButton.Button)
 		if got := overlays(); got != 0 {
 			t.Fatalf("%d overlays left after closing", got)
 		}
