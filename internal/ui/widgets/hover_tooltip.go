@@ -279,7 +279,21 @@ func NewHoverTooltipManager(layer *fyne.Container) *HoverTooltipManager {
 	return &HoverTooltipManager{layer: layer}
 }
 
+// Show puts the tooltip below the owner, or above it if there is no room.
 func (m *HoverTooltipManager) Show(owner fyne.CanvasObject, content fyne.CanvasObject) {
+	m.show(owner, content, tooltipPopupPosition)
+}
+
+// ShowBeside puts the tooltip right of the owner, or left of it if there is no
+// room. It suits an owner at the window's edge with others above and below it.
+func (m *HoverTooltipManager) ShowBeside(owner, content fyne.CanvasObject) {
+	m.show(owner, content, tooltipBesidePosition)
+}
+
+func (m *HoverTooltipManager) show(
+	owner, content fyne.CanvasObject,
+	position func(anchorPos fyne.Position, anchorSize, popupSize, canvasSize fyne.Size) fyne.Position,
+) {
 	if m == nil || m.layer == nil || owner == nil || content == nil {
 		return
 	}
@@ -307,7 +321,7 @@ func (m *HoverTooltipManager) Show(owner fyne.CanvasObject, content fyne.CanvasO
 
 	bubble := NewTooltipBubble(content)
 	bubble.Resize(bubble.MinSize())
-	bubble.Move(tooltipPopupPosition(
+	bubble.Move(position(
 		ownerPos,
 		owner.Size(),
 		bubble.Size(),
@@ -352,30 +366,12 @@ func NewTooltipBubble(content fyne.CanvasObject) *fyne.Container {
 
 func tooltipPopupPosition(anchorPos fyne.Position, anchorSize, popupSize, canvasSize fyne.Size) fyne.Position {
 	gap := theme.Padding()
-	edge := theme.Padding()
 	x := anchorPos.X
 	yBelow := anchorPos.Y + anchorSize.Height + gap
 	yAbove := anchorPos.Y - popupSize.Height - gap
 
-	minX := edge
-	maxX := canvasSize.Width - popupSize.Width - edge
-	if maxX < minX {
-		minX = 0
-		maxX = canvasSize.Width - popupSize.Width
-	}
-	if maxX < 0 {
-		maxX = 0
-	}
-
-	minY := edge
-	maxY := canvasSize.Height - popupSize.Height - edge
-	if maxY < minY {
-		minY = 0
-		maxY = canvasSize.Height - popupSize.Height
-	}
-	if maxY < 0 {
-		maxY = 0
-	}
+	minX, maxX := tooltipBounds(popupSize.Width, canvasSize.Width)
+	minY, maxY := tooltipBounds(popupSize.Height, canvasSize.Height)
 
 	availableBelow := maxY - yBelow
 	availableAbove := yAbove - minY
@@ -409,4 +405,29 @@ func tooltipPopupPosition(anchorPos fyne.Position, anchorSize, popupSize, canvas
 	}
 
 	return fyne.NewPos(x, y)
+}
+
+func tooltipBesidePosition(anchorPos fyne.Position, anchorSize, popupSize, canvasSize fyne.Size) fyne.Position {
+	gap := theme.Padding()
+	minX, maxX := tooltipBounds(popupSize.Width, canvasSize.Width)
+	minY, maxY := tooltipBounds(popupSize.Height, canvasSize.Height)
+
+	x := anchorPos.X + anchorSize.Width + gap
+	if left := anchorPos.X - popupSize.Width - gap; x > maxX && left >= minX {
+		x = left
+	}
+	y := anchorPos.Y + (anchorSize.Height-popupSize.Height)/2
+
+	return fyne.NewPos(max(min(x, maxX), minX), max(min(y, maxY), minY))
+}
+
+// tooltipBounds is the range of a popup's position on one axis: inside the
+// padding if it fits there.
+func tooltipBounds(popup, canvasLength float32) (low, high float32) {
+	low, high = theme.Padding(), canvasLength-popup-theme.Padding()
+	if high < low {
+		low, high = 0, max(canvasLength-popup, 0)
+	}
+
+	return low, high
 }

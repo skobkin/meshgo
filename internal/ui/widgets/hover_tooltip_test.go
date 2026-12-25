@@ -316,3 +316,103 @@ func TestNewTooltipBubble_HasThemeShadow(t *testing.T) {
 		t.Fatalf("expected shadow %+v, got %+v", want, bg.Shadow)
 	}
 }
+
+func TestTooltipBesidePosition(t *testing.T) {
+	gap := theme.Padding()
+	tests := []struct {
+		name      string
+		anchorPos fyne.Position
+		anchor    fyne.Size
+		popup     fyne.Size
+		canvas    fyne.Size
+		want      fyne.Position
+	}{
+		{
+			name:      "right of the anchor, centred on it",
+			anchorPos: fyne.NewPos(10, 100),
+			anchor:    fyne.NewSize(46, 46),
+			popup:     fyne.NewSize(80, 20),
+			canvas:    fyne.NewSize(400, 300),
+			want:      fyne.NewPos(10+46+gap, 113),
+		},
+		{
+			name:      "falls back to the left",
+			anchorPos: fyne.NewPos(300, 100),
+			anchor:    fyne.NewSize(40, 40),
+			popup:     fyne.NewSize(80, 20),
+			canvas:    fyne.NewSize(400, 300),
+			want:      fyne.NewPos(300-80-gap, 110),
+		},
+		{
+			name:      "clamps the right edge when neither side has room",
+			anchorPos: fyne.NewPos(50, 100),
+			anchor:    fyne.NewSize(40, 40),
+			popup:     fyne.NewSize(120, 20),
+			canvas:    fyne.NewSize(150, 300),
+			want:      fyne.NewPos(150-120-gap, 110),
+		},
+		{
+			name:      "clamps the top edge",
+			anchorPos: fyne.NewPos(10, 0),
+			anchor:    fyne.NewSize(20, 10),
+			popup:     fyne.NewSize(40, 40),
+			canvas:    fyne.NewSize(200, 200),
+			want:      fyne.NewPos(10+20+gap, gap),
+		},
+		{
+			name:      "clamps the bottom edge",
+			anchorPos: fyne.NewPos(10, 190),
+			anchor:    fyne.NewSize(20, 10),
+			popup:     fyne.NewSize(40, 40),
+			canvas:    fyne.NewSize(200, 200),
+			want:      fyne.NewPos(10+20+gap, 200-40-gap),
+		},
+		{
+			name:      "popup larger than the layer",
+			anchorPos: fyne.NewPos(10, 20),
+			anchor:    fyne.NewSize(20, 10),
+			popup:     fyne.NewSize(300, 300),
+			canvas:    fyne.NewSize(200, 200),
+			want:      fyne.NewPos(0, 0),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tooltipBesidePosition(tc.anchorPos, tc.anchor, tc.popup, tc.canvas)
+			if got != tc.want {
+				t.Fatalf("unexpected position: got %v want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestHoverTooltipManagerShowBeside(t *testing.T) {
+	app := fynetest.NewApp()
+	t.Cleanup(app.Quit)
+
+	layer := container.NewWithoutLayout()
+	manager := NewHoverTooltipManager(layer)
+	owner := widget.NewLabel("icon")
+	root := container.NewStack(container.NewHBox(container.NewVBox(owner)), layer)
+
+	win := app.NewWindow("tooltip")
+	win.SetContent(root)
+	win.Resize(fyne.NewSize(320, 200))
+	win.Show()
+
+	manager.ShowBeside(owner, widget.NewLabel("tip"))
+	if len(layer.Objects) != 1 {
+		t.Fatalf("expected tooltip to be visible, got %d objects", len(layer.Objects))
+	}
+	ownerRight := app.Driver().AbsolutePositionForObject(owner).X -
+		app.Driver().AbsolutePositionForObject(layer).X + owner.Size().Width
+	if got := layer.Objects[0].Position().X; got < ownerRight {
+		t.Fatalf("expected tooltip right of the owner: x=%v owner right=%v", got, ownerRight)
+	}
+
+	manager.Hide(owner)
+	if len(layer.Objects) != 0 {
+		t.Fatalf("expected tooltip to be hidden, got %d objects", len(layer.Objects))
+	}
+}
