@@ -78,6 +78,9 @@ func (d *bluezDialer) Dial(ctx context.Context) (bluetoothLink, error) {
 	}
 
 	link, err := d.dial(ctx, client)
+	if !isLostDuringAccessCheck(err) {
+		d.lostAccessChecks = 0
+	}
 	if err != nil {
 		client.Close()
 		if userAction := new(UserActionError); errors.As(err, &userAction) && ctx.Err() == nil {
@@ -220,7 +223,7 @@ func (d *bluezDialer) isPairingBroken(err error) bool {
 	if errors.Is(err, bluez.ErrAccessDenied) {
 		return true
 	}
-	if checkErr := new(accessCheckError); !errors.As(err, &checkErr) {
+	if !isLostDuringAccessCheck(err) {
 		return false
 	}
 	d.lostAccessChecks++
@@ -252,6 +255,23 @@ func (d *bluezDialer) forget(ctx context.Context, device *bluez.Device) error {
 	d.lostAccessChecks = 0
 
 	return nil
+}
+
+// isLostDuringAccessCheck tells whether the node ended the access check without an
+// answer. A slow answer or a problem of this computer says nothing about the pairing.
+func isLostDuringAccessCheck(err error) bool {
+	if checkErr := new(accessCheckError); !errors.As(err, &checkErr) {
+		return false
+	}
+	for _, other := range []error{
+		context.DeadlineExceeded, context.Canceled, bluez.ErrNotRunning, bluez.ErrAdapterOff, bluez.ErrDeviceNotFound,
+	} {
+		if errors.Is(err, other) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // accessCheckError is a failure of the first protected read.
@@ -310,9 +330,8 @@ func (d *bluezDialer) subscribe(ctx context.Context, link *bluezLink) error {
 	// queue of the node.
 	d.logger.Debug("checking access")
 	if _, err := withTimeout(ctx, d.limits.access, fromNum.Read); err != nil {
-		return &accessCheckError{err: describeTimeout(err, "the node didn't answer in time")}
+		return describeTimeout(&accessCheckError{err: err}, "the node didn't answer in time")
 	}
-	d.lostAccessChecks = 0
 	err = runWithTimeout(ctx, d.limits.access, func(ctx context.Context) error {
 		return fromNum.Notify(ctx, link.notify)
 	})

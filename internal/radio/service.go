@@ -50,6 +50,9 @@ type Service struct {
 	outbox    chan sendRequest
 	retryNow  chan struct{}
 
+	connectingMu sync.Mutex
+	connecting   bool
+
 	ackTrackMu sync.Mutex
 	ackTrack   map[string]ackTrackState
 }
@@ -72,10 +75,39 @@ func NewService(logger *slog.Logger, b bus.MessageBus, tr transport.Transport, c
 
 // RetryNow makes the service reconnect without waiting for the next attempt, for
 // example because the connection settings have changed.
+//
+// During an attempt it does nothing. Otherwise it would start another one right
+// after this one, even if the user has just canceled it.
 func (s *Service) RetryNow() {
+	s.connectingMu.Lock()
+	defer s.connectingMu.Unlock()
+	if s.connecting {
+		return
+	}
 	select {
 	case s.retryNow <- struct{}{}:
 	default:
+	}
+}
+
+// connect runs one connection attempt.
+func (s *Service) connect(ctx context.Context) error {
+	s.setConnecting(true)
+	defer s.setConnecting(false)
+
+	return s.transport.Connect(ctx)
+}
+
+func (s *Service) setConnecting(connecting bool) {
+	s.connectingMu.Lock()
+	defer s.connectingMu.Unlock()
+	s.connecting = connecting
+	if connecting {
+		// This attempt is what an earlier RetryNow has asked for.
+		select {
+		case <-s.retryNow:
+		default:
+		}
 	}
 }
 
@@ -158,7 +190,7 @@ func (s *Service) runTransport(ctx context.Context) {
 		}
 
 		s.publishConnStatus(busmsg.ConnectionStateConnecting, nil)
-		if err := s.transport.Connect(ctx); err != nil {
+		if err := s.connect(ctx); err != nil {
 			if userAction := new(transport.UserActionError); errors.As(err, &userAction) {
 				s.logger.Warn("transport connect needs the user, pausing", "error", err)
 				s.publishPaused(err)

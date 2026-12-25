@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/transport"
@@ -212,5 +213,43 @@ func TestConnectionTransportClosesTransportReplacedWhileConnecting(t *testing.T)
 	}
 	if old.closes != 1 {
 		t.Fatalf("replaced transport closed %d times after connecting, want 1", old.closes)
+	}
+}
+
+// slowTransport takes time to close.
+type slowTransport struct {
+	transport.Transport
+	closing chan struct{}
+	release chan struct{}
+}
+
+func (s *slowTransport) Close() error {
+	close(s.closing)
+	<-s.release
+
+	return nil
+}
+
+func TestConnectionTransportConnectsAfterThePreviousIsClosed(t *testing.T) {
+	old := &slowTransport{closing: make(chan struct{}), release: make(chan struct{})}
+	tr := &SwitchableTransport{transport: old}
+	applied := make(chan error, 1)
+	go func() { applied <- tr.Apply(config.ConnectionConfig{Transport: config.TransportIP}) }()
+	<-old.closing
+
+	// The new transport has no host, so connecting fails right away.
+	connected := make(chan error, 1)
+	go func() { connected <- tr.Connect(t.Context()) }()
+	select {
+	case <-connected:
+		t.Fatal("connected before the previous transport was closed")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(old.release)
+	if err := <-applied; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-connected; err == nil {
+		t.Fatal("expected an error without a host")
 	}
 }

@@ -18,6 +18,10 @@ type SwitchableTransport struct {
 	cfg       config.ConnectionConfig
 	transport transport.Transport
 	prompts   *BluetoothPrompts
+
+	// applyMu is held until the previous transport is closed. Connecting before that
+	// could reuse a Bluetooth connection which is just being closed.
+	applyMu sync.Mutex
 }
 
 func NewConnectionTransport(cfg config.ConnectionConfig) (*SwitchableTransport, error) {
@@ -59,6 +63,8 @@ func (t *SwitchableTransport) Apply(cfg config.ConnectionConfig) error {
 	}
 	allowPairing(next)
 
+	t.applyMu.Lock()
+	defer t.applyMu.Unlock()
 	t.mu.Lock()
 	current := t.transport
 	t.transport = next
@@ -98,14 +104,14 @@ func (t *SwitchableTransport) StatusTarget() string {
 }
 
 func (t *SwitchableTransport) Connect(ctx context.Context) error {
+	t.applyMu.Lock()
 	tr := t.current()
+	t.applyMu.Unlock()
 	if tr == nil {
 		return fmt.Errorf("transport is not configured")
 	}
 
-	if err := tr.Connect(ctx); err != nil {
-		return err
-	}
+	err := tr.Connect(ctx)
 	if t.current() != tr {
 		// Apply replaced the transport after it was picked here, and may have closed
 		// it before it started to connect.
@@ -114,7 +120,7 @@ func (t *SwitchableTransport) Connect(ctx context.Context) error {
 		return errors.New("connection settings have changed")
 	}
 
-	return nil
+	return err
 }
 
 func (t *SwitchableTransport) Close() error {

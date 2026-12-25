@@ -16,6 +16,9 @@ import (
 const (
 	bluetoothScanRestartDelay = 500 * time.Millisecond
 	bluetoothScanStopInterval = 50 * time.Millisecond
+	// maxBusyBluetoothScans is how many times in a row the system may refuse a scan
+	// because another one is running.
+	maxBusyBluetoothScans = 5
 )
 
 // DiscoveredBluetoothDevice represents a discovered BLE device entry for UI selection.
@@ -61,6 +64,8 @@ func (s *TinyGoBluetoothScanner) Scan(ctx context.Context, adapterID string, onD
 	}
 
 	return scanUntilDone(ctx, func(ctx context.Context) error {
+		bluetoothutil.StopStaleDiscovery(ctx, adapterID)
+
 		return scanBluetoothOnce(ctx, adapter, onDevice)
 	})
 }
@@ -68,6 +73,7 @@ func (s *TinyGoBluetoothScanner) Scan(ctx context.Context, adapterID string, onD
 // scanUntilDone keeps scanning when a scan is interrupted, which happens when a
 // connection is being made at the same time.
 func scanUntilDone(ctx context.Context, scan func(context.Context) error) error {
+	busy := 0
 	for {
 		err := scan(ctx)
 		if ctx.Err() != nil {
@@ -80,7 +86,12 @@ func scanUntilDone(ctx context.Context, scan func(context.Context) error) error 
 		if bluetoothutil.IsAdapterOffError(err) {
 			return errBluetoothOff
 		}
-		if err != nil && !bluetoothutil.IsScanInterruptedError(err) && !bluetoothutil.IsScanAlreadyInProgressError(err) {
+		if bluetoothutil.IsScanAlreadyInProgressError(err) {
+			busy++
+		} else {
+			busy = 0
+		}
+		if err != nil && !bluetoothutil.IsScanInterruptedError(err) && (busy == 0 || busy >= maxBusyBluetoothScans) {
 			return fmt.Errorf("scan bluetooth devices: %w", err)
 		}
 

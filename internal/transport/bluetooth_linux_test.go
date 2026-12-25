@@ -309,3 +309,48 @@ func (p waitingPrompter) RequestPasskey(ctx context.Context, _ BluetoothNode, _ 
 
 	return 0, ctx.Err()
 }
+
+func TestBluezTransportCountsOnlyConsecutiveLosses(t *testing.T) {
+	service := bluezfake.Start(t)
+	node := newBluezNode()
+	node.PIN, node.PairedWithPIN, node.DropsOnRead = "123456", true, true
+	service.AddNode(node)
+	prompter := &fakePrompter{forgetErr: ErrPairingCanceled}
+	tr := NewBluetoothTransport(bluetoothTestAddress, "", prompter)
+	tr.AllowPairing()
+
+	for range 3 {
+		if err := tr.Connect(t.Context()); err == nil {
+			t.Fatal("connected to a node that drops connections")
+		}
+		service.SetPowered(false)
+		if err := tr.Connect(t.Context()); !errors.Is(err, bluez.ErrAdapterOff) {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		service.SetPowered(true)
+	}
+	if prompter.forgets != 0 {
+		t.Fatal("blamed the pairing for separate connection losses")
+	}
+}
+
+func TestIsLostDuringAccessCheck(t *testing.T) {
+	tests := []struct {
+		err  error
+		want bool
+	}{
+		{err: nil},
+		{err: bluez.ErrDisconnected},
+		{err: &accessCheckError{err: bluez.ErrDisconnected}, want: true},
+		{err: &accessCheckError{err: errors.New("org.bluez.Error.Failed")}, want: true},
+		{err: &accessCheckError{err: bluez.ErrAdapterOff}},
+		{err: &accessCheckError{err: bluez.ErrNotRunning}},
+		{err: &accessCheckError{err: context.Canceled}},
+		{err: describeTimeout(&accessCheckError{err: context.DeadlineExceeded}, "too slow")},
+	}
+	for _, tc := range tests {
+		if got := isLostDuringAccessCheck(tc.err); got != tc.want {
+			t.Errorf("isLostDuringAccessCheck(%v) = %t, want %t", tc.err, got, tc.want)
+		}
+	}
+}

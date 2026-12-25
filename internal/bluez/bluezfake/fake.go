@@ -45,7 +45,7 @@ type Service struct {
 	nodes   map[dbus.ObjectPath]*Node
 	calls   map[string]int
 
-	discovering bool
+	discovering map[dbus.Sender]bool // which clients have started a discovery
 	agents      map[dbus.Sender]agent
 }
 
@@ -124,10 +124,13 @@ func Start(t testing.TB) *Service {
 		nodes:   make(map[dbus.ObjectPath]*Node),
 		calls:   make(map[string]int),
 		agents:  make(map[dbus.Sender]agent),
+
+		discovering: make(map[dbus.Sender]bool),
 	}
 	service.must(conn.Export(managerMethods{service}, "/", objectManager))
 	service.must(conn.Export(agentManagerMethods{service}, "/org/bluez", "org.bluez.AgentManager1"))
 	service.addObject(adapterPath, adapterIface, props{
+		"Address": dbus.MakeVariant("00:00:00:00:00:01"),
 		"Alias":   dbus.MakeVariant("fake adapter"),
 		"Powered": dbus.MakeVariant(true),
 	}, adapterMethods{service})
@@ -151,7 +154,7 @@ func (s *Service) AddNode(node *Node) {
 	node.abort = make(chan struct{})
 	s.mu.Lock()
 	s.nodes[node.path] = node
-	announce := !node.Unreachable && (!node.Hidden || s.discovering)
+	announce := !node.Unreachable && (!node.Hidden || len(s.discovering) > 0)
 	s.mu.Unlock()
 	if announce {
 		s.announce(node)
@@ -161,6 +164,12 @@ func (s *Service) AddNode(node *Node) {
 // SetPowered turns the adapter on or off. Turning it off drops connections.
 func (s *Service) SetPowered(on bool) {
 	s.setProperty(adapterPath, adapterIface, "Powered", on)
+}
+
+// InterruptDiscovery reports the end of the discovery although clients haven't
+// stopped it, as BlueZ does while it connects to a device.
+func (s *Service) InterruptDiscovery() {
+	s.setProperty(adapterPath, adapterIface, "Discovering", false)
 }
 
 // RemoveAdapter removes the only adapter.
@@ -221,7 +230,10 @@ func (s *Service) count(method string) {
 func (s *Service) announce(node *Node) {
 	s.addObject(node.path, deviceIface, props{
 		"Address":          dbus.MakeVariant(node.Address),
+		"AddressType":      dbus.MakeVariant("random"),
+		"Name":             dbus.MakeVariant(node.Name),
 		"Alias":            dbus.MakeVariant(node.Name),
+		"UUIDs":            dbus.MakeVariant([]string{UUIDs.Service}),
 		"Connected":        dbus.MakeVariant(false),
 		"Paired":           dbus.MakeVariant(node.paired()),
 		"Bonded":           dbus.MakeVariant(node.paired()),
@@ -363,16 +375,32 @@ func (m propertyMethods) GetAll(iface string) (props, *dbus.Error) {
 	return copyProps(properties), nil
 }
 
+func (m propertyMethods) Get(iface, name string) (dbus.Variant, *dbus.Error) {
+	m.s.mu.Lock()
+	defer m.s.mu.Unlock()
+	value, ok := m.s.objects[m.path][iface][name]
+	if !ok {
+		return dbus.Variant{}, dbus.NewError("org.freedesktop.DBus.Error.InvalidArgs", []any{"no such property"})
+	}
+
+	return value, nil
+}
+
 type adapterMethods struct{ s *Service }
 
 func (m adapterMethods) SetDiscoveryFilter(_ props) *dbus.Error {
 	return nil
 }
 
-func (m adapterMethods) StartDiscovery() *dbus.Error {
+func (m adapterMethods) StartDiscovery(sender dbus.Sender) *dbus.Error {
 	m.s.count("StartDiscovery")
 	m.s.mu.Lock()
-	m.s.discovering = true
+	if m.s.discovering[sender] {
+		m.s.mu.Unlock()
+
+		return bluezError("InProgress", "Operation already in progress")
+	}
+	m.s.discovering[sender] = true
 	var found []*Node
 	for _, node := range m.s.nodes {
 		if !node.Unreachable {
@@ -387,11 +415,14 @@ func (m adapterMethods) StartDiscovery() *dbus.Error {
 	return nil
 }
 
-func (m adapterMethods) StopDiscovery() *dbus.Error {
+func (m adapterMethods) StopDiscovery(sender dbus.Sender) *dbus.Error {
 	m.s.count("StopDiscovery")
 	m.s.mu.Lock()
 	defer m.s.mu.Unlock()
-	m.s.discovering = false
+	if !m.s.discovering[sender] {
+		return bluezError("Failed", "No discovery started")
+	}
+	delete(m.s.discovering, sender)
 
 	return nil
 }

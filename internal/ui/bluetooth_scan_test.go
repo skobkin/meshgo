@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -32,6 +33,7 @@ func TestMergeBluetoothScanDevice(t *testing.T) {
 func TestScanUntilDone(t *testing.T) {
 	broken := errors.New("broken")
 	interrupted := errors.New("bluetooth: scan was stopped unexpectedly")
+	inProgress := errors.New("org.bluez.Error.InProgress: Operation already in progress")
 	waitForEnd := func(ctx context.Context) error {
 		<-ctx.Done()
 
@@ -50,6 +52,13 @@ func TestScanUntilDone(t *testing.T) {
 			name:  "adapter turned off",
 			scans: []func(context.Context) error{func(context.Context) error { return errors.New("bluetooth: adaptor is not powered") }},
 			want:  errBluetoothOff,
+		},
+		{
+			name: "system stays busy",
+			scans: slices.Repeat(
+				[]func(context.Context) error{func(context.Context) error { return inProgress }}, maxBusyBluetoothScans,
+			),
+			want: inProgress,
 		},
 		{
 			name: "interrupted scan is repeated",

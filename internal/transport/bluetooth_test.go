@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -401,5 +402,48 @@ func TestBluetoothTransportClosesLinkOpenedAfterCancel(t *testing.T) {
 	}
 	if _, closes := node.stats(); closes != 1 {
 		t.Fatalf("link closed %d times, want 1", closes)
+	}
+}
+
+func TestBluetoothTransportCloseWhenAnAttemptSucceeds(t *testing.T) {
+	for i := range 300 {
+		node := newFakeBluetoothNode()
+		started := make(chan struct{})
+		tr := newTestBluetoothTransport(func(context.Context) (bluetoothLink, error) {
+			close(started)
+			// Let Close come at different moments around the success.
+			for wait := time.Now(); time.Since(wait) < time.Duration(i)*100*time.Nanosecond; {
+				runtime.Gosched()
+			}
+
+			return node, nil
+		})
+		connected := make(chan struct{})
+		go func() {
+			_ = tr.Connect(t.Context())
+			close(connected)
+		}()
+		<-started
+		_ = tr.Close()
+		<-connected
+		node.mu.Lock()
+		closes := node.closes
+		node.mu.Unlock()
+		if closes != 1 {
+			t.Fatalf("try %d: the node was disconnected %d times, want 1", i, closes)
+		}
+	}
+}
+
+func TestNormalizeBluetoothAddress(t *testing.T) {
+	for address, want := range map[string]string{
+		" aa:bb:cc:dd:ee:0f ": "AA:BB:CC:DD:EE:0F",
+		"AABBCCDDEE0F":        "AA:BB:CC:DD:EE:0F",
+		"not an address":      "NOT AN ADDRESS",
+		"":                    "",
+	} {
+		if got := normalizeBluetoothAddress(address); got != want {
+			t.Errorf("normalizeBluetoothAddress(%q) = %q, want %q", address, got, want)
+		}
 	}
 }

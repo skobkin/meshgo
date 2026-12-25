@@ -193,3 +193,38 @@ func TestServicePausesUntilTheUserActs(t *testing.T) {
 		})
 	}
 }
+
+// canceledTransport fails like a pairing that the user has canceled, while a
+// RetryNow for the same attempt arrives late.
+type canceledTransport struct {
+	transport.Transport
+	svc   *Service
+	calls atomic.Int64
+}
+
+func (c *canceledTransport) Name() string { return "canceled" }
+
+func (c *canceledTransport) Connect(context.Context) error {
+	c.calls.Add(1)
+	c.svc.RetryNow()
+
+	return &transport.UserActionError{Err: transport.ErrPairingCanceled}
+}
+
+func TestRetryNowDuringAnAttemptStartsNoOther(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		messageBus := bus.New(slog.New(slog.DiscardHandler))
+		defer messageBus.Close()
+		tr := &canceledTransport{}
+		tr.svc = NewService(slog.New(slog.DiscardHandler), messageBus, tr, nil)
+		tr.svc.RetryNow() // before the attempt, which is what it asks for
+		go tr.svc.runTransport(ctx)
+		time.Sleep(time.Hour)
+		if calls := tr.calls.Load(); calls != 1 {
+			t.Fatalf("connected %d times, want 1", calls)
+		}
+		cancel()
+		synctest.Wait()
+	})
+}
