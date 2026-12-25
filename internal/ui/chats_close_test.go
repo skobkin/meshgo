@@ -33,7 +33,7 @@ func newCloseTestTab(t *testing.T, previousOnKey func(*fyne.KeyEvent)) *closeTes
 	fynetest.NewTempApp(t)
 
 	now := time.Now()
-	h := &closeTestTab{store: domain.NewChatStore(), requests: make(chan string, 1)}
+	h := &closeTestTab{store: domain.NewChatStore(), requests: make(chan string)}
 	h.store.Load(
 		[]domain.Chat{
 			{Key: "dm:!00000001", Title: "Alpha", Type: domain.ChatTypeDM, UpdatedAt: now},
@@ -250,6 +250,19 @@ func TestChatsTabClosedChatCanBeReopened(t *testing.T) {
 	})
 }
 
+func TestChatsTabEscDropsPendingOpenRequest(t *testing.T) {
+	h := newCloseTestTab(t, nil)
+	h.requests <- "dm:!00000002"
+	// The channel is unbuffered: this returns once the request above is handled.
+	h.requests <- ""
+	h.press(fyne.KeyEscape)
+
+	h.store.UpsertChat(domain.Chat{Key: "dm:!00000002", Title: "Gamma", Type: domain.ChatTypeDM})
+	waitForCondition(t, func() bool { return findLabelByPrefix(h.tab, "Gamma") != nil })
+
+	fyne.DoAndWait(func() { h.assertClosed(t) })
+}
+
 func TestChatsTabSecondTapKeepsChatOpen(t *testing.T) {
 	h := newCloseTestTab(t, nil)
 
@@ -304,6 +317,17 @@ func TestChatsTabKeepsPreviousCanvasKeyHandler(t *testing.T) {
 
 func TestChatsTabDeletedChatStillClearsDraft(t *testing.T) {
 	h := newCloseTestTab(t, nil)
+	h.entry.SetText("draft")
+
+	h.store.DeleteChat("dm:!00000001")
+
+	waitForCondition(t, func() bool { return h.entry.Text == "" })
+}
+
+func TestChatsTabReopenedThenDeletedChatClearsDraft(t *testing.T) {
+	h := newCloseTestTab(t, nil)
+	h.press(fyne.KeyEscape)
+	h.tapChat(t, "Alpha")
 	h.entry.SetText("draft")
 
 	h.store.DeleteChat("dm:!00000001")
