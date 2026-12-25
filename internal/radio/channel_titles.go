@@ -29,6 +29,9 @@ var modemPresetTitles = map[int32]string{
 	11: "LiteSlow",
 	12: "NarrowFast",
 	13: "NarrowSlow",
+	14: "TinyFast",
+	15: "TinySlow",
+	16: "MediumTurbo",
 }
 
 // ModemPresetTitle returns the name that the firmware gives to a channel without
