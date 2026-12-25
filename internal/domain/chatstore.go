@@ -17,7 +17,9 @@ type ChatStore struct {
 	messages map[string][]ChatMessage
 	changes  chan struct{}
 	// moves[i] holds the key moves that made revision i+1.
-	moves []map[string]string
+	moves []map[string]ChatKeyMove
+	// slotByToken has the slots of the current channels, if their identities are known.
+	slotByToken map[string]int
 }
 
 func NewChatStore() *ChatStore {
@@ -133,9 +135,14 @@ func (s *ChatStore) UpsertChat(chat Chat) {
 	s.notify()
 }
 
+// AppendMessage files msg under the key that holds the history of msg.ChatKey as
+// it was at msg.ChatRevision.
 func (s *ChatStore) AppendMessage(msg ChatMessage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Under the same lock as the append, so that no plan can apply in between.
+	key, title := s.resolveChatKeyLocked(msg.ChatKey, msg.ChatRevision)
+	msg.ChatKey = key
 	if msg.At.IsZero() {
 		msg.At = time.Now()
 	}
@@ -192,7 +199,10 @@ func (s *ChatStore) AppendMessage(msg ChatMessage) {
 
 	chat, ok := s.chats[msg.ChatKey]
 	if !ok {
-		chat = Chat{Key: msg.ChatKey, Type: ChatTypeForKey(msg.ChatKey), Title: msg.ChatKey}
+		if title == "" {
+			title = msg.ChatKey
+		}
+		chat = Chat{Key: msg.ChatKey, Type: ChatTypeForKey(msg.ChatKey), Title: title}
 	}
 	if msg.Direction == MessageDirectionOut {
 		chat.LastSentByMeAt = msg.At
@@ -317,6 +327,9 @@ func (s *ChatStore) Messages(chatKey string) []ChatMessage {
 	msgs := s.messages[chatKey]
 	cloned := make([]ChatMessage, len(msgs))
 	copy(cloned, msgs)
+	for i := range cloned {
+		cloned[i].ChatRevision = s.revisionLocked()
+	}
 	sort.Slice(cloned, func(i, j int) bool {
 		return cloned[i].At.Before(cloned[j].At)
 	})

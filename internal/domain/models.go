@@ -48,8 +48,11 @@ type ChatMessage struct {
 	// ReplyToDeviceMessageID links this message to the original message packet id.
 	ReplyToDeviceMessageID string
 	// Emoji is non-zero for reaction-style text packets in Meshtastic protocol.
-	Emoji        uint32
-	ChatKey      string
+	Emoji   uint32
+	ChatKey string
+	// ChatRevision is the ChatStore revision at which ChatKey was chosen. It is
+	// not stored.
+	ChatRevision uint64
 	Direction    MessageDirection
 	Body         string
 	Status       MessageStatus

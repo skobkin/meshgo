@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -18,18 +20,18 @@ func (s *ChatStore) Snapshot(since uint64) ChatSnapshot {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	revision := uint64(len(s.moves))
+	revision := s.revisionLocked()
 	moved := make(map[string]string)
 	for _, step := range s.moves[min(since, revision):] {
 		added := make(map[string]string, len(step))
-		for from, to := range step {
+		for from, move := range step {
 			if _, ok := moved[from]; !ok {
-				added[from] = to
+				added[from] = move.To
 			}
 		}
 		for origin, key := range moved {
-			if to, ok := step[key]; ok {
-				moved[origin] = to
+			if move, ok := step[key]; ok {
+				moved[origin] = move.To
 			}
 		}
 		for from, to := range added {
@@ -45,14 +47,56 @@ func (s *ChatStore) Snapshot(since uint64) ChatSnapshot {
 	return ChatSnapshot{Chats: s.chatListSortedLocked(), Moves: moved, Revision: revision}
 }
 
+// ResolveChatKey returns the key that now holds the history which key had at
+// revision, and the title of that chat, empty if nothing is known about it.
+func (s *ChatStore) ResolveChatKey(key string, revision uint64) (string, string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.resolveChatKeyLocked(key, revision)
+}
+
+func (s *ChatStore) resolveChatKeyLocked(key string, revision uint64) (string, string) {
+	var title string
+	for _, step := range s.moves[min(revision, s.revisionLocked()):] {
+		if move, ok := step[key]; ok {
+			key, title = move.To, move.Title
+		}
+	}
+	// A removed channel without messages has no chat that could move back when it
+	// returns, so it is looked up among the current ones.
+	if token, ok := strings.CutPrefix(key, retiredKeyPrefix); ok {
+		if index, ok := s.slotByToken[token]; ok {
+			key = ChatKeyForChannel(index)
+		}
+	}
+	if chat, ok := s.chats[key]; ok {
+		title = chat.Title
+	}
+
+	return key, title
+}
+
+func (s *ChatStore) revisionLocked() uint64 {
+	return uint64(len(s.moves))
+}
+
 // ApplyChannelPlan makes the store follow a new channel list the same way the
-// database did.
-func (s *ChatStore) ApplyChannelPlan(plan ChannelPlan) {
+// database did, and returns the resulting revision. It waits for nothing but the
+// store's own lock, so it may be called from the writer queue.
+func (s *ChatStore) ApplyChannelPlan(plan ChannelPlan) uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	changed := len(plan.Moves) > 0
 	s.applyMovesLocked(plan.Moves)
+	s.slotByToken = nil
+	if plan.Rename {
+		s.slotByToken = make(map[string]int, len(plan.Chats))
+		for _, slot := range slices.Backward(plan.Chats) {
+			s.slotByToken[slot.Token] = slot.Index
+		}
+	}
 	for _, slot := range plan.Chats {
 		key := ChatKeyForChannel(slot.Index)
 		title := slot.Title
@@ -63,7 +107,8 @@ func (s *ChatStore) ApplyChannelPlan(plan ChannelPlan) {
 		switch {
 		case !ok:
 			chat = Chat{Key: key, Title: title, Type: ChatTypeChannel, UpdatedAt: time.Now()}
-		case plan.Rename && (chat.Title != title || chat.Type != ChatTypeChannel):
+		// Without comparable identities only a chat that has no title yet gets one.
+		case (plan.Rename || chat.Title == "" || chat.Title == key) && (chat.Title != title || chat.Type != ChatTypeChannel):
 			chat.Title = title
 			chat.Type = ChatTypeChannel
 		default:
@@ -75,6 +120,8 @@ func (s *ChatStore) ApplyChannelPlan(plan ChannelPlan) {
 	if changed {
 		s.notify()
 	}
+
+	return s.revisionLocked()
 }
 
 func (s *ChatStore) applyMovesLocked(moves []ChatKeyMove) {
@@ -96,9 +143,9 @@ func (s *ChatStore) applyMovesLocked(moves []ChatKeyMove) {
 		delete(s.messages, move.From)
 	}
 
-	step := make(map[string]string, len(moves))
+	step := make(map[string]ChatKeyMove, len(moves))
 	for i, move := range moves {
-		step[move.From] = move.To
+		step[move.From] = move
 		s.arriveLocked(move, taken[i].chat, taken[i].hasChat, taken[i].messages)
 	}
 	for _, move := range moves {

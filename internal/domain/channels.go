@@ -172,12 +172,12 @@ func PlanChannelMoves(known []ChannelSlot, current ChannelSet, chats []Chat) Cha
 	// lowest holds the first slot of every identity, claimed the slots that
 	// already have their history.
 	lowest := make(map[string]int, len(slots))
-	tokens := make(map[int]string, len(slots))
+	used := make(map[int]ChannelSlot, len(slots))
 	for _, slot := range slots {
 		if _, ok := lowest[slot.Token]; !ok {
 			lowest[slot.Token] = slot.Index
 		}
-		tokens[slot.Index] = slot.Token
+		used[slot.Index] = slot
 	}
 	last := slices.Clone(known)
 	slices.SortFunc(last, compareChannelSlots)
@@ -185,13 +185,13 @@ func PlanChannelMoves(known []ChannelSlot, current ChannelSet, chats []Chat) Cha
 	listed := make(map[int]bool, len(last))
 	for _, old := range last {
 		listed[old.Index] = true
-		if tokens[old.Index] == old.Token {
+		if used[old.Index].Token == old.Token {
 			claimed[old.Index] = true
 		}
 	}
 
 	for _, old := range last {
-		if tokens[old.Index] == old.Token {
+		if used[old.Index].Token == old.Token {
 			continue
 		}
 		move := ChatKeyMove{From: ChatKeyForChannel(old.Index), Title: old.Title}
@@ -220,14 +220,21 @@ func PlanChannelMoves(known []ChannelSlot, current ChannelSet, chats []Chat) Cha
 		}
 	}
 
-	// A chat of a slot that neither list knows would be inherited by whatever
-	// channel is put there later.
+	// A chat of a slot that the last list does not know would be inherited by
+	// whatever channel is there now or is put there later.
 	for _, key := range slices.Sorted(maps.Keys(titles)) {
 		index, ok := channelIndexFromKey(key)
-		if _, used := tokens[index]; !ok || used || listed[index] {
+		if !ok || listed[index] {
 			continue
 		}
 		title := titles[key]
+		// The slot's channel keeps a chat that can be its own: one made by an early
+		// message, which has no title yet, or one with its title. Before the first
+		// recorded list there is nothing to tell them apart by.
+		slot, taken := used[index]
+		if taken && (len(known) == 0 || title == "" || title == key || title == slot.Title) {
+			continue
+		}
 		if title == "" {
 			title = key
 		}

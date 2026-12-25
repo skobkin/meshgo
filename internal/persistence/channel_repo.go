@@ -177,9 +177,10 @@ func mergeChatKey(ctx context.Context, tx *sql.Tx, from string, move domain.Chat
 }
 
 func ensureChannelChats(ctx context.Context, tx *sql.Tx, plan domain.ChannelPlan) error {
-	conflict := `DO NOTHING`
-	if plan.Rename {
-		conflict = `DO UPDATE SET type = excluded.type, title = excluded.title`
+	conflict := `DO UPDATE SET type = excluded.type, title = excluded.title`
+	if !plan.Rename {
+		// Without comparable identities only a chat that has no title yet gets one.
+		conflict += ` WHERE chats.title IN ('', chats.chat_key)`
 	}
 	query := `
 		INSERT INTO chats(chat_key, type, title, last_sent_by_me_at, updated_at)

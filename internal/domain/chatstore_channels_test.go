@@ -142,7 +142,9 @@ func TestChatStoreApplyChannelPlanMerges(t *testing.T) {
 }
 
 func TestChatStoreApplyChannelPlanKeepsStrayInTargetSlot(t *testing.T) {
-	store := channelTestStore(t, "A", "stray")
+	store := channelTestStore(t, "A")
+	// A chat made by an early message is titled with its key.
+	store.AppendMessage(ChatMessage{ChatKey: "channel:1", Body: "stray", At: time.Unix(2, 0)})
 
 	applyChannels(store, testSlots("A"), "", "A")
 
@@ -183,4 +185,112 @@ func TestChatStoreApplyChannelPlanNotifies(t *testing.T) {
 	default:
 		t.Fatalf("new channel chat was not announced")
 	}
+}
+
+// The reproduction of a channel added by a list that cannot be compared.
+func TestChatStoreApplyChannelPlanDoesNotPassHistoryToAnotherChannel(t *testing.T) {
+	store := channelTestStore(t, "A")
+	unknown := NewChannelSet([]ChannelConfig{{Index: 0, Primary: true}, {Index: 1, Name: "X"}}, "")
+	store.ApplyChannelPlan(PlanChannelMoves(testSlots("A"), unknown, store.ChatListSorted()))
+	store.AppendMessage(ChatMessage{ChatKey: "channel:1", Body: "for X", At: time.Unix(5, 0)})
+
+	applyChannels(store, testSlots("A"), "A", "Y")
+
+	assertChat(t, store, "channel:1", "Y")
+	assertChat(t, store, ChatKeyForRetired(legacyChannelToken(1, "X")), "X", "for X")
+}
+
+func TestChatStoreNotComparableNamesPlaceholderChats(t *testing.T) {
+	store := channelTestStore(t, "A")
+	store.AppendMessage(ChatMessage{ChatKey: "channel:1", Body: "early", At: time.Unix(2, 0)})
+	unknown := NewChannelSet([]ChannelConfig{{Index: 0, Primary: true}, {Index: 1, Name: "X"}}, "")
+
+	store.ApplyChannelPlan(PlanChannelMoves(testSlots("A"), unknown, store.ChatListSorted()))
+
+	assertChat(t, store, "channel:0", "A", "A")
+	assertChat(t, store, "channel:1", "X", "early")
+}
+
+// late is a message that was decoded before the plans applied after revision.
+func late(key string, revision uint64) ChatMessage {
+	return ChatMessage{ChatKey: key, ChatRevision: revision, DeviceMessageID: "late", Body: "late", At: time.Unix(100, 0)}
+}
+
+func TestChatStoreResolvesLateMessages(t *testing.T) {
+	tests := []struct {
+		name  string
+		known []string
+		plans [][]string
+		key   string
+		// want
+		to     string
+		title  string
+		bodies []string
+	}{
+		{
+			name: "swap", known: []string{"A", "B"}, plans: [][]string{{"B", "A"}},
+			key: "channel:0", to: "channel:1", title: "A", bodies: []string{"A", "late"},
+		},
+		{
+			name: "removed channel with messages", known: []string{"A", "B"}, plans: [][]string{{"A", "C"}},
+			key: "channel:1", to: testRetired("B"), title: "B", bodies: []string{"B", "late"},
+		},
+		{
+			name: "removed channel without messages", known: []string{"A", "quiet"}, plans: [][]string{{"A"}},
+			key: "channel:1", to: testRetired("quiet"), title: "quiet", bodies: []string{"late"},
+		},
+		{
+			name: "two moves", known: []string{"A", "B", "C"}, plans: [][]string{{"B", "A", "C"}, {"B", "C", "A"}},
+			key: "channel:0", to: "channel:2", title: "A", bodies: []string{"A", "late"},
+		},
+		{
+			name: "removed and back without a chat", known: []string{"A", "quiet"}, plans: [][]string{{"A"}, {"A", "", "quiet"}},
+			key: "channel:1", to: "channel:2", title: "quiet", bodies: []string{"late"},
+		},
+		{
+			name: "direct message", known: []string{"A", "B"}, plans: [][]string{{"B", "A"}},
+			key: "dm:!00000001", to: "dm:!00000001", title: "dm:!00000001", bodies: []string{"late"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			names := slices.Clone(tc.known)
+			for i, name := range names {
+				if name == "quiet" {
+					names[i] = ""
+				}
+			}
+			store := channelTestStore(t, names...)
+			known := testSlots(tc.known...)
+			for _, plan := range tc.plans {
+				known = applyChannels(store, known, plan...)
+			}
+
+			key, _ := store.ResolveChatKey(tc.key, 0)
+			if key != tc.to {
+				t.Fatalf("resolved to %q, want %q", key, tc.to)
+			}
+			store.AppendMessage(late(tc.key, 0))
+
+			assertChat(t, store, tc.to, tc.title, tc.bodies...)
+		})
+	}
+}
+
+func TestChatStoreRevisions(t *testing.T) {
+	store := channelTestStore(t, "A", "B")
+	if got := store.ApplyChannelPlan(PlanChannelMoves(testSlots("A", "B"), ChannelSet{Slots: testSlots("B", "A"), Comparable: true}, nil)); got != 1 {
+		t.Fatalf("revision after a swap: %d", got)
+	}
+	if got := store.ApplyChannelPlan(ChannelPlan{}); got != 1 {
+		t.Fatalf("revision after an empty plan: %d", got)
+	}
+
+	// What the store hands out is valid at the current revision.
+	msg := store.Messages("channel:1")[0]
+	if key, title := store.ResolveChatKey(msg.ChatKey, msg.ChatRevision); msg.ChatRevision != 1 || key != "channel:1" || title != "A" {
+		t.Fatalf("message %+v resolved to %q %q", msg, key, title)
+	}
+	store.AppendMessage(late("channel:1", 1))
+	assertChat(t, store, "channel:1", "A", "A", "late")
 }

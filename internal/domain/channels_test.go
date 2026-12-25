@@ -191,6 +191,24 @@ func TestPlanChannelMoves(t *testing.T) {
 			want: []ChatKeyMove{testMove(ch(1), ch(0), "B")},
 		},
 		{
+			name:  "duplicates pair one to one",
+			known: testSlots("A", "A"), now: testSlots("", "", "A", "A"),
+			want: []ChatKeyMove{testMove(ch(0), ch(2), "A"), testMove(ch(1), ch(3), "A")},
+		},
+		{
+			name:  "titled chat of an unlisted slot does not pass to another channel",
+			known: testSlots("A"), now: testSlots("A", "Y"), chats: []Chat{{Key: ch(1), Title: "X"}},
+			want: []ChatKeyMove{testMove(ch(1), ChatKeyForRetired(legacyChannelToken(1, "X")), "X")},
+		},
+		{
+			name:  "chat of an unlisted slot stays with the channel of its title",
+			known: testSlots("A"), now: testSlots("A", "Y"), chats: []Chat{{Key: ch(1), Title: "Y"}},
+		},
+		{
+			name:  "chat made by an early message stays with a new channel",
+			known: testSlots("A"), now: testSlots("A", "Y"), chats: []Chat{{Key: ch(1), Title: ch(1)}},
+		},
+		{
 			name:  "unchanged slot claims itself first",
 			known: testSlots("B", "B"), now: testSlots("C", "B"),
 			want: []ChatKeyMove{testMove(ch(0), ch(1), "B")},

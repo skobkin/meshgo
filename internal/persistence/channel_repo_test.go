@@ -294,3 +294,109 @@ func TestChannelRepoReconcileRollback(t *testing.T) {
 	f.reconcile("B", "A")
 	f.assertState("channel:0 B: b", "channel:1 A: a")
 }
+
+func TestChannelRepoReconcileDoesNotPassHistoryToAnotherChannel(t *testing.T) {
+	f := newChannelFixture(t)
+	f.reconcile("A")
+	unknown := domain.NewChannelSet([]domain.ChannelConfig{{Index: 0, Primary: true}, {Index: 1, Name: "X"}}, "")
+	if _, err := f.repo.Reconcile(context.Background(), unknown); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	f.incoming("channel:1", "x")
+
+	plan := f.reconcile("A", "Y")
+
+	if len(plan.Moves) != 1 {
+		t.Fatalf("unexpected plan: %+v", plan)
+	}
+	f.assertState("channel:0 A:", "channel:1 Y:", plan.Moves[0].To+" X: x")
+}
+
+func TestChannelRepoReconcileNotComparableNamesPlaceholderChats(t *testing.T) {
+	f := newChannelFixture(t)
+	f.reconcile("A")
+	f.incoming("channel:1", "early")
+	unknown := domain.NewChannelSet([]domain.ChannelConfig{{Index: 0, Primary: true}, {Index: 1, Name: "X"}}, "")
+
+	if _, err := f.repo.Reconcile(context.Background(), unknown); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+
+	f.assertState("channel:0 A:", "channel:1 X: early")
+}
+
+// A message that was still on its way while the channels moved is stored by a
+// later command of the writer queue, which resolves its key first.
+func TestChannelRepoLateMessageAfterReconcile(t *testing.T) {
+	f := newChannelFixture(t)
+	f.reconcile("A", "Quiet")
+	store := domain.NewChatStore()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	queue := newTestWriterQueue(4)
+	queue.Start(ctx)
+
+	err := queue.EnqueueAndWait(ctx, "reconcile", func(c context.Context) error {
+		plan, err := f.repo.Reconcile(c, testChannelSet("B", "A"))
+		if err != nil {
+			return err
+		}
+		store.ApplyChannelPlan(plan)
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	err = queue.EnqueueAndWait(ctx, "insert", func(c context.Context) error {
+		for _, old := range []string{"channel:0", "channel:1"} {
+			key, title := store.ResolveChatKey(old, 0)
+			if _, err := NewMessageRepo(f.db).Insert(c, domain.ChatMessage{ChatKey: key, Body: "late " + old, At: time.UnixMilli(1)}); err != nil {
+				return err
+			}
+			if err := NewChatRepo(f.db).Upsert(c, domain.Chat{Key: key, Title: title, Type: domain.ChatTypeChannel}); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	f.assertState("channel:0 B:", "channel:1 A: late channel:0", retiredKey("Quiet")+" Quiet: late channel:1")
+}
+
+func TestOpenMigratesV14ThenReconcilesExistingHistory(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "app.db")
+	db, err := Open(ctx, path)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	old := channelFixture{t: t, db: db, repo: NewChannelRepo(db)}
+	old.incoming("channel:0", "a")
+	old.incoming("channel:1", "b")
+	// Version 15 only adds this table.
+	for _, stmt := range []string{`DROP TABLE known_channels`, `PRAGMA user_version = 14`} {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("downgrade: %v", err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	migrated, err := Open(ctx, path)
+	if err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	t.Cleanup(func() { _ = migrated.Close() })
+	f := channelFixture{t: t, db: migrated, repo: NewChannelRepo(migrated)}
+
+	f.reconcile("A", "B")
+	f.assertState("channel:0 A: a", "channel:1 B: b")
+	f.reconcile("B", "A")
+	f.assertState("channel:0 B: b", "channel:1 A: a")
+}
