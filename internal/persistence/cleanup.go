@@ -6,6 +6,9 @@ import (
 	"fmt"
 )
 
+// known_channels stays: without the last channel list the next reorder on the
+// node would go unnoticed.
+//
 //goland:noinspection SqlWithoutWhere
 var clearDatabaseStatements = []string{
 	`DELETE FROM messages;`,

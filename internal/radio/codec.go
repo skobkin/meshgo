@@ -29,6 +29,9 @@ type DecodedFrame struct {
 type TextSendOptions struct {
 	ReplyToDeviceMessageID string
 	Emoji                  uint32
+	// ChatRevision is the ChatStore revision at which the sender chose the chat.
+	// A channel slot may hold another channel after a later one.
+	ChatRevision uint64
 }
 
 // EncodedText contains an outbound text frame and its tracking metadata.

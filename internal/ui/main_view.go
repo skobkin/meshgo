@@ -59,7 +59,7 @@ func buildMainView(
 		dep.Data.LastSelectedChat,
 		dmOpenRequests,
 		dep.Actions.OnChatSelected,
-		dep.Actions.OnDeleteDMChat,
+		dep.Actions.OnDeleteChat,
 		func(chat domain.Chat) {
 			handleChannelShareAction(window, dep, chat)
 		},

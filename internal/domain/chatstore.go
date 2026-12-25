@@ -16,6 +16,8 @@ type ChatStore struct {
 	chats    map[string]Chat
 	messages map[string][]ChatMessage
 	changes  chan struct{}
+	// moves[i] holds the key moves that made revision i+1.
+	moves []map[string]string
 }
 
 func NewChatStore() *ChatStore {
@@ -246,6 +248,11 @@ func (s *ChatStore) UpdateMessageStatusByDeviceID(deviceMessageID string, status
 func (s *ChatStore) ChatListSorted() []Chat {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+
+	return s.chatListSortedLocked()
+}
+
+func (s *ChatStore) chatListSortedLocked() []Chat {
 	out := make([]Chat, 0, len(s.chats))
 	for _, chat := range s.chats {
 		out = append(out, chat)

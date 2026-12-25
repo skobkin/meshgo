@@ -393,13 +393,14 @@ func (r *Runtime) RememberMapViewport(zoom, x, y int) {
 	r.mu.Unlock()
 }
 
-func (r *Runtime) DeleteDMChat(chatKey string) error {
+// DeleteChat removes a direct message chat or the history of a removed channel.
+func (r *Runtime) DeleteChat(chatKey string) error {
 	chatKey = strings.TrimSpace(chatKey)
 	if chatKey == "" {
 		return fmt.Errorf("chat key is required")
 	}
-	if !domain.IsDMKey(chatKey) {
-		return fmt.Errorf("delete dm chat: chat %q is not a DM", chatKey)
+	if !domain.IsDMKey(chatKey) && !domain.IsRetiredKey(chatKey) {
+		return fmt.Errorf("delete chat: chat %q cannot be deleted", chatKey)
 	}
 	if r.Persistence.DB == nil {
 		return fmt.Errorf("database is not initialized")
@@ -410,7 +411,7 @@ func (r *Runtime) DeleteDMChat(chatKey string) error {
 
 	tx, err := r.Persistence.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin delete dm chat transaction: %w", err)
+		return fmt.Errorf("begin delete chat transaction: %w", err)
 	}
 	committed := false
 	defer func() {
@@ -420,13 +421,13 @@ func (r *Runtime) DeleteDMChat(chatKey string) error {
 	}()
 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE chat_key = ?`, chatKey); err != nil {
-		return fmt.Errorf("delete dm chat messages: %w", err)
+		return fmt.Errorf("delete chat messages: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM chats WHERE chat_key = ?`, chatKey); err != nil {
-		return fmt.Errorf("delete dm chat metadata: %w", err)
+		return fmt.Errorf("delete chat metadata: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit delete dm chat: %w", err)
+		return fmt.Errorf("commit delete chat: %w", err)
 	}
 	committed = true
 
@@ -437,7 +438,7 @@ func (r *Runtime) DeleteDMChat(chatKey string) error {
 		return err
 	}
 
-	slog.Info("dm chat deleted", "trigger", "user_action", "chat_key", chatKey)
+	slog.Info("chat deleted", "trigger", "user_action", "chat_key", chatKey)
 
 	return nil
 }

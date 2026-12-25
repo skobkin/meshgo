@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -198,7 +199,7 @@ func TestRuntimeCurrentConfigReturnsCopy(t *testing.T) {
 	}
 }
 
-func TestRuntimeDeleteDMChat_RemovesPersistenceAndState(t *testing.T) {
+func TestRuntimeDeleteChat_RemovesPersistenceAndState(t *testing.T) {
 	ctx := context.Background()
 	db, err := persistence.Open(ctx, filepath.Join(t.TempDir(), "app.db"))
 	if err != nil {
@@ -269,7 +270,7 @@ func TestRuntimeDeleteDMChat_RemovesPersistenceAndState(t *testing.T) {
 		},
 	}
 
-	if err := rt.DeleteDMChat(domain.ChatKeyForDM("!12345678")); err != nil {
+	if err := rt.DeleteChat(domain.ChatKeyForDM("!12345678")); err != nil {
 		t.Fatalf("delete dm chat: %v", err)
 	}
 
@@ -305,12 +306,52 @@ func TestRuntimeDeleteDMChat_RemovesPersistenceAndState(t *testing.T) {
 	}
 }
 
-func TestRuntimeDeleteDMChat_RejectsNonDMChat(t *testing.T) {
+func TestRuntimeDeleteChat_RejectsNonDMChat(t *testing.T) {
 	rt := &Runtime{}
 
-	err := rt.DeleteDMChat(domain.ChatKeyForChannel(0))
-	if err == nil {
-		t.Fatalf("expected non-dm delete to fail")
+	err := rt.DeleteChat(domain.ChatKeyForChannel(0))
+	if err == nil || !strings.Contains(err.Error(), "cannot be deleted") {
+		t.Fatalf("expected a current channel to be refused, got %v", err)
+	}
+}
+
+func TestRuntimeDeleteChat_RemovedChannel(t *testing.T) {
+	ctx := context.Background()
+	db, err := persistence.Open(ctx, filepath.Join(t.TempDir(), "app.db"))
+	if err != nil {
+		t.Fatalf("open test db: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = db.Close()
+	})
+	key := domain.ChatKeyForRetired("0123")
+	msg := domain.ChatMessage{ChatKey: key, Body: "old", At: time.Now()}
+	if _, err := persistence.NewMessageRepo(db).Insert(ctx, msg); err != nil {
+		t.Fatalf("seed message: %v", err)
+	}
+	if err := persistence.NewChatRepo(db).Upsert(ctx, domain.Chat{Key: key, Title: "Old", Type: domain.ChatTypeChannel}); err != nil {
+		t.Fatalf("seed chat: %v", err)
+	}
+	store := domain.NewChatStore()
+	store.AppendMessage(msg)
+	rt := &Runtime{
+		Persistence: RuntimePersistence{DB: db},
+		Domain:      RuntimeDomain{ChatStore: store},
+	}
+
+	if err := rt.DeleteChat(key); err != nil {
+		t.Fatalf("delete removed channel: %v", err)
+	}
+
+	var rows int
+	if err := db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM chats) + (SELECT COUNT(*) FROM messages)`).Scan(&rows); err != nil {
+		t.Fatalf("count rows: %v", err)
+	}
+	if rows != 0 {
+		t.Fatalf("expected no rows, got %d", rows)
+	}
+	if _, ok := store.ChatByKey(key); ok {
+		t.Fatalf("expected the chat to leave the store")
 	}
 }
 
