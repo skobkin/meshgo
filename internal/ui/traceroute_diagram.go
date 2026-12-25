@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/domain"
+	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
 // Sizes at the default text size; larger text scales them up.
@@ -77,12 +78,8 @@ var (
 	}
 )
 
-// currentTraceroutePalette picks by the background's luminance, because a theme
-// variant doesn't have to be either dark or light.
 func currentTraceroutePalette(th fyne.Theme) traceroutePalette {
-	background := th.Color(theme.ColorNameBackground, fyne.CurrentApp().Settings().ThemeVariant())
-	r, g, b, _ := background.RGBA()
-	if 299*r+587*g+114*b < 1000*0x8000 {
+	if widgets.IsDarkTheme(th) {
 		return traceroutePaletteDark
 	}
 

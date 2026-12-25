@@ -5,6 +5,8 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/theme"
+
+	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
 // Color names of the node views, next to Fyne's own. Only nodeThemeColor knows
@@ -27,8 +29,11 @@ var nodeColors = map[fyne.ThemeColorName]struct {
 	nodeColorMuted: {theme.ColorNamePlaceHolder, color.NRGBA{R: 0x52, G: 0x64, B: 0x7a, A: 0xff}},
 }
 
-// nodeThemeColor resolves a node color name or one of Fyne's.
+// nodeThemeColor resolves a node or window color name, or one of Fyne's.
 func nodeThemeColor(th fyne.Theme, name fyne.ThemeColorName) color.Color {
+	if own, ok := widgets.WindowColor(th, name); ok {
+		return own
+	}
 	if own, ok := nodeColors[name]; ok {
 		if currentNodePalette(th) == nodePaletteLight {
 			return own.light

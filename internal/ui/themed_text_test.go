@@ -8,6 +8,8 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
+
+	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
 func TestTruncateText(t *testing.T) {
@@ -33,6 +35,19 @@ func TestTruncateText(t *testing.T) {
 				t.Fatalf("%q at %v: got %q, want %q", text, width, got, want)
 			}
 		}
+	}
+}
+
+func TestThemedTextResolvesWindowColorNames(t *testing.T) {
+	fynetest.NewTempApp(t)
+	want, ok := widgets.WindowColor(theme.Current(), widgets.WindowColorWarn)
+	if !ok {
+		t.Fatalf("expected a window color")
+	}
+	text := newThemedText("loading", widgets.WindowColorWarn)
+	drawn, ok := fynetest.TempWidgetRenderer(t, text).Objects()[0].(*canvas.Text)
+	if !ok || drawn.Color != toNRGBA(want) {
+		t.Fatalf("expected the window color %v, got %+v", want, drawn)
 	}
 }
 
