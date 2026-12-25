@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/driver/desktop"
 	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
@@ -169,12 +171,11 @@ func (h *movesTestTab) swap() {
 	h.setChannels(testChannel{0, "Beta"}, testChannel{1, "Alpha"})
 }
 
-// awaitMessage files a new message in slot 1, where the open chat is after a swap,
-// and waits until the tab shows it, which means that it has caught up with the store.
-func (h *movesTestTab) awaitMessage(t *testing.T) {
+// awaitMessage files a new message in the chat of the open channel and waits until
+// the tab shows it, which means that it has caught up with the store.
+func (h *movesTestTab) awaitMessage(t *testing.T, chatKey, body string) {
 	t.Helper()
-	const body = "alpha again"
-	msg := incomingMessage("channel:1", body, body, time.Now().Add(time.Hour))
+	msg := incomingMessage(chatKey, body, body, time.Now().Add(time.Hour))
 	msg.ChatRevision = h.store.Snapshot(0).Revision
 	h.store.AppendMessage(msg)
 	h.ui.waitFor(t, func() bool {
@@ -265,7 +266,7 @@ func TestChatsTabOpenChatFollowsSwap(t *testing.T) {
 	selections := len(h.selected)
 
 	h.swap()
-	h.awaitMessage(t)
+	h.awaitMessage(t, "channel:1", "alpha again")
 
 	h.messageRow(t, "in alpha")
 	h.assertOpen(t)
@@ -299,7 +300,7 @@ func TestChatsTabUnreadMarkFollowsMove(t *testing.T) {
 	})
 
 	h.swap()
-	h.awaitMessage(t)
+	h.awaitMessage(t, "channel:1", "alpha again")
 
 	if findLabelByPrefix(h.chatRow(t, "Beta"), chatUnreadMarker(true)) == nil {
 		t.Fatalf("expected Beta to stay unread")
@@ -330,22 +331,23 @@ func TestChatsTabClosedChatStaysClosedAfterMove(t *testing.T) {
 func TestChatsTabReactionPickerOpenDuringMove(t *testing.T) {
 	h := newMovesTestTab(t, movesTabOptions{})
 	h.sendErr = errors.New(channelsChangedError)
+	// One move before the picker, so that its revision differs from the first one.
+	h.swap()
+	h.awaitMessage(t, "channel:1", "alpha again")
 	h.messageRow(t, "in alpha").TappedSecondary(&fyne.PointEvent{})
 	h.chooseMenuItem(2)
 	picker := h.window.Canvas().Overlays().Top()
 	button := mustFindLaidOutButton(t, picker, defaultReactionEmojis[0])
 
-	h.swap()
-	h.awaitMessage(t)
+	h.setChannels(testChannel{0, "Alpha"}, testChannel{1, "Beta"})
+	h.awaitMessage(t, "channel:0", "alpha once more")
 	fynetest.Tap(button)
 
 	got := h.awaitSent(t)
-	if got.chatKey != "channel:0" || got.opts.ChatRevision != 0 {
+	if got.chatKey != "channel:1" || got.opts.ChatRevision != 1 {
 		t.Fatalf("expected the key and revision the picker was opened with, got %+v", got)
 	}
-	h.ui.waitFor(t, func() bool {
-		return findLabelByPrefix(h.tab, "Reaction failed: "+channelsChangedError) != nil
-	})
+	h.awaitStatus(t, "Reaction failed: "+channelsChangedError)
 }
 
 func TestChatsTabOpenChannelRemovedWithoutMessages(t *testing.T) {
@@ -360,6 +362,7 @@ func TestChatsTabOpenChannelRemovedWithoutMessages(t *testing.T) {
 	if h.entry.Text != "" {
 		t.Fatalf("expected the draft of the deleted chat to be cleared, got %q", h.entry.Text)
 	}
+	h.assertStaysWithoutChat(t)
 }
 
 func (h *movesTestTab) replyShortcut(t *testing.T) {
@@ -428,6 +431,7 @@ func TestChatsTabReplyFromMenuOpenedBeforeRemoval(t *testing.T) {
 	if findLabelByPrefix(h.tab, "Replying to") != nil {
 		t.Fatalf("expected no reply in a removed channel")
 	}
+	h.awaitStatus(t, "Reply unavailable for this message")
 }
 
 func TestChatsTabDeleteRemovedChannel(t *testing.T) {
@@ -492,13 +496,15 @@ func TestChatsTabShareFromMenuOpenedBeforeMove(t *testing.T) {
 		shared = append(shared, chat)
 		revisions = append(revisions, revision)
 	}})
+	h.swap()
+	h.awaitMessage(t, "channel:1", "alpha again")
 	h.chatRow(t, "Alpha").TappedSecondary(&fyne.PointEvent{})
 
-	h.swap()
-	h.awaitMessage(t)
+	h.setChannels(testChannel{0, "Alpha"}, testChannel{1, "Beta"})
+	h.awaitMessage(t, "channel:0", "alpha once more")
 	h.chooseMenuItem(1)
 
-	if len(shared) != 1 || shared[0].Key != "channel:0" || revisions[0] != 0 {
+	if len(shared) != 1 || shared[0].Key != "channel:1" || revisions[0] != 1 {
 		t.Fatalf("expected the chat and revision the menu was opened with, got %+v %v", shared, revisions)
 	}
 }
@@ -670,5 +676,183 @@ func TestFollowReadMarks(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// drawnText is what the widget puts on screen, which truncation makes differ from
+// its text.
+func drawnText(object fyne.CanvasObject) string {
+	var drawn strings.Builder
+	for _, part := range fynetest.LaidOutObjects(object) {
+		if text, ok := part.(*canvas.Text); ok && text.Visible() {
+			drawn.WriteString(text.Text)
+		}
+	}
+
+	return drawn.String()
+}
+
+func (h *movesTestTab) awaitStatus(t *testing.T, want string) {
+	t.Helper()
+	var label *widget.Label
+	h.ui.waitFor(t, func() bool {
+		label = findLabelByPrefix(h.tab, want)
+
+		return label != nil
+	})
+	if got := drawnText(label); got != want {
+		t.Fatalf("expected %q to be drawn, got %q", want, got)
+	}
+	// The counter shares the row and must not be squeezed by the status.
+	counter := findLabelByPrefix(h.tab, fmt.Sprintf("%d/200 bytes", len(h.entry.Text)))
+	if counter == nil || drawnText(counter) != counter.Text {
+		t.Fatalf("expected the byte counter to stay readable")
+	}
+}
+
+func TestChatsTabSendRefusalIsReadable(t *testing.T) {
+	h := newMovesTestTab(t, movesTabOptions{})
+	h.sendErr = errors.New(channelsChangedError)
+
+	h.send(t, "hello")
+
+	h.awaitStatus(t, "Send failed: "+channelsChangedError)
+	if h.entry.Text != "hello" {
+		t.Fatalf("expected the text to be kept, got %q", h.entry.Text)
+	}
+}
+
+// assertStaysWithoutChat lets a message arrive in another chat and checks that
+// nothing opens it.
+func (h *movesTestTab) assertStaysWithoutChat(t *testing.T) {
+	t.Helper()
+	msg := incomingMessage("channel:1", "late", "late news", time.Now().Add(2*time.Hour))
+	msg.ChatRevision = h.store.Snapshot(0).Revision
+	h.store.AppendMessage(msg)
+	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "someone: late news") != nil })
+
+	if findLabelByPrefix(h.tab, "No chat selected") == nil {
+		t.Fatalf("expected no chat to open by itself")
+	}
+	if !h.entry.Disabled() {
+		t.Fatalf("expected the composer to stay disabled")
+	}
+}
+
+func TestChatsTabDeletedDMIsNotReplaced(t *testing.T) {
+	h := newMovesTestTab(t, movesTabOptions{})
+	h.store.UpsertChat(domain.Chat{Key: "dm:!00000001", Title: "Carol", Type: domain.ChatTypeDM})
+	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "Carol") != nil })
+	h.tapChat(t, "Carol")
+	h.entry.SetText("draft")
+
+	h.store.DeleteChat("dm:!00000001")
+	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "No chat selected") != nil })
+
+	if h.entry.Text != "" {
+		t.Fatalf("expected the draft to be cleared, got %q", h.entry.Text)
+	}
+	h.assertStaysWithoutChat(t)
+
+	h.tapChat(t, "Beta")
+	h.assertOpen(t)
+}
+
+func TestChatsTabOpensChatAfterDatabaseClear(t *testing.T) {
+	h := newMovesTestTab(t, movesTabOptions{})
+	h.store.UpsertChat(domain.Chat{Key: "dm:!00000001", Title: "Carol", Type: domain.ChatTypeDM})
+	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "Carol") != nil })
+	h.tapChat(t, "Carol")
+
+	h.store.Reset()
+	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "No chat selected") != nil })
+	h.store.UpsertChat(domain.Chat{Key: "channel:0", Title: "Alpha", Type: domain.ChatTypeChannel})
+
+	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "No chat selected") == nil })
+	h.assertOpen(t)
+}
+
+func TestChatsTabDeleteConfirmedBeforeRedrawOfReturnedChannel(t *testing.T) {
+	var deleted []string
+	h := newMovesTestTab(t, movesTabOptions{deleteChat: func(_ *domain.ChatStore, key string) error {
+		deleted = append(deleted, key)
+
+		return nil
+	}})
+	h.removeAlpha(t)
+	h.chatRow(t, "Alpha").TappedSecondary(&fyne.PointEvent{})
+	h.chooseMenuItem(1)
+	dialog := h.window.Canvas().Overlays().Top()
+
+	// The channel is back in the store, but the tab has not redrawn yet.
+	h.setChannels(testChannel{0, "Alpha"}, testChannel{1, "Beta"})
+	fynetest.Tap(mustFindLaidOutButton(t, dialog, "Yes"))
+	h.ui.waitFor(t, func() bool { return !h.noticeShown() })
+
+	if len(deleted) != 0 {
+		t.Fatalf("expected nothing to be deleted, got %v", deleted)
+	}
+	h.assertOpen(t)
+}
+
+// newScrolledTestTab has a long open chat scrolled to its start and no focus.
+func newScrolledTestTab(t *testing.T) (*movesTestTab, *escList) {
+	t.Helper()
+	h := newMovesTestTab(t, movesTabOptions{})
+	now := time.Now()
+	for i := range 30 {
+		id := fmt.Sprintf("old-%d", i)
+		h.store.AppendMessage(incomingMessage("channel:0", id, id, now.Add(time.Duration(i)*time.Millisecond)))
+	}
+	_, messages := h.lists(t)
+	h.ui.waitFor(t, func() bool { return messages.Length() == 31 })
+	// The test driver sizes the list content only in a layout pass, and a stale
+	// size keeps the list from scrolling.
+	fynetest.LaidOutObjects(h.tab)
+	messages.ScrollToTop()
+	h.window.Canvas().Unfocus()
+
+	return h, messages
+}
+
+// moveOpenRowDown makes Beta the most recent chat, above the open one.
+func (h *movesTestTab) moveOpenRowDown(t *testing.T) {
+	t.Helper()
+	h.store.AppendMessage(incomingMessage("channel:1", "newest", "newest", time.Now().Add(time.Hour)))
+	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "someone: newest") != nil })
+}
+
+func TestChatsTabShiftedRowKeepsScrollAndFocus(t *testing.T) {
+	h, messages := newScrolledTestTab(t)
+	// Alpha is now above Beta.
+	h.store.AppendMessage(incomingMessage("channel:0", "up", "up", time.Now().Add(time.Minute)))
+	h.ui.waitFor(t, func() bool { return messages.Length() == 32 })
+	fynetest.LaidOutObjects(h.tab)
+	messages.ScrollToTop()
+	h.window.Canvas().Unfocus()
+
+	h.moveOpenRowDown(t)
+
+	if got := messages.GetScrollOffset(); got != 0 {
+		t.Fatalf("expected the scroll position to be kept, got offset %v", got)
+	}
+	if focused := h.window.Canvas().Focused(); focused != nil {
+		t.Fatalf("expected no focus to be taken, got %T", focused)
+	}
+}
+
+func TestChatsTabScrollsToSentMessageAfterMove(t *testing.T) {
+	h, messages := newScrolledTestTab(t)
+	h.send(t, "hello")
+
+	h.swap()
+	h.store.AppendMessage(domain.ChatMessage{
+		ChatKey: "channel:1", ChatRevision: 1, DeviceMessageID: "sent", Direction: domain.MessageDirectionOut,
+		Body: "hello", At: time.Now().Add(time.Minute),
+	})
+	h.ui.waitFor(t, func() bool { return messages.Length() == 32 })
+
+	if messages.GetScrollOffset() == 0 {
+		t.Fatalf("expected the list to scroll to the sent message")
 	}
 }

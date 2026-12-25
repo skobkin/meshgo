@@ -116,9 +116,10 @@ func newChatsTab(
 	messageItemHeightByID := make(map[widget.ListItemID]float32)
 	messageItemWidthByID := make(map[widget.ListItemID]float32)
 	clearSelectionOnRefresh := false
-	// Keeps a store refresh from opening a chat again after the user closed it.
-	// Not saved, so a restart opens the last chat.
-	chatClosedByUser := false
+	// Keeps a store refresh from opening a chat by itself after the user closed
+	// the open one, or after it was deleted or removed. Not saved, so a restart
+	// opens the last chat.
+	keepNoChatOpen := false
 	// Set while a refresh selects the row of the chat that is already open.
 	reselectingOpenChat := false
 
@@ -182,8 +183,12 @@ func newChatsTab(
 							question,
 							message,
 							func(ok bool) {
-								// The channel may have come back while the question was open.
-								if !ok || !hasChat(chats, selected.Key) {
+								if !ok {
+									return
+								}
+								// The channel may have come back while the question was open,
+								// even if the tab has not redrawn yet.
+								if _, exists := store.ChatByKey(selected.Key); !exists {
 									return
 								}
 								if selected.Key == selectedKey {
@@ -235,7 +240,7 @@ func newChatsTab(
 			replyToDeviceMessageID = ""
 		}
 		selectedKey = chats[id].Key
-		chatClosedByUser = false
+		keepNoChatOpen = false
 		markChatRead(shown, readIncomingUpToByKey, selectedKey)
 		unreadByKey = chatUnreadByKey(shown, chats, readIncomingUpToByKey)
 		// Whoever moves the channels moves the saved selection too, so saving a
@@ -252,9 +257,12 @@ func newChatsTab(
 		chatList.Refresh()
 		messageList.Refresh()
 		chatTitle.SetText(chatDisplayTitle(chats[id], nodeNameByID))
-		scrollMessageListToEnd(&messageList.List, len(messageView.Timeline))
 		ensureReplyShortcut()
-		focusEntry(entry)
+		// The user did nothing when only the open chat's row moved.
+		if !reselectingOpenChat {
+			scrollMessageListToEnd(&messageList.List, len(messageView.Timeline))
+			focusEntry(entry)
+		}
 	}
 
 	chatTitle = widget.NewLabel("No chat selected")
@@ -629,7 +637,7 @@ func newChatsTab(
 	closeChat := func() {
 		chatsLogger.Debug("closing chat", "chat_key", selectedKey)
 		tooltipManager.Hide(nil)
-		chatClosedByUser = true
+		keepNoChatOpen = true
 		selectedKey = ""
 		pendingRequestedChatKey = ""
 		pendingScrollChatKey = ""
@@ -677,7 +685,9 @@ func newChatsTab(
 	sendButton.OnTapped = sendCurrent
 
 	composer := container.NewBorder(nil, nil, nil, sendButton, entry)
-	composerStatusRow := container.NewHBox(counterLabel, layout.NewSpacer(), sendStatusLabel)
+	// The status truncates, so it needs all the width the counter leaves.
+	sendStatusLabel.Alignment = fyne.TextAlignTrailing
+	composerStatusRow := container.NewBorder(nil, nil, counterLabel, nil, sendStatusLabel)
 	right := container.NewBorder(
 		chatTitle,
 		container.NewVBox(removedNotice, replyIndicator, composerStatusRow, composer),
@@ -723,10 +733,10 @@ func newChatsTab(
 		if updated.Revision != chatRevision {
 			openKey = followOpenChat(store, updated, selectedKey, chatRevision)
 			pendingScrollChatKey = followKey(updated.Moves, pendingScrollChatKey)
-			pendingRequestedChatKey = followKey(updated.Moves, pendingRequestedChatKey)
 			readIncomingUpToByKey = followReadMarks(readIncomingUpToByKey, unreadByKey, updated.Moves)
 		}
 		nextSelectedKey := openKey
+		deletedByUser := false
 		requestedChatKey := strings.TrimSpace(pendingRequestedChatKey)
 		switch {
 		case requestedChatKey != "" && hasChat(updatedChats, requestedChatKey):
@@ -735,7 +745,8 @@ func newChatsTab(
 		case clearSelectionOnRefresh:
 			nextSelectedKey = ""
 			clearSelectionOnRefresh = false
-		case nextSelectedKey == "" && !chatClosedByUser && len(updatedChats) > 0:
+			deletedByUser = true
+		case nextSelectedKey == "" && !keepNoChatOpen && len(updatedChats) > 0:
 			nextSelectedKey = updatedChats[0].Key
 		}
 		if nextSelectedKey != "" && !hasChat(updatedChats, nextSelectedKey) {
@@ -746,6 +757,13 @@ func newChatsTab(
 				nextSelectedKey = updatedChats[0].Key
 			}
 			clearSelectionOnRefresh = false
+		}
+		// The open chat is gone: nothing may take its place under the user's hands.
+		deleted := openKey != "" && nextSelectedKey == ""
+		// A store that was emptied as a whole (Clear database) is no such case,
+		// and chats open again when they come back.
+		if deleted && (deletedByUser || updated.Revision != chatRevision || len(updatedChats) > 0) {
+			keepNoChatOpen = true
 		}
 		updatedView := buildChatMessageView(updated.Messages(nextSelectedKey), nodeNameByID, localNodeID)
 		unchanged := updated.Revision == chatRevision
@@ -782,7 +800,7 @@ func newChatsTab(
 		if selectedKey == "" {
 			chatTitle.SetText("No chat selected")
 			// A closed chat keeps its draft, only a deleted one loses it.
-			if !chatClosedByUser {
+			if deleted {
 				entry.SetText("")
 				sendStatusLabel.SetText("")
 			}
