@@ -1,6 +1,10 @@
 package domain
 
-import "testing"
+import (
+	"slices"
+	"testing"
+	"time"
+)
 
 func TestChatStore_AppendMessage_DedupesByDeviceMessageID(t *testing.T) {
 	store := NewChatStore()
@@ -165,5 +169,28 @@ func TestChatStoreDeleteChat_BlankOrMissingKeyIsNoop(t *testing.T) {
 	}
 	if got := len(store.Messages("channel:0")); got != 1 {
 		t.Fatalf("expected messages to remain, got %d", got)
+	}
+}
+
+// Channels without messages come from the database with the same times.
+func TestChatStoreChatListSorted_KeepsOrderOfEqualTimes(t *testing.T) {
+	at := time.UnixMilli(1_000)
+	store := NewChatStore()
+	store.Load([]Chat{
+		{Key: "channel:2", UpdatedAt: at},
+		{Key: "channel:0", UpdatedAt: at},
+		{Key: "channel:3", UpdatedAt: at.Add(time.Second)},
+		{Key: "channel:1", UpdatedAt: at},
+	}, nil)
+
+	want := []string{"channel:3", "channel:0", "channel:1", "channel:2"}
+	for range 100 {
+		var got []string
+		for _, chat := range store.ChatListSorted() {
+			got = append(got, chat.Key)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("got order %v, want %v", got, want)
+		}
 	}
 }

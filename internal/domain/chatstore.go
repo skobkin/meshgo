@@ -240,11 +240,16 @@ func (s *ChatStore) chatListSortedLocked() []Chat {
 		out = append(out, chat)
 	}
 	sort.Slice(out, func(i, j int) bool {
-		if out[i].LastSentByMeAt.Equal(out[j].LastSentByMeAt) {
+		if !out[i].LastSentByMeAt.Equal(out[j].LastSentByMeAt) {
+			return out[i].LastSentByMeAt.After(out[j].LastSentByMeAt)
+		}
+		if !out[i].UpdatedAt.Equal(out[j].UpdatedAt) {
 			return out[i].UpdatedAt.After(out[j].UpdatedAt)
 		}
 
-		return out[i].LastSentByMeAt.After(out[j].LastSentByMeAt)
+		// Channels without messages are stored with the same time, and the map has
+		// no order of its own.
+		return out[i].Key < out[j].Key
 	})
 
 	return out
