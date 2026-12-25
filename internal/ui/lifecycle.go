@@ -29,7 +29,7 @@ func startNotificationService(dep RuntimeDependencies, fyApp fyne.App, startHidd
 		dep.Data.NodeStore,
 		dep.Data.CurrentConfig,
 		appForeground.Load,
-		NewFyneNotificationSender(fyApp),
+		newNotificationSender(notificationsCtx, fyApp, dep.Data.Paths.CacheDir),
 		slog.With("component", "ui.notifications"),
 	)
 	notificationService.Start(notificationsCtx)

@@ -22,13 +22,20 @@ func (s *FyneNotificationSender) Send(notification notifications.Payload) {
 		return
 	}
 
-	title := strings.TrimSpace(notification.Title)
-	content := strings.TrimSpace(notification.Content)
-	if title == "" && content == "" {
+	notification, ok := trimNotification(notification)
+	if !ok {
 		return
 	}
 
 	fyne.Do(func() {
-		s.app.SendNotification(fyne.NewNotification(title, content))
+		s.app.SendNotification(fyne.NewNotification(notification.Title, notification.Content))
 	})
+}
+
+// trimNotification reports false if there is nothing to show.
+func trimNotification(notification notifications.Payload) (notifications.Payload, bool) {
+	notification.Title = strings.TrimSpace(notification.Title)
+	notification.Content = strings.TrimSpace(notification.Content)
+
+	return notification, notification.Title != "" || notification.Content != ""
 }
