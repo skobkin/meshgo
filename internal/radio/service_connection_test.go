@@ -38,7 +38,11 @@ type fakeNode struct {
 	// it isn't sending anything else.
 	answersHeartbeats bool
 
+	// onPacket is called with every packet written to the node.
+	onPacket func(packet *generated.MeshPacket)
+
 	mu         sync.Mutex
+	packets    []*generated.MeshPacket
 	target     string
 	connects   int
 	connectErr error
@@ -48,7 +52,7 @@ type fakeNode struct {
 func newFakeNode() *fakeNode {
 	return &fakeNode{
 		started: time.Now(),
-		frames:  make(chan []byte, 16),
+		frames:  make(chan []byte, 64),
 		fail:    make(chan error, 1),
 		target:  "node",
 	}
@@ -95,6 +99,17 @@ func (n *fakeNode) WriteFrame(_ context.Context, payload []byte) error {
 	}
 	if wire.GetHeartbeat() != nil && n.answersHeartbeats {
 		n.sendQueueStatus()
+	}
+	if packet := wire.GetPacket(); packet != nil {
+		n.mu.Lock()
+		onPacket := n.onPacket
+		n.mu.Unlock()
+		if onPacket != nil {
+			onPacket(packet)
+		}
+		n.mu.Lock()
+		n.packets = append(n.packets, packet)
+		n.mu.Unlock()
 	}
 	id := wire.GetWantConfigId()
 	if id == 0 {

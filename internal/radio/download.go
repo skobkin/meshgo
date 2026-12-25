@@ -13,27 +13,71 @@ const (
 )
 
 // downloadState tracks whether data asked for with want_config is still awaited.
+// It is safe for concurrent use.
 type downloadState struct {
 	mu           sync.Mutex
 	pending      bool
 	lastActivity time.Time // the last request or part of a download
 	wait         time.Duration
+	// full makes the next requests ask for everything.
+	full bool
+	// The last request: the id it was sent with, the channel epoch at that time
+	// and its number.
+	id     uint32
+	epoch  uint64
+	number uint64
 }
 
-// reset forgets a download: it has completed or its connection is gone.
+// reset forgets everything, because the connection is new.
 func (d *downloadState) reset() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.pending = false
+	d.full = false
 	d.wait = initialRepeatWait
+	d.id = 0
 }
 
-// requested marks a download as pending.
-func (d *downloadState) requested() {
+// requested records a request which is about to be written.
+func (d *downloadState) requested(id uint32, epoch uint64) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.pending = true
 	d.lastActivity = time.Now()
+	d.id = id
+	d.epoch = epoch
+	d.number++
+}
+
+// expect marks that data has to be asked for, and starts the waits over.
+func (d *downloadState) expect() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.expectLocked()
+}
+
+// requireFull makes requests ask for everything until one of them succeeds. No
+// request made so far counts any more.
+func (d *downloadState) requireFull() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.full = true
+	d.id = 0
+	d.number++
+	d.expectLocked()
+}
+
+func (d *downloadState) expectLocked() {
+	d.pending = true
+	d.lastActivity = time.Now()
+	d.wait = initialRepeatWait
+}
+
+func (d *downloadState) needsFull() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return d.full
 }
 
 // progressed postpones the repeat, because a part of a download has arrived.
@@ -41,6 +85,35 @@ func (d *downloadState) progressed() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.lastActivity = time.Now()
+}
+
+// answered returns the number and channel epoch of the last request, if id is
+// the one it was sent with.
+func (d *downloadState) answered(id uint32) (number, epoch uint64, ok bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return d.number, d.epoch, id == d.id
+}
+
+// completed ends the wait, unless another request has been made since the one
+// with this number.
+func (d *downloadState) completed(number uint64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if number != d.number {
+		return
+	}
+	d.pending = false
+	d.full = false
+	d.wait = initialRepeatWait
+}
+
+// failed keeps a download which was of no use to be repeated.
+func (d *downloadState) failed() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.pending = true
 }
 
 // repeatDue reports whether a pending download has stalled. If it has, the

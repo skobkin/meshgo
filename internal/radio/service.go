@@ -66,6 +66,12 @@ type Service struct {
 	// node list, on the current connection.
 	fullDownloadDone atomic.Bool
 	download         downloadState
+	channels         channelState
+	// requestLock is held from encoding a want_config until it is written, so
+	// that the last one written is the one which is awaited.
+	requestLock chanLock
+	// refresh asks the current connection for a full config.
+	refresh chan struct{}
 
 	ackTrackMu sync.Mutex
 	ackTrack   map[string]ackTrackState
@@ -75,8 +81,8 @@ type localNodeIDCodec interface {
 	LocalNodeID() string
 }
 
-func NewService(logger *slog.Logger, b bus.MessageBus, tr transport.Transport, codec Codec) *Service {
-	return &Service{
+func NewService(logger *slog.Logger, b bus.MessageBus, tr transport.Transport, codec Codec, options ...ServiceOption) *Service {
+	s := &Service{
 		logger:    logger,
 		transport: tr,
 		codec:     codec,
@@ -84,6 +90,26 @@ func NewService(logger *slog.Logger, b bus.MessageBus, tr transport.Transport, c
 		outbox:    make(chan sendRequest, 128),
 		ackTrack:  make(map[string]ackTrackState),
 		retryNow:  make(chan struct{}, 1),
+
+		channels:    channelState{lock: make(chanLock, 1)},
+		requestLock: make(chanLock, 1),
+		refresh:     make(chan struct{}, 1),
+	}
+	s.newEpoch()
+	for _, option := range options {
+		option(s)
+	}
+
+	return s
+}
+
+// RequestFullConfig asks a connected node for everything without waiting. Call
+// it after changing something which only a full download shows.
+func (s *Service) RequestFullConfig() {
+	s.download.requireFull()
+	select {
+	case s.refresh <- struct{}{}:
+	default:
 	}
 }
 
@@ -244,12 +270,20 @@ func (s *Service) runTransport(ctx context.Context) {
 		backoff = initialRetryDelay
 		s.fullDownloadDone.Store(false)
 		s.download.reset()
+		s.newEpoch()
+		// Whatever was asked for before is covered by the request below.
+		select {
+		case <-s.refresh:
+		default:
+		}
 		s.requestConfig(ctx)
 
-		keepAliveCtx, cancelKeepAlive := context.WithCancel(ctx)
-		go s.runKeepAlive(keepAliveCtx)
+		connCtx, cancelConn := context.WithCancel(ctx)
+		go s.runKeepAlive(connCtx)
+		go s.runRefresh(connCtx)
 		err := s.runReader(ctx)
-		cancelKeepAlive()
+		cancelConn()
+		s.newEpoch()
 		_ = s.transport.Close()
 		dropped := s.connStatus(busmsg.ConnectionStateReconnecting, err)
 		silent = busmsg.ConnectionStatus{}
@@ -261,6 +295,19 @@ func (s *Service) runTransport(ctx context.Context) {
 		var ok bool
 		if backoff, ok = s.waitForRetry(ctx, backoff); !ok {
 			return
+		}
+	}
+}
+
+// runRefresh sends the requests of RequestFullConfig, because the reader may be
+// waiting for a frame.
+func (s *Service) runRefresh(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.refresh:
+			s.requestConfig(ctx)
 		}
 	}
 }
@@ -331,16 +378,23 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 		s.download.progressed()
 	}
 	if decoded.WantConfigReady {
-		s.download.reset()
 		// Only full requests are sent until the first one completes.
 		if s.fullDownloadDone.CompareAndSwap(false, true) {
 			s.logger.Debug("full download completed")
 		}
+		// Before the completion is published and the next frame is read, so that
+		// whatever follows finds the chats in step with the channels.
+		s.finishDownload(ctx, decoded)
 	}
 	if decoded.Rebooted {
 		// The node sends nothing after a reboot until it is asked.
 		s.logger.Info("node has rebooted, asking it for data")
+		s.newEpoch()
+		s.download.expect()
 		s.requestConfig(ctx)
+	}
+	if decoded.TextMessage != nil {
+		decoded.TextMessage.ChatRevision = s.channels.revision.Load()
 	}
 	s.bus.Publish(bus.TopicRadioFrom, decoded)
 
@@ -372,6 +426,29 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 		status := s.normalizeMessageStatus(*decoded.MessageStatus)
 		s.bus.Publish(bus.TopicMessageStatus, status)
 	}
+}
+
+// finishDownload stops waiting for the last request if the node has answered it
+// with everything that was needed.
+func (s *Service) finishDownload(ctx context.Context, decoded DecodedFrame) {
+	number, epoch, ok := s.download.answered(decoded.ConfigCompleteID)
+	if !ok {
+		return
+	}
+	if s.channels.sync != nil {
+		if decoded.ChannelDownload == nil {
+			s.logger.Warn("download has no channels or no LoRa config, asking again later")
+			s.download.failed()
+
+			return
+		}
+		if !s.syncDownload(ctx, decoded.ChannelDownload, epoch) {
+			s.download.failed()
+
+			return
+		}
+	}
+	s.download.completed(number)
 }
 
 func (s *Service) runKeepAlive(ctx context.Context) {
@@ -416,6 +493,19 @@ func (s *Service) runOutbox(ctx context.Context) {
 }
 
 func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
+	revision := s.channels.revision.Load()
+	// DM keys never move, so only channel messages depend on the channel list.
+	if s.channels.sync != nil && !domain.IsDMKey(req.chatKey) {
+		if !s.channels.lock.lock(ctx) {
+			return SendResult{Err: ctx.Err()}
+		}
+		// Held until the message is published.
+		defer s.channels.lock.unlock()
+		if err := s.checkChannel(req.chatKey, req.opts.ChatRevision); err != nil {
+			return SendResult{Err: err}
+		}
+		revision = req.opts.ChatRevision
+	}
 	encoded, err := s.codec.EncodeText(req.chatKey, req.text, req.opts)
 	if err != nil {
 		return SendResult{Err: fmt.Errorf("encode outgoing message: %w", err)}
@@ -437,6 +527,7 @@ func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
 		ReplyToDeviceMessageID: strings.TrimSpace(req.opts.ReplyToDeviceMessageID),
 		Emoji:                  req.opts.Emoji,
 		ChatKey:                req.chatKey,
+		ChatRevision:           revision,
 		Direction:              domain.MessageDirectionOut,
 		Body:                   req.text,
 		Status:                 initialStatus,
@@ -460,17 +551,25 @@ func (s *Service) requestConfig(ctx context.Context) {
 // sendWantConfig is the only place which chooses between a full download and the
 // config alone.
 func (s *Service) sendWantConfig(ctx context.Context) error {
+	if !s.requestLock.lock(ctx) {
+		return ctx.Err()
+	}
+	defer s.requestLock.unlock()
+
 	encode := s.codec.EncodeWantConfig
-	if s.fullDownloadDone.Load() {
+	// A config-only id is the same every time, so a late answer to an earlier one
+	// could pass for the answer to a request made after a change.
+	if s.fullDownloadDone.Load() && !s.download.needsFull() {
 		encode = s.codec.EncodeWantConfigOnly
 	}
-	payload, _, err := encode()
+	epoch := s.channels.epoch.Load()
+	payload, id, err := encode()
 	if err != nil {
 		return err
 	}
 	// Before writing, so that a quick reply can't come first. A failed write is
 	// repeated like a lost request.
-	s.download.requested()
+	s.download.requested(id, epoch)
 	writeCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	if err := s.transport.WriteFrame(writeCtx, payload); err != nil {
@@ -490,14 +589,38 @@ func (s *Service) SendAdmin(to uint32, channel uint32, wantResponse bool, payloa
 		return "", fmt.Errorf("encode admin payload: %w", err)
 	}
 	writeCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	err = s.transport.WriteFrame(writeCtx, encoded.Payload)
-	cancel()
-	if err != nil {
+	defer cancel()
+	if payload.GetSetChannel() != nil {
+		// No want_config may be written between here and set_channel, or its
+		// answer would pass for a list from after the change.
+		if !s.requestLock.lock(writeCtx) {
+			return "", fmt.Errorf("send admin frame: %w", writeCtx.Err())
+		}
+		defer s.requestLock.unlock()
+		if err := s.invalidateChannels(writeCtx); err != nil {
+			return "", fmt.Errorf("send admin frame: %w", err)
+		}
+	}
+	if err := s.transport.WriteFrame(writeCtx, encoded.Payload); err != nil {
 		return "", fmt.Errorf("send admin frame: %w", err)
 	}
 	s.bus.Publish(bus.TopicRawFrameOut, busmsg.RawFrame{Hex: strings.ToUpper(hex.EncodeToString(encoded.Payload)), Len: len(encoded.Payload)})
 
 	return encoded.DeviceMessageID, nil
+}
+
+// invalidateChannels makes the slots unknown because they are about to change.
+// It waits for a channel message which is going out, to keep it before the change.
+func (s *Service) invalidateChannels(ctx context.Context) error {
+	if !s.channels.lock.lock(ctx) {
+		return fmt.Errorf("wait for the channel list: %w", ctx.Err())
+	}
+	defer s.channels.lock.unlock()
+	s.newEpoch()
+	// Should nobody ask for the new list, the request is repeated.
+	s.download.requireFull()
+
+	return nil
 }
 
 func (s *Service) SendTraceroute(to uint32, channel uint32) (string, error) {
