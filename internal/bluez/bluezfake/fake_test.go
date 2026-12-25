@@ -8,7 +8,12 @@ import (
 )
 
 func TestStartBusLeavesNoFiles(t *testing.T) {
-	dir := t.TempDir()
+	// The path of t.TempDir can be too long for a socket.
+	dir, err := os.MkdirTemp("", "bus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	t.Setenv("TMPDIR", dir)
 	t.Run("bus", func(t *testing.T) { StartBus(t) })
 
