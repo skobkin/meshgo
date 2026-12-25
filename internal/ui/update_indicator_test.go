@@ -3,6 +3,8 @@ package ui
 import (
 	"testing"
 
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
 
@@ -23,9 +25,6 @@ func TestUpdateIndicatorApplySnapshotAndTap(t *testing.T) {
 	if indicator.Button().Visible() {
 		t.Fatalf("expected hidden update button for unknown snapshot")
 	}
-	if indicator.Button().Text() != "" {
-		t.Fatalf("expected empty update button text, got %q", indicator.Button().Text())
-	}
 
 	indicator.onTap()
 	if openCalls != 0 {
@@ -42,11 +41,14 @@ func TestUpdateIndicatorApplySnapshotAndTap(t *testing.T) {
 	if !indicator.Button().Visible() {
 		t.Fatalf("expected visible update button when update is available")
 	}
-	if indicator.Button().Text() != "0.7.0" {
-		t.Fatalf("expected latest version on button, got %q", indicator.Button().Text())
+	if !hasVisibleDot(indicator.Button()) {
+		t.Fatalf("expected the update dot")
+	}
+	if got := indicator.Button().AccessibilityLabel(); got != "Update available: 0.7.0" {
+		t.Fatalf("expected latest version in the accessible name, got %q", got)
 	}
 
-	indicator.onTap()
+	indicator.Button().TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
 	if openCalls != 1 {
 		t.Fatalf("expected tap callback once, got %d", openCalls)
 	}
@@ -72,7 +74,17 @@ func TestUpdateIndicatorApplyThemeAndHideWhenNoUpdate(t *testing.T) {
 	if indicator.Button().Visible() {
 		t.Fatalf("expected hidden update button when update is unavailable")
 	}
-	if indicator.Button().Text() != "" {
-		t.Fatalf("expected empty text when update is unavailable, got %q", indicator.Button().Text())
+	if got := indicator.Button().AccessibilityLabel(); got != "" {
+		t.Fatalf("expected no version when update is unavailable, got %q", got)
 	}
+}
+
+func hasVisibleDot(button fyne.Widget) bool {
+	for _, object := range fynetest.WidgetRenderer(button).Objects() {
+		if dot, ok := object.(*canvas.Circle); ok {
+			return dot.Visible()
+		}
+	}
+
+	return false
 }

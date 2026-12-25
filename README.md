@@ -34,7 +34,8 @@ to work. If MeshGo finds one, it offers to forget it and to pair again.
 ## Updates
 
 Release builds check [Releases](https://git.skobk.in/skobkin/meshgo/releases) for a new version at start and every
-12 hours. When there is one, a button with its number appears in the sidebar and opens a dialog with the release notes.
+12 hours. When there is one, a button appears in the sidebar, with the version in its tooltip, and opens a dialog with
+the release notes.
 
 **Update** in that dialog downloads the archive for your platform, verifies it against the release's `checksums.txt`
 (SHA-256) and replaces the program file. **Restart** then starts the new version. Nothing is installed unless you ask.

@@ -34,6 +34,7 @@ func newUpdateIndicator(
 		resources.UIIconResource(resources.UIIconUpdateAvailable, initialVariant),
 		indicator.onTap,
 	)
+	indicator.button.SetBadge(true)
 	indicator.applySnapshotUI(indicator.snapshot, indicator.known)
 
 	return indicator
@@ -82,12 +83,12 @@ func (u *updateIndicator) Snapshot() (updates.Result, bool) {
 
 func (u *updateIndicator) applySnapshotUI(snapshot updates.Result, known bool) {
 	if known && updateAvailable(snapshot) {
-		u.button.SetText(latestVersion(snapshot))
+		u.button.SetLabel("Update available: " + latestVersion(snapshot))
 		u.button.Show()
 
 		return
 	}
-	u.button.SetText("")
+	u.button.SetLabel("")
 	u.button.Hide()
 }
 
