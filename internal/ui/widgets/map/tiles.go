@@ -27,6 +27,11 @@ const (
 	MapTileFetchModeHeader = "X-Meshgo-Tile-Fetch-Mode"
 	// MapTileFetchModeSync is the value for synchronous tile fetching.
 	MapTileFetchModeSync = "sync"
+
+	// A tile that failed to load is not requested again until the delay has passed.
+	// The delay doubles with every failure in a row.
+	mapTileRetryMinDelay = 5 * time.Second
+	mapTileRetryMaxDelay = 2 * time.Minute
 )
 
 var mapTileCacheLogger = slog.With("component", "ui.map_tile_cache")
@@ -40,7 +45,13 @@ type MapTileCacheTransport struct {
 
 	mu                sync.Mutex
 	inFlightByPath    map[string]struct{}
+	failedByPath      map[string]mapTileFailure
 	onAsyncTileCached func()
+}
+
+type mapTileFailure struct {
+	delay   time.Duration
+	retryAt time.Time
 }
 
 // NewMapTileHTTPClient creates an HTTP client with tile caching support.
@@ -174,6 +185,11 @@ func (t *MapTileCacheTransport) startAsyncFetch(cachePath, rawURL string) bool {
 
 		return false
 	}
+	if failure, failed := t.failedByPath[cachePath]; failed && time.Now().Before(failure.retryAt) {
+		t.mu.Unlock()
+
+		return false
+	}
 	t.inFlightByPath[cachePath] = struct{}{}
 	t.mu.Unlock()
 
@@ -183,15 +199,41 @@ func (t *MapTileCacheTransport) startAsyncFetch(cachePath, rawURL string) bool {
 }
 
 func (t *MapTileCacheTransport) fetchAndCacheAsync(rawURL, cachePath string) {
+	cached := t.downloadToCache(rawURL, cachePath)
+
+	t.mu.Lock()
+	delete(t.inFlightByPath, cachePath)
+	if cached {
+		delete(t.failedByPath, cachePath)
+	} else {
+		t.delayRetryLocked(rawURL, cachePath)
+	}
+	t.mu.Unlock()
+
+	t.notifyAsyncDone()
+}
+
+// delayRetryLocked blocks new requests for a failed tile for a while. The callback
+// runs again after that, so that a tile which is still visible is requested again.
+func (t *MapTileCacheTransport) delayRetryLocked(rawURL, cachePath string) {
+	delay := min(max(2*t.failedByPath[cachePath].delay, mapTileRetryMinDelay), mapTileRetryMaxDelay)
+	if t.failedByPath == nil {
+		t.failedByPath = make(map[string]mapTileFailure)
+	}
+	t.failedByPath[cachePath] = mapTileFailure{delay: delay, retryAt: time.Now().Add(delay)}
+	time.AfterFunc(delay, t.notifyAsyncDone)
+	mapTileCacheLogger.Debug("delaying map tile retry", "url", rawURL, "delay", delay)
+}
+
+func (t *MapTileCacheTransport) notifyAsyncDone() {
+	if callback := t.asyncCallback(); callback != nil {
+		callback()
+	}
+}
+
+// downloadToCache reports whether the tile was downloaded and saved.
+func (t *MapTileCacheTransport) downloadToCache(rawURL, cachePath string) bool {
 	startedAt := time.Now()
-	defer func() {
-		t.mu.Lock()
-		delete(t.inFlightByPath, cachePath)
-		t.mu.Unlock()
-		if callback := t.asyncCallback(); callback != nil {
-			callback()
-		}
-	}()
 
 	ctx, cancel := context.WithTimeout(context.Background(), DefaultMapTileTimeout)
 	defer cancel()
@@ -200,14 +242,14 @@ func (t *MapTileCacheTransport) fetchAndCacheAsync(rawURL, cachePath string) {
 	if err != nil {
 		mapTileCacheLogger.Warn("rejecting async map tile request URL", "url", rawURL, "error", err)
 
-		return
+		return false
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsedURL.String(), nil) // #nosec G704 -- URL is restricted to http/https with a non-empty host by validateMapTileURL.
 	if err != nil {
 		mapTileCacheLogger.Warn("building async map tile request failed", "url", rawURL, "error", err)
 
-		return
+		return false
 	}
 	req.Header.Set("User-Agent", "meshgo map tile async fetch")
 	req.Header.Set(MapTileFetchModeHeader, MapTileFetchModeSync)
@@ -221,10 +263,10 @@ func (t *MapTileCacheTransport) fetchAndCacheAsync(rawURL, cachePath string) {
 			"duration", time.Since(startedAt),
 		)
 
-		return
+		return false
 	}
 	if resp == nil || resp.Body == nil {
-		return
+		return false
 	}
 	body, readErr := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
@@ -236,7 +278,7 @@ func (t *MapTileCacheTransport) fetchAndCacheAsync(rawURL, cachePath string) {
 			"duration", time.Since(startedAt),
 		)
 
-		return
+		return false
 	}
 	if resp.StatusCode != http.StatusOK || len(body) == 0 {
 		mapTileCacheLogger.Debug(
@@ -247,10 +289,12 @@ func (t *MapTileCacheTransport) fetchAndCacheAsync(rawURL, cachePath string) {
 			"duration", time.Since(startedAt),
 		)
 
-		return
+		return false
 	}
 
-	t.WriteCachedTile(cachePath, body)
+	if !t.WriteCachedTile(cachePath, body) {
+		return false
+	}
 	mapTileCacheLogger.Debug(
 		"async map tile fetch cached successfully",
 		"url", rawURL,
@@ -258,6 +302,8 @@ func (t *MapTileCacheTransport) fetchAndCacheAsync(rawURL, cachePath string) {
 		"bytes", len(body),
 		"duration", time.Since(startedAt),
 	)
+
+	return true
 }
 
 func (t *MapTileCacheTransport) baseRoundTripper() http.RoundTripper {
@@ -314,7 +360,8 @@ func (t *MapTileCacheTransport) readCachedTile(path string) ([]byte, bool) {
 	return data, true
 }
 
-func (t *MapTileCacheTransport) WriteCachedTile(path string, data []byte) {
+// WriteCachedTile saves a tile and reports whether it was saved.
+func (t *MapTileCacheTransport) WriteCachedTile(path string, data []byte) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -322,13 +369,13 @@ func (t *MapTileCacheTransport) WriteCachedTile(path string, data []byte) {
 	if !ok {
 		mapTileCacheLogger.Warn("rejecting map tile cache write outside cache directory", "cache_path", path, "cache_dir", t.CacheDir)
 
-		return
+		return false
 	}
 
 	if err := os.MkdirAll(filepath.Dir(cleanPath), 0o750); err != nil { // #nosec G703 -- cleanPath is constrained to stay within CacheDir by safeCachePath.
 		mapTileCacheLogger.Warn("creating map tile cache directory failed", "cache_path", cleanPath, "error", err)
 
-		return
+		return false
 	}
 
 	tmpPath := cleanPath + ".tmp"
@@ -336,18 +383,20 @@ func (t *MapTileCacheTransport) WriteCachedTile(path string, data []byte) {
 		mapTileCacheLogger.Warn("writing map tile cache temp file failed", "tmp_path", tmpPath, "error", err)
 		_ = os.Remove(tmpPath) // #nosec G703 -- tmpPath is derived from a safe cache path inside CacheDir.
 
-		return
+		return false
 	}
 	if err := os.Rename(tmpPath, cleanPath); err != nil { // #nosec G703 -- both paths are constrained to stay within CacheDir by safeCachePath.
 		mapTileCacheLogger.Warn("renaming map tile cache temp file failed", "tmp_path", tmpPath, "cache_path", cleanPath, "error", err)
 		_ = os.Remove(tmpPath) // #nosec G703 -- tmpPath is derived from a safe cache path inside CacheDir.
 
-		return
+		return false
 	}
 	now := time.Now()
 	_ = os.Chtimes(cleanPath, now, now)
 
 	t.evictIfNeededLocked()
+
+	return true
 }
 
 func validateMapTileURL(rawURL string) (*url.URL, error) {
