@@ -56,8 +56,9 @@ const (
 	nodesOnlyWantConfigID  = 69421
 )
 
-// EncodeWantConfig asks for everything: the config and all known nodes.
-func (c *MeshtasticCodec) EncodeWantConfig() ([]byte, error) {
+// EncodeWantConfig asks for everything: the config and all known nodes. It
+// returns the id which the node sends back when it is done.
+func (c *MeshtasticCodec) EncodeWantConfig() ([]byte, uint32, error) {
 	id := c.nextNonZeroID()
 	for id == configOnlyWantConfigID || id == nodesOnlyWantConfigID {
 		id = c.nextNonZeroID()
@@ -67,19 +68,19 @@ func (c *MeshtasticCodec) EncodeWantConfig() ([]byte, error) {
 }
 
 // EncodeWantConfigOnly asks for the config without the list of other nodes.
-func (c *MeshtasticCodec) EncodeWantConfigOnly() ([]byte, error) {
+func (c *MeshtasticCodec) EncodeWantConfigOnly() ([]byte, uint32, error) {
 	return c.encodeWantConfig(configOnlyWantConfigID)
 }
 
-func (c *MeshtasticCodec) encodeWantConfig(id uint32) ([]byte, error) {
+func (c *MeshtasticCodec) encodeWantConfig(id uint32) ([]byte, uint32, error) {
 	wire := &generated.ToRadio{PayloadVariant: &generated.ToRadio_WantConfigId{WantConfigId: id}}
 	payload, err := proto.Marshal(wire)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	c.wantConfigID.Store(id)
 
-	return payload, nil
+	return payload, id, nil
 }
 
 // EncodeHeartbeat returns a heartbeat that differs from the previous one, because
@@ -308,8 +309,10 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 	if configID := wire.GetConfigCompleteId(); configID != 0 {
 		out.ConfigCompleteID = configID
 		expected := c.wantConfigID.Load()
+		download := c.channels.takeDownload()
 		if expected != 0 && configID == expected {
 			out.WantConfigReady = true
+			out.ChannelDownload = download
 		}
 	}
 

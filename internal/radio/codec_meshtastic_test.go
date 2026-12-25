@@ -1257,9 +1257,9 @@ func TestMeshtasticCodec_WantConfigOnlyAndStaleCompletions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create codec: %v", err)
 	}
-	request := func(encode func() ([]byte, error)) uint32 {
+	request := func(encode func() ([]byte, uint32, error)) uint32 {
 		t.Helper()
-		payload, err := encode()
+		payload, _, err := encode()
 		if err != nil {
 			t.Fatalf("encode want config: %v", err)
 		}

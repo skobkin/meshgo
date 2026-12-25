@@ -21,8 +21,19 @@ type DecodedFrame struct {
 	ConfigCompleteID    uint32
 	WantConfigReady     bool
 	Rebooted            bool
+	// ChannelDownload is set on the frame which completes a requested download, if
+	// that had both the channels and the LoRa config.
+	ChannelDownload *ChannelDownload
 	// DownloadFrame marks a part of the data sent in reply to want_config.
 	DownloadFrame bool
+}
+
+// ChannelDownload is the channel list of one complete download.
+type ChannelDownload struct {
+	Set domain.ChannelSet
+	// Names holds the own name of the channel in every used slot, empty for a
+	// channel without one.
+	Names map[int]string
 }
 
 // TextSendOptions provides optional fields for outgoing text frames.
@@ -78,8 +89,8 @@ type EncodedTelemetryRequest struct {
 
 // Codec translates between transport frames and domain events.
 type Codec interface {
-	EncodeWantConfig() ([]byte, error)
-	EncodeWantConfigOnly() ([]byte, error)
+	EncodeWantConfig() (payload []byte, id uint32, err error)
+	EncodeWantConfigOnly() (payload []byte, id uint32, err error)
 	EncodeHeartbeat() ([]byte, error)
 	EncodeText(chatKey, text string, opts TextSendOptions) (EncodedText, error)
 	EncodeAdmin(to uint32, channel uint32, wantResponse bool, payload *generated.AdminMessage) (EncodedAdmin, error)

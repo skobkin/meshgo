@@ -464,7 +464,7 @@ func (s *Service) sendWantConfig(ctx context.Context) error {
 	if s.fullDownloadDone.Load() {
 		encode = s.codec.EncodeWantConfigOnly
 	}
-	payload, err := encode()
+	payload, _, err := encode()
 	if err != nil {
 		return err
 	}

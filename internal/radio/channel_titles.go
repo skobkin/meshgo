@@ -46,17 +46,21 @@ func ModemPresetTitle(usePreset bool, preset int32) string {
 
 // channelTitles names channels that have no name of their own. A node sends its
 // channels before the LoRa config that the name depends on, so they are renamed
-// when the config arrives.
+// when the config arrives. It also collects the channel list of a download.
 type channelTitles struct {
 	mu          sync.Mutex
 	presetTitle string
 	unnamed     map[int]struct{}
+	// channels and loraSeen belong to the download which is being received.
+	channels map[int]domain.ChannelConfig
+	loraSeen bool
 }
 
 func newChannelTitles() *channelTitles {
 	return &channelTitles{
 		presetTitle: ModemPresetTitle(true, int32(generated.Config_LoRaConfig_LONG_FAST)),
 		unnamed:     make(map[int]struct{}),
+		channels:    make(map[int]domain.ChannelConfig),
 	}
 }
 
@@ -65,6 +69,32 @@ func (t *channelTitles) reset() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	clear(t.unnamed)
+	t.forgetDownload()
+}
+
+func (t *channelTitles) forgetDownload() {
+	clear(t.channels)
+	t.loraSeen = false
+}
+
+// takeDownload ends the download being received. It returns nil if that had no
+// channels or no LoRa config, without which the channels can't be identified.
+func (t *channelTitles) takeDownload() *ChannelDownload {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	defer t.forgetDownload()
+	if !t.loraSeen || len(t.channels) == 0 {
+		return nil
+	}
+
+	configs := make([]domain.ChannelConfig, 0, len(t.channels))
+	names := make(map[int]string, len(t.channels))
+	for _, index := range slices.Sorted(maps.Keys(t.channels)) {
+		configs = append(configs, t.channels[index])
+		names[index] = t.channels[index].Name
+	}
+
+	return &ChannelDownload{Set: domain.NewChannelSet(configs, t.presetTitle), Names: names}
 }
 
 func (t *channelTitles) decode(channel *generated.Channel) (domain.ChannelList, bool) {
@@ -76,10 +106,17 @@ func (t *channelTitles) decode(channel *generated.Channel) (domain.ChannelList, 
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	delete(t.unnamed, index)
+	delete(t.channels, index)
 	if channel.GetRole() == generated.Channel_DISABLED {
 		return domain.ChannelList{}, false
 	}
 	title := strings.TrimSpace(channel.GetSettings().GetName())
+	t.channels[index] = domain.ChannelConfig{
+		Index:   index,
+		Primary: channel.GetRole() == generated.Channel_PRIMARY,
+		Name:    title,
+		Key:     slices.Clone(channel.GetSettings().GetPsk()),
+	}
 	if title == "" {
 		t.unnamed[index] = struct{}{}
 		title = t.unnamedTitle(index)
@@ -94,6 +131,7 @@ func (t *channelTitles) applyLoRa(lora *generated.Config_LoRaConfig) (domain.Cha
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.loraSeen = true
 	if title == t.presetTitle {
 		return domain.ChannelList{}, false
 	}
