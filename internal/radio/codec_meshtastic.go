@@ -25,8 +25,8 @@ type MeshtasticCodec struct {
 	wantConfigID atomic.Uint32
 	packetID     atomic.Uint32
 	localNodeNum atomic.Uint32
-	modemPreset  atomic.Int32
 	heartbeatID  atomic.Uint32
+	channels     *channelTitles
 }
 
 func NewMeshtasticCodec() (*MeshtasticCodec, error) {
@@ -35,9 +35,8 @@ func NewMeshtasticCodec() (*MeshtasticCodec, error) {
 		return nil, fmt.Errorf("seed meshtastic codec packet id: %w", err)
 	}
 	seed := binary.BigEndian.Uint32(seedRaw[:])
-	c := &MeshtasticCodec{}
+	c := &MeshtasticCodec{channels: newChannelTitles()}
 	c.packetID.Store(seed)
-	c.modemPreset.Store(int32(generated.Config_LoRaConfig_LONG_FAST))
 
 	return c, nil
 }
@@ -271,11 +270,17 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 	}
 
 	now := time.Now()
-	if my := wire.GetMyInfo(); my != nil && my.GetMyNodeNum() != 0 {
-		c.localNodeNum.Store(my.GetMyNodeNum())
+	if my := wire.GetMyInfo(); my != nil {
+		// A node starts sending its config with this.
+		c.channels.reset()
+		if my.GetMyNodeNum() != 0 {
+			c.localNodeNum.Store(my.GetMyNodeNum())
+		}
 	}
-	if cfg := wire.GetConfig(); cfg != nil {
-		c.updateModemPresetFromConfig(cfg)
+	if lora := wire.GetConfig().GetLora(); lora != nil {
+		if channels, ok := c.channels.applyLoRa(lora); ok {
+			out.setChannels(channels)
+		}
 	}
 
 	if configID := wire.GetConfigCompleteId(); configID != 0 {
@@ -297,10 +302,8 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 	}
 
 	if channelInfo := wire.GetChannel(); channelInfo != nil {
-		defaultTitle := c.defaultPresetChannelTitle()
-		if channelList, snapshot, ok := decodeChannelInfo(channelInfo, defaultTitle); ok {
-			out.Channels = &channelList
-			out.ConfigSnapshot = &snapshot
+		if channels, ok := c.channels.decode(channelInfo); ok {
+			out.setChannels(channels)
 		}
 	}
 	if queueStatus := wire.GetQueueStatus(); queueStatus != nil {
@@ -710,73 +713,6 @@ func decodeNodeTelemetryFromPacket(packet *generated.MeshPacket, payload []byte,
 		FromPacket: true,
 		Type:       domain.NodeUpdateTypeTelemetryPacket,
 	}, true
-}
-
-func decodeChannelInfo(channelInfo *generated.Channel, defaultPresetTitle string) (domain.ChannelList, busmsg.ConfigSnapshot, bool) {
-	if channelInfo.GetRole() == generated.Channel_DISABLED {
-		return domain.ChannelList{}, busmsg.ConfigSnapshot{}, false
-	}
-	idx := int(channelInfo.GetIndex())
-	if idx < 0 {
-		return domain.ChannelList{}, busmsg.ConfigSnapshot{}, false
-	}
-
-	title := strings.TrimSpace(channelInfo.GetSettings().GetName())
-	if title == "" {
-		title = strings.TrimSpace(defaultPresetTitle)
-		if title == "" {
-			title = fmt.Sprintf("Channel %d", idx)
-		}
-	}
-
-	list := domain.ChannelList{Items: []domain.ChannelInfo{{Index: idx, Title: title}}}
-	snapshot := busmsg.ConfigSnapshot{ChannelTitles: []string{title}}
-
-	return list, snapshot, true
-}
-
-func (c *MeshtasticCodec) updateModemPresetFromConfig(cfg *generated.Config) {
-	if cfg == nil {
-		return
-	}
-	lora := cfg.GetLora()
-	if lora == nil {
-		return
-	}
-	c.modemPreset.Store(int32(lora.GetModemPreset()))
-}
-
-func (c *MeshtasticCodec) defaultPresetChannelTitle() string {
-	preset := generated.Config_LoRaConfig_ModemPreset(c.modemPreset.Load())
-
-	return modemPresetTitle(preset)
-}
-
-func modemPresetTitle(preset generated.Config_LoRaConfig_ModemPreset) string {
-	switch preset.String() {
-	case "LONG_FAST":
-		return "LongFast"
-	case "LONG_SLOW":
-		return "LongSlow"
-	case "VERY_LONG_SLOW":
-		return "VeryLongSlow"
-	case "MEDIUM_SLOW":
-		return "MediumSlow"
-	case "MEDIUM_FAST":
-		return "MediumFast"
-	case "SHORT_SLOW":
-		return "ShortSlow"
-	case "SHORT_FAST":
-		return "ShortFast"
-	case "LONG_MODERATE":
-		return "LongModerate"
-	case "SHORT_TURBO":
-		return "ShortTurbo"
-	case "LONG_TURBO":
-		return "LongTurbo"
-	default:
-		return "LongFast"
-	}
 }
 
 func decodeNodeFromPacketPayload(packet *generated.MeshPacket, payload []byte, now time.Time) (domain.NodeUpdate, bool) {

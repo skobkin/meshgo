@@ -3,6 +3,7 @@ package radio
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"math"
 	"strconv"
 	"testing"
@@ -1120,94 +1121,108 @@ func TestMeshtasticCodec_DecodeFromRadioLocalEchoIsPendingWhenWantAck(t *testing
 	}
 }
 
-func TestDecodeChannelInfo_EmptyPrimaryUsesDefaultTitle(t *testing.T) {
-	channel := &generated.Channel{
-		Index: 1,
-		Role:  generated.Channel_PRIMARY,
-		Settings: &generated.ChannelSettings{
-			Name: "",
+func TestMeshtasticCodec_NamesUnnamedChannelsAfterPreset(t *testing.T) {
+	const (
+		longFast   = generated.Config_LoRaConfig_LONG_FAST
+		mediumFast = generated.Config_LoRaConfig_MEDIUM_FAST
+		liteFast   = generated.Config_LoRaConfig_LITE_FAST
+	)
+	myInfo := &generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{MyInfo: &generated.MyNodeInfo{MyNodeNum: 1}}}
+	lora := func(usePreset bool, preset generated.Config_LoRaConfig_ModemPreset) *generated.FromRadio {
+		return &generated.FromRadio{PayloadVariant: &generated.FromRadio_Config{Config: &generated.Config{
+			PayloadVariant: &generated.Config_Lora{Lora: &generated.Config_LoRaConfig{UsePreset: usePreset, ModemPreset: preset}},
+		}}}
+	}
+	channel := func(index int32, role generated.Channel_Role, name string) *generated.FromRadio {
+		return &generated.FromRadio{PayloadVariant: &generated.FromRadio_Channel{Channel: &generated.Channel{
+			Index: index, Role: role, Settings: &generated.ChannelSettings{Name: name},
+		}}}
+	}
+	primary, secondary, disabled := generated.Channel_PRIMARY, generated.Channel_SECONDARY, generated.Channel_DISABLED
+
+	for _, tc := range []struct {
+		name   string
+		frames []*generated.FromRadio
+		want   map[int]string
+		// silentEnd means that the last frame must not publish any channels.
+		silentEnd bool
+	}{
+		{
+			// The order in which the firmware sends them.
+			name:   "config after channels",
+			frames: []*generated.FromRadio{myInfo, channel(0, primary, ""), channel(1, secondary, "Ops"), channel(2, secondary, ""), lora(true, mediumFast)},
+			want:   map[int]string{0: "MediumFast", 1: "Ops", 2: "MediumFast"},
 		},
-	}
-
-	channels, _, ok := decodeChannelInfo(channel, "LongFast")
-	if !ok {
-		t.Fatalf("expected channel to be decoded")
-	}
-	if len(channels.Items) != 1 {
-		t.Fatalf("expected one channel item, got %d", len(channels.Items))
-	}
-	if channels.Items[0].Title != "LongFast" {
-		t.Fatalf("expected primary fallback title LongFast, got %q", channels.Items[0].Title)
-	}
-}
-
-func TestDecodeChannelInfo_EmptySecondaryUsesDefaultTitle(t *testing.T) {
-	channel := &generated.Channel{
-		Index: 2,
-		Role:  generated.Channel_SECONDARY,
-		Settings: &generated.ChannelSettings{
-			Name: "",
-			Psk:  []byte{1},
+		{
+			name:   "config before channels",
+			frames: []*generated.FromRadio{lora(true, mediumFast), channel(0, primary, "")},
+			want:   map[int]string{0: "MediumFast"},
 		},
-	}
-
-	channels, _, ok := decodeChannelInfo(channel, "LongFast")
-	if !ok {
-		t.Fatalf("expected channel to be decoded")
-	}
-	if len(channels.Items) != 1 {
-		t.Fatalf("expected one channel item, got %d", len(channels.Items))
-	}
-	if channels.Items[0].Title != "LongFast" {
-		t.Fatalf("expected secondary fallback title LongFast, got %q", channels.Items[0].Title)
-	}
-}
-
-func TestMeshtasticCodec_DecodeFromRadioConfigPresetAffectsEmptyPrimaryName(t *testing.T) {
-	codec := mustNewMeshtasticCodec(t)
-
-	configRaw, err := proto.Marshal(&generated.FromRadio{
-		PayloadVariant: &generated.FromRadio_Config{
-			Config: &generated.Config{
-				PayloadVariant: &generated.Config_Lora{
-					Lora: &generated.Config_LoRaConfig{
-						ModemPreset: generated.Config_LoRaConfig_MEDIUM_FAST,
-					},
-				},
-			},
+		{
+			name:   "no preset",
+			frames: []*generated.FromRadio{channel(0, primary, ""), lora(false, longFast)},
+			want:   map[int]string{0: "Custom"},
 		},
-	})
-	if err != nil {
-		t.Fatalf("marshal config frame: %v", err)
-	}
-	if _, err := codec.DecodeFromRadio(configRaw); err != nil {
-		t.Fatalf("decode config frame: %v", err)
-	}
-
-	channelRaw, err := proto.Marshal(&generated.FromRadio{
-		PayloadVariant: &generated.FromRadio_Channel{
-			Channel: &generated.Channel{
-				Index: 3,
-				Role:  generated.Channel_PRIMARY,
-				Settings: &generated.ChannelSettings{
-					Name: "",
-				},
-			},
+		{
+			name:   "new preset",
+			frames: []*generated.FromRadio{channel(0, primary, ""), lora(true, liteFast)},
+			want:   map[int]string{0: "LiteFast"},
 		},
-	})
-	if err != nil {
-		t.Fatalf("marshal channel frame: %v", err)
-	}
-
-	frame, err := codec.DecodeFromRadio(channelRaw)
-	if err != nil {
-		t.Fatalf("decode channel frame: %v", err)
-	}
-	if frame.Channels == nil || len(frame.Channels.Items) != 1 {
-		t.Fatalf("expected one decoded channel")
-	}
-	if frame.Channels.Items[0].Title != "MediumFast" {
-		t.Fatalf("expected MediumFast title, got %q", frame.Channels.Items[0].Title)
+		{
+			name:   "unknown preset",
+			frames: []*generated.FromRadio{channel(0, primary, ""), lora(true, 1000)},
+			want:   map[int]string{0: "Channel 0"},
+		},
+		{
+			name:      "unchanged names",
+			frames:    []*generated.FromRadio{channel(0, primary, ""), lora(true, longFast)},
+			want:      map[int]string{0: "LongFast"},
+			silentEnd: true,
+		},
+		{
+			name:      "channel named later",
+			frames:    []*generated.FromRadio{channel(0, primary, ""), channel(0, primary, "Ops"), lora(true, mediumFast)},
+			want:      map[int]string{0: "Ops"},
+			silentEnd: true,
+		},
+		{
+			name:      "channel disabled later",
+			frames:    []*generated.FromRadio{channel(1, secondary, ""), channel(1, disabled, ""), lora(true, mediumFast)},
+			want:      map[int]string{1: "LongFast"},
+			silentEnd: true,
+		},
+		{
+			name:      "channels of another node",
+			frames:    []*generated.FromRadio{channel(5, secondary, ""), myInfo, lora(true, mediumFast)},
+			want:      map[int]string{5: "LongFast"},
+			silentEnd: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			codec := mustNewMeshtasticCodec(t)
+			got := make(map[int]string)
+			var last DecodedFrame
+			for _, wire := range tc.frames {
+				raw, err := proto.Marshal(wire)
+				if err != nil {
+					t.Fatalf("marshal frame: %v", err)
+				}
+				if last, err = codec.DecodeFromRadio(raw); err != nil {
+					t.Fatalf("decode frame: %v", err)
+				}
+				if last.Channels != nil {
+					for _, item := range last.Channels.Items {
+						got[item.Index] = item.Title
+					}
+				}
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Fatalf("got titles %v, want %v", got, tc.want)
+			}
+			if tc.silentEnd && last.Channels != nil {
+				t.Fatalf("channels were published again: %v", last.Channels.Items)
+			}
+		})
 	}
 }
 

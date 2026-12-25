@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"github.com/skobkin/meshgo/internal/radio"
 	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
@@ -76,34 +77,11 @@ func LoRaPrimaryChannelTitle(settings NodeLoRaSettings, knownTitle string) strin
 	if title := strings.TrimSpace(knownTitle); title != "" {
 		return title
 	}
-	if !settings.UsePreset {
-		return "Custom"
+	if title := radio.ModemPresetTitle(settings.UsePreset, settings.ModemPreset); title != "" {
+		return title
 	}
 
-	switch settings.ModemPreset {
-	case LoRaModemPresetShortTurbo:
-		return "ShortTurbo"
-	case LoRaModemPresetShortFast:
-		return "ShortFast"
-	case LoRaModemPresetShortSlow:
-		return "ShortSlow"
-	case LoRaModemPresetMediumFast:
-		return "MediumFast"
-	case LoRaModemPresetMediumSlow:
-		return "MediumSlow"
-	case LoRaModemPresetLongFast:
-		return "LongFast"
-	case LoRaModemPresetLongSlow:
-		return "LongSlow"
-	case LoRaModemPresetLongModerate:
-		return "LongMod"
-	case LoRaModemPresetVeryLongSlow:
-		return "VLongSlow"
-	case LoRaModemPresetLongTurbo:
-		return "LongTurbo"
-	default:
-		return "Invalid"
-	}
+	return "Invalid"
 }
 
 func LoRaNumChannels(settings NodeLoRaSettings) uint32 {
