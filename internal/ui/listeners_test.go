@@ -21,6 +21,7 @@ func TestStartUIEventListenersStopPreventsFurtherCallbacks(t *testing.T) {
 
 	var connEvents atomic.Int64
 	var nodeEvents atomic.Int64
+	var downloadEvents atomic.Int64
 	stop := startUIEventListeners(
 		messageBus,
 		func(_ busmsg.ConnectionStatus) {
@@ -29,21 +30,27 @@ func TestStartUIEventListenersStopPreventsFurtherCallbacks(t *testing.T) {
 		func() {
 			nodeEvents.Add(1)
 		},
+		func() {
+			downloadEvents.Add(1)
+		},
 	)
 
 	messageBus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected})
 	messageBus.Publish(bus.TopicNodeStoreChanged, domain.NodeStoreChanged{})
+	messageBus.Publish(bus.TopicDownloadStatus, busmsg.DownloadStatusChanged{})
 
 	waitForCondition(t, func() bool {
-		return connEvents.Load() == 1 && nodeEvents.Load() == 1
+		return connEvents.Load() == 1 && nodeEvents.Load() == 1 && downloadEvents.Load() == 1
 	})
 
 	stop()
 
 	connBefore := connEvents.Load()
 	nodeBefore := nodeEvents.Load()
+	downloadBefore := downloadEvents.Load()
 	messageBus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{State: busmsg.ConnectionStateDisconnected})
 	messageBus.Publish(bus.TopicNodeStoreChanged, domain.NodeStoreChanged{})
+	messageBus.Publish(bus.TopicDownloadStatus, busmsg.DownloadStatusChanged{})
 	time.Sleep(100 * time.Millisecond)
 
 	if connEvents.Load() != connBefore {
@@ -52,10 +59,13 @@ func TestStartUIEventListenersStopPreventsFurtherCallbacks(t *testing.T) {
 	if nodeEvents.Load() != nodeBefore {
 		t.Fatalf("expected no new node callbacks after stop: before=%d after=%d", nodeBefore, nodeEvents.Load())
 	}
+	if downloadEvents.Load() != downloadBefore {
+		t.Fatalf("expected no new download callbacks after stop: before=%d after=%d", downloadBefore, downloadEvents.Load())
+	}
 }
 
 func TestStartUIEventListenersNilBusReturnsNoopStop(t *testing.T) {
-	stop := startUIEventListeners(nil, nil, nil)
+	stop := startUIEventListeners(nil, nil, nil, nil)
 	stop()
 	stop()
 }

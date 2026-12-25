@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"fyne.io/fyne/v2"
 	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -59,25 +60,73 @@ func TestTransportDisplayName(t *testing.T) {
 }
 
 func TestSidebarStatusIcon(t *testing.T) {
-	connected := sidebarStatusIcon(busmsg.ConnectionStatus{
-		State: busmsg.ConnectionStateConnected,
-	})
-	if connected != resources.UIIconConnected {
-		t.Fatalf("expected connected icon, got %q", connected)
+	ready := busmsg.DownloadStatus{ChannelsReady: true}
+	loading := busmsg.DownloadStatus{Stage: busmsg.DownloadStageConfig}
+	tests := []struct {
+		state    busmsg.ConnectionState
+		download busmsg.DownloadStatus
+		noTarget bool
+		want     resources.UIIcon
+	}{
+		{state: busmsg.ConnectionStateConnected, download: ready, want: resources.UIIconConnected},
+		{state: busmsg.ConnectionStateConnected, download: loading, want: resources.UIIconConnecting},
+		{state: busmsg.ConnectionStateConnecting, download: ready, want: resources.UIIconConnecting},
+		{state: busmsg.ConnectionStateReconnecting, download: loading, want: resources.UIIconConnecting},
+		{state: busmsg.ConnectionStateConnecting, download: loading, noTarget: true, want: resources.UIIconDisconnected},
+		{state: busmsg.ConnectionStateReconnecting, download: loading, noTarget: true, want: resources.UIIconDisconnected},
+		// A node which answers is there, whatever it is called.
+		{state: busmsg.ConnectionStateConnected, download: ready, noTarget: true, want: resources.UIIconConnected},
+		{state: busmsg.ConnectionStateDisconnected, download: ready, want: resources.UIIconDisconnected},
+		{state: busmsg.ConnectionStateDisconnected, download: loading, want: resources.UIIconDisconnected},
+		{state: "", download: ready, want: resources.UIIconDisconnected},
 	}
 
-	disconnected := sidebarStatusIcon(busmsg.ConnectionStatus{
-		State: busmsg.ConnectionStateDisconnected,
-	})
-	if disconnected != resources.UIIconDisconnected {
-		t.Fatalf("expected disconnected icon, got %q", disconnected)
+	for _, tt := range tests {
+		target := "node"
+		if tt.noTarget {
+			target = " "
+		}
+		got := sidebarStatusIcon(busmsg.ConnectionStatus{State: tt.state, Target: target}, tt.download)
+		if got != tt.want {
+			t.Fatalf("%q, ready %v: expected %q, got %q", tt.state, tt.download.ChannelsReady, tt.want, got)
+		}
+	}
+}
+
+func TestConnectionStatusPresenterDownloadChangesOnlyTheIcon(t *testing.T) {
+	app := fynetest.NewApp()
+	t.Cleanup(app.Quit)
+
+	window := app.NewWindow("status")
+	label := widget.NewLabel("")
+	presenter := newConnectionStatusPresenter(
+		window,
+		label,
+		busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected, TransportName: "ip"},
+		theme.VariantLight,
+		nil,
+	)
+	title, text := window.Title(), label.Text
+	expectIcon := func(step string, icon resources.UIIcon, variant fyne.ThemeVariant) {
+		t.Helper()
+		want := resources.UIIconResource(icon, variant)
+		if got := presenter.SidebarIcon().Resource; got != want {
+			t.Fatalf("%s: expected %q, got %q", step, want.Name(), got.Name())
+		}
 	}
 
-	connecting := sidebarStatusIcon(busmsg.ConnectionStatus{
-		State: busmsg.ConnectionStateConnecting,
-	})
-	if connecting != resources.UIIconDisconnected {
-		t.Fatalf("expected disconnected icon for connecting state, got %q", connecting)
+	expectIcon("without a download status", resources.UIIconConnected, theme.VariantLight)
+	presenter.SetDownload(busmsg.DownloadStatus{Stage: busmsg.DownloadStageConfig}, theme.VariantLight)
+	expectIcon("loading", resources.UIIconConnecting, theme.VariantLight)
+	presenter.Refresh(theme.VariantLight)
+	expectIcon("refresh", resources.UIIconConnecting, theme.VariantLight)
+	presenter.ApplyTheme(theme.VariantDark)
+	expectIcon("theme change", resources.UIIconConnecting, theme.VariantDark)
+	presenter.SetDownload(busmsg.DownloadStatus{ChannelsReady: true}, theme.VariantDark)
+	expectIcon("ready", resources.UIIconConnected, theme.VariantDark)
+
+	if window.Title() != title || label.Text != text {
+		t.Fatalf("expected title and status text to stay, got %q and %q", window.Title(), label.Text)
 	}
 }
 
@@ -178,5 +227,5 @@ func TestApplyConnStatusUIHandlesNilTargets(t *testing.T) {
 	applyConnStatusUI(nil, nil, nil, busmsg.ConnectionStatus{
 		State:         busmsg.ConnectionStateDisconnected,
 		TransportName: "serial",
-	}, theme.VariantLight, "")
+	}, busmsg.DownloadStatus{ChannelsReady: true}, theme.VariantLight, "")
 }

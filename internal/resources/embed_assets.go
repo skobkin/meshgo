@@ -26,6 +26,9 @@ var uiDarkConnected []byte
 //go:embed ui/dark/disconnected.svg
 var uiDarkDisconnected []byte
 
+//go:embed ui/dark/connecting.svg
+var uiDarkConnecting []byte
+
 //go:embed ui/dark/map_node_marker.svg
 var uiDarkMapNodeMarker []byte
 
@@ -82,6 +85,9 @@ var uiLightConnected []byte
 
 //go:embed ui/light/disconnected.svg
 var uiLightDisconnected []byte
+
+//go:embed ui/light/connecting.svg
+var uiLightConnecting []byte
 
 //go:embed ui/light/map_node_marker.svg
 var uiLightMapNodeMarker []byte

@@ -16,6 +16,7 @@ func TestUIIconResource_AllIconsMappedForBothVariants(t *testing.T) {
 		UIIconAppSettings,
 		UIIconConnected,
 		UIIconDisconnected,
+		UIIconConnecting,
 		UIIconMapNodeMarker,
 		UIIconUpdateAvailable,
 		UIIconBadgePrimary,

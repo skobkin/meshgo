@@ -12,6 +12,7 @@ import (
 	fyneupdate "github.com/skobkin/go4updates/ui/fyne/update"
 
 	meshapp "github.com/skobkin/meshgo/internal/app"
+	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
@@ -251,4 +252,49 @@ func TestRunStartsNoUpdateChecksAfterQuitDuringCleanup(t *testing.T) {
 	}
 
 	awaitSignal(t, finished, "cleanup to be canceled")
+}
+
+func TestRunShowsConnectionProgress(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+
+	stubSelfUpdate(t, updatableSetup(noCleanup))
+	var strip *connectionProgressStrip
+	previous := newMainView
+	newMainView = func(
+		dep RuntimeDependencies,
+		window fyne.Window,
+		variant fyne.ThemeVariant,
+		status busmsg.ConnectionStatus,
+		selfUpdate fyneupdate.SelfUpdate,
+	) mainView {
+		view := previous(dep, window, variant, status, selfUpdate)
+		strip = view.connectionProgress
+
+		return view
+	}
+	t.Cleanup(func() { newMainView = previous })
+
+	messageBus := newListenerTestBus()
+	t.Cleanup(messageBus.Close)
+	dep := bootstrapDeps(t)
+	dep.Data.Bus = messageBus
+
+	var ui *uiQueue
+	fyApp := newScriptedRunApp(t, &lifecycleSpy{}, func() {
+		messageBus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{
+			State:  busmsg.ConnectionStateReconnecting,
+			Target: "node",
+			Err:    "refused",
+		})
+		ui.waitFor(t, func() bool {
+			return strip.object.Visible() && strip.label.Text == "Reconnecting to node: refused"
+		})
+	})
+	ui = useQueuedUI(t)
+
+	if _, err := runWithApp(dep, fyApp); err != nil {
+		t.Fatalf("run returned error: %v", err)
+	}
 }

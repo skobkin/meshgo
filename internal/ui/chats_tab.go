@@ -538,6 +538,9 @@ func newChatsTab(
 		},
 	)
 
+	// For example the progress strip below the tabs takes room from the messages.
+	messageList.keepEnd = true
+
 	entry = newEscEntry()
 	entry.SetPlaceHolder("Type message (max 200 bytes)")
 	counterLabel := widget.NewLabel("0/200 bytes")

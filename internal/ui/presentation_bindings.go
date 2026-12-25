@@ -70,6 +70,7 @@ func bindPresentationListeners(
 	fyApp fyne.App,
 	connStatusPresenter *connectionStatusPresenter,
 	connectionPause *connectionPauseNotice,
+	connectionProgress *connectionProgressStrip,
 	updateIndicator *updateIndicator,
 	refreshSidebar func(),
 ) (func(), func()) {
@@ -81,6 +82,19 @@ func bindPresentationListeners(
 		}
 		if connectionPause != nil {
 			connectionPause.Update(status)
+		}
+		if connectionProgress != nil {
+			connectionProgress.SetConnection(status)
+		}
+	}
+	// Events only tell that the download status has changed, so it is read here.
+	refreshDownloadStatus := func() {
+		download := currentDownloadStatus(dep)
+		if connStatusPresenter != nil {
+			connStatusPresenter.SetDownload(download, fyApp.Settings().ThemeVariant())
+		}
+		if connectionProgress != nil {
+			connectionProgress.SetDownload(download)
 		}
 	}
 
@@ -97,10 +111,15 @@ func bindPresentationListeners(
 				}
 			})
 		},
+		func() {
+			callbackGate.Do(refreshDownloadStatus)
+		},
 	)
+	// Read only now that the listeners are subscribed, so no change is missed.
 	if status, ok := currentConnStatus(dep); ok {
 		setStatus(status)
 	}
+	refreshDownloadStatus()
 
 	appLogger.Debug("starting update snapshot listener")
 	stopUpdateSnapshots := startUpdateSnapshotListener(dep.Data.Bus, func(snapshot updates.Result) {

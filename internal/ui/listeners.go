@@ -17,6 +17,7 @@ func startUIEventListeners(
 	messageBus bus.MessageBus,
 	onConnStatus func(busmsg.ConnectionStatus),
 	onNodeStoreChange func(),
+	onDownloadStatusChange func(),
 ) func() {
 	if messageBus == nil {
 		appLogger.Debug("skipping UI event listeners: message bus is nil")
@@ -26,7 +27,8 @@ func startUIEventListeners(
 
 	connSub := messageBus.Subscribe(bus.TopicConnStatus)
 	stopNodeStoreListener := listenNodeStoreChanges(messageBus, onNodeStoreChange)
-	appLogger.Debug("subscribed to UI bus topics", "topics", []string{bus.TopicConnStatus})
+	stopDownloadListener := listenChangesOn(messageBus, bus.TopicDownloadStatus, scheduleOnUI, onDownloadStatusChange)
+	appLogger.Debug("subscribed to UI bus topics", "topics", []string{bus.TopicConnStatus, bus.TopicDownloadStatus})
 	done := make(chan struct{})
 	var stopOnce sync.Once
 
@@ -65,12 +67,14 @@ func startUIEventListeners(
 			close(done)
 			messageBus.Unsubscribe(connSub, bus.TopicConnStatus)
 			stopNodeStoreListener()
+			stopDownloadListener()
 		})
 	}
 }
 
-// scheduleOnUI runs node store listener callbacks. Tests replace it, because the
-// Fyne test driver runs fyne.Do on the calling goroutine.
+// scheduleOnUI runs the callbacks of the node store and download status
+// listeners. Tests replace it, because the Fyne test driver runs fyne.Do on the
+// calling goroutine.
 var scheduleOnUI = fyne.Do
 
 // listenNodeStoreChanges calls onChange on the UI thread after the node store has
@@ -85,13 +89,24 @@ func listenNodeStoreChanges(messageBus bus.MessageBus, onChange func()) (stop fu
 
 // listenNodeStoreChangesOn is listenNodeStoreChanges with a replaceable UI scheduler.
 func listenNodeStoreChangesOn(messageBus bus.MessageBus, schedule func(func()), onChange func()) (stop func()) {
+	return listenChangesOn(messageBus, bus.TopicNodeStoreChanged, schedule, onChange)
+}
+
+// listenChangesOn does the same for any topic whose messages only say that
+// something has changed.
+func listenChangesOn(
+	messageBus bus.MessageBus,
+	topic string,
+	schedule func(func()),
+	onChange func(),
+) (stop func()) {
 	if messageBus == nil || onChange == nil {
 		return func() {}
 	}
 
 	var pending, stopped atomic.Bool
 
-	return drainTopic(messageBus, bus.TopicNodeStoreChanged, &stopped, func(any) {
+	return drainTopic(messageBus, topic, &stopped, func(any) {
 		if !pending.CompareAndSwap(false, true) {
 			return
 		}

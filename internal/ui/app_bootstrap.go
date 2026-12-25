@@ -69,6 +69,7 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err erro
 		fyApp,
 		view.connStatusPresenter,
 		view.connectionPause,
+		view.connectionProgress,
 		view.updateIndicator,
 		view.left.Refresh,
 	)

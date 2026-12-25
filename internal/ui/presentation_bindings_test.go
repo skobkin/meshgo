@@ -7,13 +7,16 @@ import (
 	"testing"
 	"time"
 
+	"fyne.io/fyne/v2"
 	fynetest "fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	updates "github.com/skobkin/go4updates"
 
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
+	"github.com/skobkin/meshgo/internal/resources"
 )
 
 func TestPresentationCallbackGateDropsQueuedCallbackAfterStop(t *testing.T) {
@@ -142,7 +145,7 @@ func TestBindPresentationListenersAppliesInitialAndLiveUpdates(t *testing.T) {
 		},
 	}
 
-	stopUI, stopUpdates := bindPresentationListeners(dep, app, presenter, nil, indicator, func() {
+	stopUI, stopUpdates := bindPresentationListeners(dep, app, presenter, nil, nil, indicator, func() {
 		refreshCalls.Add(1)
 	})
 	defer func() {
@@ -195,4 +198,73 @@ func TestBindPresentationListenersAppliesInitialAndLiveUpdates(t *testing.T) {
 			latestVersion(snapshot) == "0.7.0" &&
 			refreshCalls.Load() >= 2
 	})
+}
+
+func TestBindPresentationListenersFollowsDownloadStatus(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+
+	ui := useQueuedUI(t)
+	app := fyne.CurrentApp()
+	messageBus := newListenerTestBus()
+	defer messageBus.Close()
+
+	var current atomic.Pointer[busmsg.DownloadStatus]
+	current.Store(&busmsg.DownloadStatus{Stage: busmsg.DownloadStageConfig})
+	var reads atomic.Int64
+	connected := busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}
+	dep := RuntimeDependencies{Data: DataDependencies{
+		Bus:               messageBus,
+		CurrentConnStatus: func() (busmsg.ConnectionStatus, bool) { return connected, true },
+		CurrentDownloadStatus: func() busmsg.DownloadStatus {
+			reads.Add(1)
+
+			return *current.Load()
+		},
+	}}
+	presenter := newConnectionStatusPresenter(nil, nil, connected, theme.VariantDark, nil)
+	strip := newConnectionProgressStrip()
+
+	stopUI, stopUpdates := bindPresentationListeners(dep, app, presenter, nil, strip, nil, nil)
+	defer stopUpdates()
+	defer stopUI()
+
+	// The snapshot is applied without any event.
+	if strip.label.Text != "Loading settings…" {
+		t.Fatalf("expected the initial download status, got %q", strip.label.Text)
+	}
+	loadingIcon := resources.UIIconResource(resources.UIIconConnecting, app.Settings().ThemeVariant())
+	if presenter.SidebarIcon().Resource != loadingIcon {
+		t.Fatalf("expected the loading icon, got %q", presenter.SidebarIcon().Resource.Name())
+	}
+
+	// A burst while the UI is busy ends on the latest value. Publishing past the
+	// subscriber buffer returns only after the listener has taken events off it.
+	before := reads.Load()
+	for received := 1; received <= 200; received++ {
+		current.Store(&busmsg.DownloadStatus{
+			Stage:         busmsg.DownloadStageNodes,
+			NodesReceived: received,
+			NodesTotal:    200,
+		})
+		messageBus.Publish(bus.TopicDownloadStatus, busmsg.DownloadStatusChanged{})
+	}
+	ui.waitFor(t, func() bool { return strip.label.Text == "Loading nodes: 200 of 200" })
+	if got := reads.Load() - before; got >= 100 {
+		t.Fatalf("expected the burst to be merged, got %d reads", got)
+	}
+
+	current.Store(&busmsg.DownloadStatus{ChannelsReady: true})
+	messageBus.Publish(bus.TopicDownloadStatus, busmsg.DownloadStatusChanged{})
+	ui.waitFor(t, func() bool { return !strip.object.Visible() })
+
+	stopUI()
+	before = reads.Load()
+	messageBus.Publish(bus.TopicDownloadStatus, busmsg.DownloadStatusChanged{})
+	time.Sleep(100 * time.Millisecond)
+	ui.run()
+	if reads.Load() != before {
+		t.Fatalf("expected no reads after stop")
+	}
 }

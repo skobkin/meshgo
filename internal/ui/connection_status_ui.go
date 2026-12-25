@@ -21,8 +21,9 @@ type connectionStatusPresenter struct {
 	sidebarIcon    *widget.Icon
 	localShortName func() string
 
-	mu      sync.RWMutex
-	current busmsg.ConnectionStatus
+	mu       sync.RWMutex
+	current  busmsg.ConnectionStatus
+	download busmsg.DownloadStatus
 }
 
 func newConnectionStatusPresenter(
@@ -32,12 +33,14 @@ func newConnectionStatusPresenter(
 	initialVariant fyne.ThemeVariant,
 	localShortName func() string,
 ) *connectionStatusPresenter {
+	ready := busmsg.DownloadStatus{ChannelsReady: true}
 	presenter := &connectionStatusPresenter{
 		window:         window,
 		statusLabel:    statusLabel,
-		sidebarIcon:    widget.NewIcon(resources.UIIconResource(sidebarStatusIcon(initialStatus), initialVariant)),
+		sidebarIcon:    widget.NewIcon(resources.UIIconResource(sidebarStatusIcon(initialStatus, ready), initialVariant)),
 		localShortName: localShortName,
 		current:        initialStatus,
+		download:       ready,
 	}
 	presenter.applyUI(initialStatus, initialVariant)
 
@@ -55,6 +58,14 @@ func (p *connectionStatusPresenter) Set(status busmsg.ConnectionStatus, variant 
 	p.applyUI(status, variant)
 }
 
+// SetDownload updates the icon, the only thing here which depends on the download.
+func (p *connectionStatusPresenter) SetDownload(download busmsg.DownloadStatus, variant fyne.ThemeVariant) {
+	p.mu.Lock()
+	p.download = download
+	p.mu.Unlock()
+	p.ApplyTheme(variant)
+}
+
 func (p *connectionStatusPresenter) Refresh(variant fyne.ThemeVariant) {
 	p.mu.RLock()
 	status := p.current
@@ -64,10 +75,10 @@ func (p *connectionStatusPresenter) Refresh(variant fyne.ThemeVariant) {
 
 func (p *connectionStatusPresenter) ApplyTheme(variant fyne.ThemeVariant) {
 	p.mu.RLock()
-	status := p.current
+	status, download := p.current, p.download
 	p.mu.RUnlock()
 	if p.sidebarIcon != nil {
-		setConnStatusIcon(p.sidebarIcon, status, variant)
+		setConnStatusIcon(p.sidebarIcon, status, download, variant)
 	}
 }
 
@@ -83,7 +94,10 @@ func (p *connectionStatusPresenter) applyUI(status busmsg.ConnectionStatus, vari
 	if p.localShortName != nil {
 		localShortName = p.localShortName()
 	}
-	applyConnStatusUI(p.window, p.statusLabel, p.sidebarIcon, status, variant, localShortName)
+	p.mu.RLock()
+	download := p.download
+	p.mu.RUnlock()
+	applyConnStatusUI(p.window, p.statusLabel, p.sidebarIcon, status, download, variant, localShortName)
 }
 
 func formatConnStatus(status busmsg.ConnectionStatus, localShortName string) string {
@@ -127,6 +141,7 @@ func applyConnStatusUI(
 	statusLabel *widget.Label,
 	sidebarIcon *widget.Icon,
 	status busmsg.ConnectionStatus,
+	download busmsg.DownloadStatus,
 	variant fyne.ThemeVariant,
 	localShortName string,
 ) {
@@ -137,20 +152,47 @@ func applyConnStatusUI(
 		statusLabel.SetText(formatConnStatus(status, localShortName))
 	}
 	if sidebarIcon != nil {
-		setConnStatusIcon(sidebarIcon, status, variant)
+		setConnStatusIcon(sidebarIcon, status, download, variant)
 	}
 }
 
-func setConnStatusIcon(sidebarIcon *widget.Icon, status busmsg.ConnectionStatus, variant fyne.ThemeVariant) {
-	sidebarIcon.SetResource(resources.UIIconResource(sidebarStatusIcon(status), variant))
+func setConnStatusIcon(
+	sidebarIcon *widget.Icon,
+	status busmsg.ConnectionStatus,
+	download busmsg.DownloadStatus,
+	variant fyne.ThemeVariant,
+) {
+	sidebarIcon.SetResource(resources.UIIconResource(sidebarStatusIcon(status, download), variant))
 }
 
-func sidebarStatusIcon(status busmsg.ConnectionStatus) resources.UIIcon {
-	if status.State == busmsg.ConnectionStateConnected {
-		return resources.UIIconConnected
+// nothingConfigured reports an attempt which has nowhere to connect to. The
+// service makes such attempts all the same while no connection is set up.
+func nothingConfigured(status busmsg.ConnectionStatus) bool {
+	switch status.State {
+	case busmsg.ConnectionStateConnecting, busmsg.ConnectionStateReconnecting:
+		return strings.TrimSpace(status.Target) == ""
+	default:
+		return false
 	}
+}
 
-	return resources.UIIconDisconnected
+// sidebarStatusIcon is green only when channel messages can be sent.
+func sidebarStatusIcon(status busmsg.ConnectionStatus, download busmsg.DownloadStatus) resources.UIIcon {
+	if nothingConfigured(status) {
+		return resources.UIIconDisconnected
+	}
+	switch status.State {
+	case busmsg.ConnectionStateConnected:
+		if download.ChannelsReady {
+			return resources.UIIconConnected
+		}
+
+		return resources.UIIconConnecting
+	case busmsg.ConnectionStateConnecting, busmsg.ConnectionStateReconnecting:
+		return resources.UIIconConnecting
+	default:
+		return resources.UIIconDisconnected
+	}
 }
 
 func localNodeDisplayName(localNodeSnapshot func() meshapp.LocalNodeSnapshot) string {

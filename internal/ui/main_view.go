@@ -15,17 +15,19 @@ import (
 
 type mainView struct {
 	left                *fyne.Container
+	right               *fyne.Container // rightStack above the progress strip
 	rightStack          *fyne.Container
 	sidebar             sidebarLayout
 	applyMapTheme       func(fyne.ThemeVariant)
 	updateIndicator     *updateIndicator
 	connStatusPresenter *connectionStatusPresenter
 	connectionPause     *connectionPauseNotice
+	connectionProgress  *connectionProgressStrip
 }
 
 // content returns the root object of the main window.
 func (v mainView) content() fyne.CanvasObject {
-	return container.NewBorder(nil, nil, v.left, nil, v.rightStack)
+	return container.NewBorder(nil, nil, v.left, nil, v.right)
 }
 
 func buildMainView(
@@ -166,13 +168,23 @@ func buildMainView(
 		sidebar.SwitchTab("Chats")
 	}
 
+	connectionProgress := newConnectionProgressStrip()
+	right := container.NewBorder(nil, connectionProgress.object, nil, nil, sidebar.rightStack)
+	connectionProgress.onVisibilityChange = right.Refresh
+	download := currentDownloadStatus(dep)
+	connStatusPresenter.SetDownload(download, initialVariant)
+	connectionProgress.SetConnection(initialStatus)
+	connectionProgress.SetDownload(download)
+
 	return mainView{
 		left:                sidebar.left,
+		right:               right,
 		rightStack:          sidebar.rightStack,
 		sidebar:             sidebar,
 		applyMapTheme:       applyMapTheme,
 		updateIndicator:     updateIndicator,
 		connStatusPresenter: connStatusPresenter,
 		connectionPause:     connectionPause,
+		connectionProgress:  connectionProgress,
 	}
 }

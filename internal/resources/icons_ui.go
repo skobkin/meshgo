@@ -16,6 +16,7 @@ const (
 	UIIconAppSettings     UIIcon = "app_settings"
 	UIIconConnected       UIIcon = "connected"
 	UIIconDisconnected    UIIcon = "disconnected"
+	UIIconConnecting      UIIcon = "connecting"
 	UIIconMapNodeMarker   UIIcon = "map_node_marker"
 	UIIconUpdateAvailable UIIcon = "update_available"
 	UIIconCloudUpload     UIIcon = "cloud_upload"
@@ -38,6 +39,7 @@ var uiDarkIconResources = map[UIIcon]fyne.Resource{
 	UIIconAppSettings:     fyne.NewStaticResource("resources/ui/dark/app_settings.svg", uiDarkAppSettings),
 	UIIconConnected:       fyne.NewStaticResource("resources/ui/dark/connected.svg", uiDarkConnected),
 	UIIconDisconnected:    fyne.NewStaticResource("resources/ui/dark/disconnected.svg", uiDarkDisconnected),
+	UIIconConnecting:      fyne.NewStaticResource("resources/ui/dark/connecting.svg", uiDarkConnecting),
 	UIIconMapNodeMarker:   fyne.NewStaticResource("resources/ui/dark/map_node_marker.svg", uiDarkMapNodeMarker),
 	UIIconUpdateAvailable: fyne.NewStaticResource("resources/ui/dark/update_available.svg", uiDarkUpdateAvailable),
 	UIIconCloudUpload:     fyne.NewStaticResource("resources/ui/dark/cloud_upload.svg", uiDarkCloudUpload),
@@ -60,6 +62,7 @@ var uiLightIconResources = map[UIIcon]fyne.Resource{
 	UIIconAppSettings:     fyne.NewStaticResource("resources/ui/light/app_settings.svg", uiLightAppSettings),
 	UIIconConnected:       fyne.NewStaticResource("resources/ui/light/connected.svg", uiLightConnected),
 	UIIconDisconnected:    fyne.NewStaticResource("resources/ui/light/disconnected.svg", uiLightDisconnected),
+	UIIconConnecting:      fyne.NewStaticResource("resources/ui/light/connecting.svg", uiLightConnecting),
 	UIIconMapNodeMarker:   fyne.NewStaticResource("resources/ui/light/map_node_marker.svg", uiLightMapNodeMarker),
 	UIIconUpdateAvailable: fyne.NewStaticResource("resources/ui/light/update_available.svg", uiLightUpdateAvailable),
 	UIIconCloudUpload:     fyne.NewStaticResource("resources/ui/light/cloud_upload.svg", uiLightCloudUpload),
