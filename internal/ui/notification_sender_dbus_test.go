@@ -5,6 +5,7 @@ package ui
 import (
 	"bytes"
 	"context"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -53,14 +54,26 @@ type fakeNotificationServer struct {
 	received     chan receivedNotification
 	// hang, while open, keeps Notify calls from returning.
 	hang chan struct{}
+	// noCapabilities makes it a server which has only Notify.
+	noCapabilities bool
+	// onGetCapabilities and onNotify run before the call returns.
+	onGetCapabilities func()
+	onNotify          func()
 }
 
 func (f *fakeNotificationServer) GetCapabilities() ([]string, *dbus.Error) {
+	if f.onGetCapabilities != nil {
+		f.onGetCapabilities()
+	}
+
 	return f.capabilities, nil
 }
 
 func (f *fakeNotificationServer) Notify(appName string, replaces uint32, icon, summary, body string, actions []string, hints map[string]dbus.Variant, expire int32) (uint32, *dbus.Error) {
 	f.received <- receivedNotification{appName, replaces, icon, summary, body, actions, hints, expire}
+	if f.onNotify != nil {
+		f.onNotify()
+	}
 	if f.hang != nil {
 		<-f.hang
 	}
@@ -104,7 +117,11 @@ func serveNotifications(t *testing.T, server *fakeNotificationServer) {
 		}
 		_ = conn.Close()
 	})
-	if err := conn.Export(server, "/org/freedesktop/Notifications", "org.freedesktop.Notifications"); err != nil {
+	methods := map[string]any{"Notify": server.Notify}
+	if !server.noCapabilities {
+		methods["GetCapabilities"] = server.GetCapabilities
+	}
+	if err := conn.ExportMethodTable(methods, "/org/freedesktop/Notifications", "org.freedesktop.Notifications"); err != nil {
 		t.Fatal(err)
 	}
 	reply, err := conn.RequestName("org.freedesktop.Notifications", dbus.NameFlagDoNotQueue)
@@ -206,6 +223,179 @@ func TestDBusNotificationSenderNotify(t *testing.T) {
 	content, err := os.ReadFile(got.icon)
 	if err != nil || string(content) != "icon bytes" {
 		t.Errorf("icon file: %q, %v", content, err)
+	}
+}
+
+// Clearing the cache of the app removes the icon file.
+func TestDBusNotificationSenderRestoresRemovedIcon(t *testing.T) {
+	startNotificationBus(t)
+	server := &fakeNotificationServer{}
+	serveNotifications(t, server)
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+	sender, _, _ := newTestDBusSender(t, dbusNotificationConfig{
+		icon:     fyne.NewStaticResource("icon.png", []byte("icon bytes")),
+		cacheDir: cacheDir,
+	})
+
+	sender.Send(notifications.Payload{Title: "first"})
+	server.next(t)
+	if err := os.RemoveAll(cacheDir); err != nil {
+		t.Fatal(err)
+	}
+	sender.Send(notifications.Payload{Title: "second"})
+
+	content, err := os.ReadFile(server.next(t).icon)
+	if err != nil || string(content) != "icon bytes" {
+		t.Errorf("icon file: %q, %v", content, err)
+	}
+}
+
+func TestCleanNotificationText(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{name: "valid", text: "Привет 👋 <b>", want: "Привет 👋 <b>"},
+		{name: "invalid byte", text: "a\xffb", want: "a\uFFFDb"},
+		{name: "character cut in half", text: "caf\xc3", want: "caf\uFFFD"},
+		{name: "emoji cut in half", text: "hi \xf0\x9f", want: "hi \uFFFD"},
+		{name: "NUL", text: "a\x00b", want: "ab"},
+		{name: "control characters", text: "a\r\x1b[1m\x7f\u0085b", want: "a[1mb"},
+		{name: "line breaks and tabs", text: "a\n\tb", want: "a\n\tb"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := cleanNotificationText(tt.text); got != tt.want {
+				t.Errorf("cleanNotificationText(%q) = %q, want %q", tt.text, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDBusNotificationSenderCleansText(t *testing.T) {
+	startNotificationBus(t)
+	server := &fakeNotificationServer{capabilities: []string{"body-markup"}}
+	serveNotifications(t, server)
+	sender, _, _ := newTestDBusSender(t, dbusNotificationConfig{})
+
+	sender.Send(notifications.Payload{Title: "@Bob\x00\xff", Content: "<caf\xc3\x00"})
+	got := server.next(t)
+
+	if got.summary != "@Bob\uFFFD" || got.body != "&lt;caf\uFFFD" {
+		t.Errorf("unexpected notification: %q %q", got.summary, got.body)
+	}
+}
+
+// Without an answer about markup, showing tags as text is the safe side.
+func TestDBusNotificationSenderWithoutCapabilities(t *testing.T) {
+	startNotificationBus(t)
+	server := &fakeNotificationServer{noCapabilities: true}
+	serveNotifications(t, server)
+	sender, _, _ := newTestDBusSender(t, dbusNotificationConfig{})
+
+	sender.Send(notifications.Payload{Title: "title", Content: "<b>"})
+
+	if got := server.next(t); got.body != "&lt;b&gt;" {
+		t.Errorf("body = %q", got.body)
+	}
+}
+
+// cuttableBus puts a proxy in front of the session bus of the test. It returns
+// the address of the proxy and a function which drops the connections made
+// through it.
+func cuttableBus(t *testing.T) (string, func()) {
+	t.Helper()
+	upstream := strings.TrimPrefix(os.Getenv("DBUS_SESSION_BUS_ADDRESS"), "unix:")
+	upstream, _, _ = strings.Cut(upstream, ",")
+	network := strings.Replace(strings.TrimPrefix(upstream, "path="), "abstract=", "@", 1)
+
+	dir, err := os.MkdirTemp("", "cutbus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "bus")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	var conns []net.Conn
+	cut := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, conn := range conns {
+			_ = conn.Close()
+		}
+		conns = nil
+	}
+	t.Cleanup(func() {
+		_ = listener.Close()
+		cut()
+	})
+	go func() {
+		for {
+			client, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			// #nosec G704 -- the address is of the private daemon of the test.
+			daemon, err := net.Dial("unix", network)
+			if err != nil {
+				_ = client.Close()
+
+				continue
+			}
+			mu.Lock()
+			conns = append(conns, client, daemon)
+			mu.Unlock()
+			go func() { _, _ = io.Copy(daemon, client) }()
+			go func() { _, _ = io.Copy(client, daemon) }()
+		}
+	}()
+
+	return "unix:path=" + socket, cut
+}
+
+func TestDBusNotificationSenderConnectionLostDuringCall(t *testing.T) {
+	tests := []struct {
+		name string
+		hook func(server *fakeNotificationServer, lose func())
+	}{
+		{
+			// Nothing has been shown yet, so it is sent again.
+			name: "before the notification",
+			hook: func(server *fakeNotificationServer, lose func()) { server.onGetCapabilities = lose },
+		},
+		{
+			// The server may show it already, so it is not sent again.
+			name: "during the notification",
+			hook: func(server *fakeNotificationServer, lose func()) { server.onNotify = lose },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			startNotificationBus(t)
+			proxy, cut := cuttableBus(t)
+			var once sync.Once
+			server := &fakeNotificationServer{}
+			tt.hook(server, func() { once.Do(cut) })
+			// The server connects directly, only the sender goes through the proxy.
+			serveNotifications(t, server)
+			t.Setenv("DBUS_SESSION_BUS_ADDRESS", proxy)
+			sender, _, _ := newTestDBusSender(t, dbusNotificationConfig{})
+
+			sender.Send(notifications.Payload{Title: "first"})
+			sender.Send(notifications.Payload{Title: "second"})
+
+			for _, want := range []string{"first", "second"} {
+				if got := server.next(t); got.summary != want {
+					t.Fatalf("summary = %q, want %q", got.summary, want)
+				}
+			}
+		})
 	}
 }
 
@@ -332,7 +522,7 @@ func TestDBusNotificationSenderGivesUpOnHungBus(t *testing.T) {
 
 	sender.Send(notifications.Payload{Title: "title"})
 
-	logs.waitFor(t, "level=WARN")
+	logs.waitFor(t, "deadline exceeded")
 }
 
 func TestDBusNotificationSenderStops(t *testing.T) {

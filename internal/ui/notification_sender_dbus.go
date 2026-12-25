@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"fyne.io/fyne/v2"
 	"github.com/godbus/dbus/v5"
@@ -78,6 +80,8 @@ func newDBusNotificationSender(ctx context.Context, cfg dbusNotificationConfig) 
 
 // Send queues the notification and never blocks: the caller reads bus events.
 func (s *dbusNotificationSender) Send(notification notifications.Payload) {
+	notification.Title = cleanNotificationText(notification.Title)
+	notification.Content = cleanNotificationText(notification.Content)
 	notification, ok := trimNotification(notification)
 	if !ok || s.ctx.Err() != nil {
 		return
@@ -114,34 +118,22 @@ func (s *dbusNotificationSender) deliver(notification notifications.Payload) err
 	ctx, cancel := context.WithTimeout(s.ctx, s.cfg.timeout)
 	defer cancel()
 
-	err := s.notify(ctx, notification)
-	// The loss of the connection may show only when it is used.
+	conn, markup, err := s.prepare(ctx)
+	// The loss of the connection may show only when it is used. Trying again
+	// is safe only here: once Notify is sent, the server may show it.
 	if err != nil && s.conn != nil && !s.conn.Connected() {
-		err = s.notify(ctx, notification)
+		conn, markup, err = s.prepare(ctx)
 	}
-
-	return err
-}
-
-func (s *dbusNotificationSender) notify(ctx context.Context, notification notifications.Payload) error {
-	conn, err := s.connection(ctx)
 	if err != nil {
-		return fmt.Errorf("connect to session bus: %w", err)
+		return err
 	}
-	server := conn.Object(dbusNotificationsName, dbusNotificationsPath)
 
-	// Asked every time: the server can be replaced while the app runs.
-	var capabilities []string
-	if err := server.CallWithContext(ctx, dbusNotificationsName+".GetCapabilities", 0).Store(&capabilities); err != nil {
-		return fmt.Errorf("get notification server capabilities: %w", err)
-	}
 	body := notification.Content
 	// Message text comes from strangers on the mesh.
-	if slices.Contains(capabilities, "body-markup") {
+	if markup {
 		body = notificationMarkupEscaper.Replace(body)
 	}
-
-	err = server.CallWithContext(ctx, dbusNotificationsName+".Notify", 0,
+	err = conn.Object(dbusNotificationsName, dbusNotificationsPath).CallWithContext(ctx, dbusNotificationsName+".Notify", 0,
 		s.cfg.appName,
 		uint32(0), // replaces no earlier notification
 		s.iconFile(),
@@ -156,6 +148,30 @@ func (s *dbusNotificationSender) notify(ctx context.Context, notification notifi
 	}
 
 	return nil
+}
+
+// prepare connects to the bus and reports whether the body is read as markup.
+func (s *dbusNotificationSender) prepare(ctx context.Context) (*dbus.Conn, bool, error) {
+	conn, err := s.connection(ctx)
+	if err != nil {
+		return nil, false, fmt.Errorf("connect to session bus: %w", err)
+	}
+
+	// Asked every time: the server can be replaced while the app runs.
+	var capabilities []string
+	err = conn.Object(dbusNotificationsName, dbusNotificationsPath).
+		CallWithContext(ctx, dbusNotificationsName+".GetCapabilities", 0).
+		Store(&capabilities)
+	if err == nil {
+		return conn, slices.Contains(capabilities, "body-markup"), nil
+	}
+	if ctx.Err() != nil || !conn.Connected() {
+		return nil, false, fmt.Errorf("get notification server capabilities: %w", err)
+	}
+	// Tags shown as text are better than markup from a stranger being applied.
+	s.cfg.logger.Debug("get notification server capabilities, assuming markup", "error", err)
+
+	return conn, true, nil
 }
 
 // connection returns a private connection, so that neither its setup nor its
@@ -216,10 +232,29 @@ func dialSessionBus(ctx context.Context) (*dbus.Conn, error) {
 	return conn, nil
 }
 
+// cleanNotificationText makes text from the mesh fit for D-Bus, which rejects
+// invalid UTF-8 and NUL.
+func cleanNotificationText(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+
+		return r
+	}, strings.ToValidUTF8(text, string(utf8.RuneError)))
+}
+
 // iconFile returns the path of the app icon, which the server reads from disk.
 func (s *dbusNotificationSender) iconFile() string {
-	if s.iconPath != "" || s.cfg.icon == nil || s.cfg.cacheDir == "" {
-		return s.iconPath
+	if s.cfg.icon == nil || s.cfg.cacheDir == "" {
+		return ""
+	}
+	// Clearing the cache of the app removes the file.
+	if s.iconPath != "" {
+		if _, err := os.Stat(s.iconPath); err == nil {
+			return s.iconPath
+		}
+		s.iconPath = ""
 	}
 
 	path := filepath.Join(s.cfg.cacheDir, dbusNotificationsIcon)
