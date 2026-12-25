@@ -103,8 +103,16 @@ func RequireDaemon(t testing.TB) string {
 // StartBus starts a private D-Bus daemon and makes it the system bus of the test.
 func StartBus(t testing.TB) {
 	t.Helper()
+	daemonPath := RequireDaemon(t)
+	// A killed daemon leaves its socket behind, so it gets a directory of its own.
+	// The path of t.TempDir can be too long for a socket.
+	dir, err := os.MkdirTemp("", "bluezfake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	// #nosec G204 -- the path comes from LookPath with a constant name.
-	daemon := exec.Command(RequireDaemon(t), "--session", "--nofork", "--print-address=1", "--address=unix:tmpdir="+os.TempDir())
+	daemon := exec.Command(daemonPath, "--session", "--nofork", "--print-address=1", "--address=unix:tmpdir="+dir)
 	stdout, err := daemon.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
