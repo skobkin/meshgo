@@ -42,6 +42,10 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 	}
 
 	dep.Actions.OnSave = rt.SaveAndApplyConfig
+	dep.Actions.OnRetryConnection = rt.RetryConnection
+	if rt.Connectivity.ConnectionTransport != nil {
+		dep.Actions.SetBluetoothPrompter = rt.Connectivity.ConnectionTransport.BluetoothPrompts().SetPrompter
+	}
 	dep.Actions.OnChatSelected = rt.RememberSelectedChat
 	dep.Actions.OnDeleteDMChat = rt.DeleteDMChat
 	dep.Actions.OnMapViewportChanged = rt.RememberMapViewport

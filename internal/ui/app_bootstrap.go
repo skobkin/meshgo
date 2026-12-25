@@ -61,9 +61,14 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err erro
 		dep,
 		fyApp,
 		view.connStatusPresenter,
+		view.connectionPause,
 		view.updateIndicator,
 		view.left.Refresh,
 	)
+	if dep.Actions.SetBluetoothPrompter != nil {
+		dep.Actions.SetBluetoothPrompter(newBluetoothPairingPrompter(dep))
+		defer dep.Actions.SetBluetoothPrompter(nil)
+	}
 	startupCtx, cancelStartup := context.WithCancel(context.Background())
 	defer cancelStartup()
 

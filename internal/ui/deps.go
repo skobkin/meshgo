@@ -12,6 +12,7 @@ import (
 	"github.com/skobkin/meshgo/internal/radio"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 	app_generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
+	"github.com/skobkin/meshgo/internal/transport"
 )
 
 // MessageSender sends user text messages through the active radio service.
@@ -119,6 +120,8 @@ type ActionDependencies struct {
 	OnDeleteDMChat            func(chatKey string) error
 	OnMapViewportChanged      func(zoom, x, y int)
 	OnMapDisplayConfigChanged func(cfg config.MapDisplayConfig)
+	OnRetryConnection         func()
+	SetBluetoothPrompter      func(prompter transport.BluetoothPrompter)
 	OnClearDB                 func() error
 	OnClearCache              func() error
 	OnStartUpdateChecker      func()

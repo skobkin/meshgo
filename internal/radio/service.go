@@ -79,6 +79,16 @@ func (s *Service) RetryNow() {
 	}
 }
 
+// waitForUser waits until RetryNow is called. It reports false if ctx has ended.
+func (s *Service) waitForUser(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-s.retryNow:
+		return true
+	}
+}
+
 // waitForRetry waits before the next attempt and returns the delay for the one
 // after it. It reports false if ctx has ended.
 func (s *Service) waitForRetry(ctx context.Context, backoff time.Duration) (time.Duration, bool) {
@@ -149,6 +159,16 @@ func (s *Service) runTransport(ctx context.Context) {
 
 		s.publishConnStatus(busmsg.ConnectionStateConnecting, nil)
 		if err := s.transport.Connect(ctx); err != nil {
+			if userAction := new(transport.UserActionError); errors.As(err, &userAction) {
+				s.logger.Warn("transport connect needs the user, pausing", "error", err)
+				s.publishPaused(err)
+				if !s.waitForUser(ctx) {
+					return
+				}
+				backoff = initialRetryDelay
+
+				continue
+			}
 			s.publishConnStatus(busmsg.ConnectionStateReconnecting, err)
 			s.logger.Error("transport connect failed", "error", err)
 			var ok bool
@@ -391,6 +411,19 @@ func (s *Service) SendTelemetryRequest(to uint32, channel uint32, kind Telemetry
 }
 
 func (s *Service) publishConnStatus(state busmsg.ConnectionState, err error) {
+	s.bus.Publish(bus.TopicConnStatus, s.connStatus(state, err))
+}
+
+func (s *Service) publishPaused(err error) {
+	status := s.connStatus(busmsg.ConnectionStateDisconnected, err)
+	status.Paused = busmsg.ConnectionPauseFailed
+	if errors.Is(err, transport.ErrPairingCanceled) {
+		status.Paused = busmsg.ConnectionPauseCanceled
+	}
+	s.bus.Publish(bus.TopicConnStatus, status)
+}
+
+func (s *Service) connStatus(state busmsg.ConnectionState, err error) busmsg.ConnectionStatus {
 	status := busmsg.ConnectionStatus{
 		State:         state,
 		TransportName: s.transport.Name(),
@@ -402,7 +435,8 @@ func (s *Service) publishConnStatus(state busmsg.ConnectionState, err error) {
 	if err != nil {
 		status.Err = err.Error()
 	}
-	s.bus.Publish(bus.TopicConnStatus, status)
+
+	return status
 }
 
 func outgoingMessageMetaJSON(localNodeID string) string {

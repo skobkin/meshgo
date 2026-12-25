@@ -236,6 +236,9 @@ func waitForInitialConfig(ctx context.Context, logger *slog.Logger, decodedSub, 
 				continue
 			}
 			logger.Info("initial conn", "state", status.State, "transport", status.TransportName, "error", status.Err)
+			if status.Paused != busmsg.ConnectionPauseNone {
+				return fmt.Errorf("connecting needs the user, which this tool can't do; connect in the MeshGo app first: %s", status.Err)
+			}
 		case raw, ok := <-rawOutSub:
 			if !ok {
 				continue

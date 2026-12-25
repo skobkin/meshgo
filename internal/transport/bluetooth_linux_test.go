@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,7 +20,7 @@ func newBluezNode() *bluezfake.Node {
 }
 
 func newBluezTransport(limits bluezLimits) *BluetoothTransport {
-	tr := NewBluetoothTransport(bluetoothTestAddress, "")
+	tr := NewBluetoothTransport(bluetoothTestAddress, "", nil)
 	dialer, _ := tr.dialer.(*bluezDialer)
 	dialer.limits = limits
 
@@ -70,7 +71,8 @@ func TestBluezTransportReconnectsAfterDisconnect(t *testing.T) {
 }
 
 func TestBluezTransportConnectFailures(t *testing.T) {
-	short := bluezLimits{find: 200 * time.Millisecond, connect: 200 * time.Millisecond, services: time.Second, access: time.Second}
+	short := defaultBluezLimits
+	short.find, short.connect = 200*time.Millisecond, 200*time.Millisecond
 	tests := []struct {
 		name  string
 		setup func(service *bluezfake.Service, node *bluezfake.Node)
@@ -78,7 +80,7 @@ func TestBluezTransportConnectFailures(t *testing.T) {
 	}{
 		{name: "not nearby", want: bluez.ErrDeviceNotFound, setup: func(_ *bluezfake.Service, n *bluezfake.Node) { n.Unreachable = true }},
 		{name: "doesn't respond", setup: func(_ *bluezfake.Service, n *bluezfake.Node) { n.ConnectHangs = true }},
-		{name: "access refused", want: bluez.ErrAccessDenied, setup: func(_ *bluezfake.Service, n *bluezfake.Node) { n.Refuse = true }},
+		{name: "access refused", want: ErrAccessRefused, setup: func(_ *bluezfake.Service, n *bluezfake.Node) { n.Refuse = true }},
 		{name: "turned off", want: bluez.ErrAdapterOff, setup: func(s *bluezfake.Service, _ *bluezfake.Node) { s.SetPowered(false) }},
 	}
 	for _, tc := range tests {
@@ -117,4 +119,193 @@ func TestBluezTransportCloseWhileConnecting(t *testing.T) {
 	if elapsed := time.Since(started); elapsed > bluetoothCloseTimeout {
 		t.Fatalf("close took %s", elapsed)
 	}
+}
+
+// fakePrompter answers instead of the user and counts the questions.
+type fakePrompter struct {
+	passkey    uint32
+	passkeyErr error
+	forgetErr  error
+
+	mu       sync.Mutex
+	passkeys int
+	forgets  int
+	node     BluetoothNode
+}
+
+func (p *fakePrompter) RequestPasskey(_ context.Context, node BluetoothNode, _ time.Time) (uint32, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.passkeys++
+	p.node = node
+
+	return p.passkey, p.passkeyErr
+}
+
+func (p *fakePrompter) ConfirmForget(_ context.Context, node BluetoothNode) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.forgets++
+	p.node = node
+
+	return p.forgetErr
+}
+
+func TestBluezTransportPairing(t *testing.T) {
+	const pin, passkey = "012345", 12345
+	tests := []struct {
+		name     string
+		pairing  bluezfake.NodePairing
+		prompter fakePrompter
+		// background is an attempt that the user didn't start.
+		background bool
+		attempts   int // 1 if zero; the outcome is that of the last one
+		want       error
+		wantPause  bool
+		passkeys   int
+		forgets    int
+	}{
+		{name: "new pairing", pairing: bluezfake.NodePairing{PIN: pin}, prompter: fakePrompter{passkey: passkey}, passkeys: 1},
+		{name: "existing pairing", pairing: bluezfake.NodePairing{PIN: pin, PairedWithPIN: true}, background: true},
+		{name: "no PIN", background: true},
+		{name: "no PIN and no pairing", pairing: bluezfake.NodePairing{RejectsPairing: true}, background: true},
+		{
+			name: "background attempt asks nothing", pairing: bluezfake.NodePairing{PIN: pin},
+			prompter: fakePrompter{passkey: passkey}, background: true, want: ErrPairingNeeded, wantPause: true,
+		},
+		{
+			name: "wrong PIN is asked for once", pairing: bluezfake.NodePairing{PIN: pin},
+			prompter: fakePrompter{passkey: 1}, attempts: 3, want: ErrPairingNeeded, wantPause: true, passkeys: 1,
+		},
+		{
+			name: "canceled", pairing: bluezfake.NodePairing{PIN: pin},
+			prompter: fakePrompter{passkeyErr: ErrPairingCanceled}, want: ErrPairingCanceled, wantPause: true, passkeys: 1,
+		},
+		{
+			name: "pairing without the PIN is replaced", pairing: bluezfake.NodePairing{PIN: pin, PairedWithoutPIN: true},
+			prompter: fakePrompter{passkey: passkey}, passkeys: 1, forgets: 1,
+		},
+		{
+			name: "pairing without the PIN is kept", pairing: bluezfake.NodePairing{PIN: pin, PairedWithoutPIN: true},
+			prompter: fakePrompter{forgetErr: ErrPairingCanceled}, want: ErrPairingCanceled, wantPause: true, forgets: 1,
+		},
+		{
+			name: "pairing without the PIN in the background", pairing: bluezfake.NodePairing{PIN: pin, PairedWithoutPIN: true},
+			background: true, want: ErrPairingBroken, wantPause: true,
+		},
+		{
+			name: "pairing can't be removed", pairing: bluezfake.NodePairing{PIN: pin, PairedWithoutPIN: true, CannotBeForgotten: true},
+			prompter: fakePrompter{passkey: passkey}, wantPause: true, forgets: 1,
+		},
+		{
+			name: "one lost connection is not blamed on the pairing", pairing: bluezfake.NodePairing{PIN: pin, PairedWithPIN: true, DropsOnRead: true},
+			want: nil, forgets: 0,
+		},
+		{
+			name: "repeated lost connections are", pairing: bluezfake.NodePairing{PIN: pin, PairedWithPIN: true, DropsOnRead: true},
+			prompter: fakePrompter{forgetErr: ErrPairingCanceled}, attempts: 2, want: ErrPairingCanceled, wantPause: true, forgets: 1,
+		},
+	}
+	limits := defaultBluezLimits
+	limits.forget = 300 * time.Millisecond
+	for i := range tests {
+		tc := &tests[i]
+		t.Run(tc.name, func(t *testing.T) {
+			service := bluezfake.Start(t)
+			node := newBluezNode()
+			node.NodePairing = tc.pairing
+			service.AddNode(node)
+			tr := NewBluetoothTransport(bluetoothTestAddress, "", &tc.prompter)
+			dialer, _ := tr.dialer.(*bluezDialer)
+			dialer.limits = limits
+			if !tc.background {
+				tr.AllowPairing()
+			}
+
+			var err error
+			for range max(tc.attempts, 1) {
+				err = tr.Connect(t.Context())
+			}
+
+			success := tc.want == nil && !tc.wantPause && !tc.pairing.DropsOnRead
+			if (err == nil) != success || (tc.want != nil && !errors.Is(err, tc.want)) {
+				t.Fatalf("got error %v, want %v", err, tc.want)
+			}
+			userAction := new(UserActionError)
+			if got := errors.As(err, &userAction); got != tc.wantPause {
+				t.Fatalf("pause is %t, want %t: %v", got, tc.wantPause, err)
+			}
+			if tc.prompter.passkeys != tc.passkeys || tc.prompter.forgets != tc.forgets {
+				t.Fatalf("asked for the PIN %d times and to forget %d times, want %d and %d",
+					tc.prompter.passkeys, tc.prompter.forgets, tc.passkeys, tc.forgets)
+			}
+			if asked := tc.passkeys + tc.forgets; asked > 0 && tc.prompter.node != (BluetoothNode{Name: node.Name, Address: node.Address}) {
+				t.Fatalf("asked about %+v", tc.prompter.node)
+			}
+			if service.Calls("Pair while connected") != 0 {
+				t.Fatal("pairing was started over an open connection")
+			}
+			if service.Flag(node, "Connected") != success {
+				t.Fatalf("node connected: %t, want %t", !success, success)
+			}
+			if success {
+				if err := tr.WriteFrame(t.Context(), []byte("hi")); err != nil {
+					t.Fatalf("write: %v", err)
+				}
+				expectFrames(t, tr, [][]byte{[]byte("re:hi")})
+				_ = tr.Close()
+			}
+		})
+	}
+}
+
+func TestBluezTransportRefusedWithoutPairing(t *testing.T) {
+	service := bluezfake.Start(t)
+	node := newBluezNode()
+	node.Refuse = true
+	service.AddNode(node)
+	prompter := &fakePrompter{}
+	tr := NewBluetoothTransport(bluetoothTestAddress, "", prompter)
+	tr.AllowPairing()
+
+	userAction := new(UserActionError)
+	if err := tr.Connect(t.Context()); !errors.Is(err, ErrAccessRefused) || !errors.As(err, &userAction) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if prompter.forgets != 0 {
+		t.Fatal("offered to forget a pairing that has just been made")
+	}
+}
+
+func TestBluezTransportCloseWhilePairing(t *testing.T) {
+	service := bluezfake.Start(t)
+	node := newBluezNode()
+	node.PIN = "123456"
+	service.AddNode(node)
+	asked := make(chan struct{})
+	tr := NewBluetoothTransport(bluetoothTestAddress, "", waitingPrompter{asked: asked})
+	tr.AllowPairing()
+	result := make(chan error, 1)
+	go func() { result <- tr.Connect(context.Background()) }()
+	<-asked
+	_ = tr.Close()
+	if err := <-result; !errors.Is(err, errBluetoothTransportClosed) {
+		t.Fatalf("unexpected connect error: %v", err)
+	}
+	if service.Flag(node, "Connected") || service.Flag(node, "Bonded") {
+		t.Fatal("pairing was not aborted")
+	}
+}
+
+// waitingPrompter never answers.
+type waitingPrompter struct {
+	BluetoothPrompter
+	asked chan struct{}
+}
+
+func (p waitingPrompter) RequestPasskey(ctx context.Context, _ BluetoothNode, _ time.Time) (uint32, error) {
+	close(p.asked)
+	<-ctx.Done()
+
+	return 0, ctx.Err()
 }

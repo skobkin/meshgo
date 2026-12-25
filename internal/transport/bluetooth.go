@@ -87,14 +87,16 @@ type bluetoothAttempt struct {
 	done   chan struct{}
 }
 
-func NewBluetoothTransport(address, adapterID string) *BluetoothTransport {
+// NewBluetoothTransport creates a transport for one node. Without a prompter it
+// can't pair with a node that needs a PIN.
+func NewBluetoothTransport(address, adapterID string, prompter BluetoothPrompter) *BluetoothTransport {
 	address = strings.TrimSpace(address)
 	adapterID = strings.TrimSpace(adapterID)
 
 	return &BluetoothTransport{
 		address:   address,
 		adapterID: adapterID,
-		dialer:    newBluetoothDialer(address, adapterID),
+		dialer:    newBluetoothDialer(address, adapterID, prompter),
 	}
 }
 

@@ -17,10 +17,12 @@ type SwitchableTransport struct {
 
 	cfg       config.ConnectionConfig
 	transport transport.Transport
+	prompts   *BluetoothPrompts
 }
 
 func NewConnectionTransport(cfg config.ConnectionConfig) (*SwitchableTransport, error) {
-	tr, err := newTransportForConnection(cfg)
+	prompts := &BluetoothPrompts{}
+	tr, err := newTransportForConnection(cfg, prompts)
 	if err != nil {
 		return nil, err
 	}
@@ -28,14 +30,34 @@ func NewConnectionTransport(cfg config.ConnectionConfig) (*SwitchableTransport, 
 	return &SwitchableTransport{
 		cfg:       cfg,
 		transport: tr,
+		prompts:   prompts,
 	}, nil
 }
 
+// BluetoothPrompts is where the UI registers to ask about Bluetooth pairing.
+func (t *SwitchableTransport) BluetoothPrompts() *BluetoothPrompts {
+	return t.prompts
+}
+
+// AllowPairing lets the next connection ask the user questions. Call it only in
+// response to a user's action.
+func (t *SwitchableTransport) AllowPairing() {
+	allowPairing(t.current())
+}
+
+func allowPairing(tr transport.Transport) {
+	if pairing, ok := tr.(interface{ AllowPairing() }); ok {
+		pairing.AllowPairing()
+	}
+}
+
+// Apply switches to a transport with the settings the user has just saved.
 func (t *SwitchableTransport) Apply(cfg config.ConnectionConfig) error {
-	next, err := newTransportForConnection(cfg)
+	next, err := newTransportForConnection(cfg, t.prompts)
 	if err != nil {
 		return err
 	}
+	allowPairing(next)
 
 	t.mu.Lock()
 	current := t.transport
@@ -136,18 +158,19 @@ func (t *SwitchableTransport) Config() config.ConnectionConfig {
 	return t.cfg
 }
 
+// NewTransportForConnection creates a transport that can't ask the user anything.
 func NewTransportForConnection(cfg config.ConnectionConfig) (transport.Transport, error) {
-	return newTransportForConnection(cfg)
+	return newTransportForConnection(cfg, &BluetoothPrompts{})
 }
 
-func newTransportForConnection(cfg config.ConnectionConfig) (transport.Transport, error) {
+func newTransportForConnection(cfg config.ConnectionConfig, prompts *BluetoothPrompts) (transport.Transport, error) {
 	switch cfg.Transport {
 	case config.TransportIP:
 		return transport.NewIPTransport(cfg.Host, DefaultIPPort), nil
 	case config.TransportSerial:
 		return transport.NewSerialTransport(cfg.SerialPort, cfg.SerialBaud), nil
 	case config.TransportBluetooth:
-		return transport.NewBluetoothTransport(cfg.BluetoothAddress, cfg.BluetoothAdapter), nil
+		return transport.NewBluetoothTransport(cfg.BluetoothAddress, cfg.BluetoothAdapter, prompts), nil
 	default:
 		return nil, fmt.Errorf("unknown transport: %q", cfg.Transport)
 	}

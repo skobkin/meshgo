@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/widget"
 
 	updates "github.com/skobkin/go4updates"
@@ -19,6 +20,7 @@ type mainView struct {
 	applyMapTheme       func(fyne.ThemeVariant)
 	updateIndicator     *updateIndicator
 	connStatusPresenter *connectionStatusPresenter
+	connectionPause     *connectionPauseNotice
 }
 
 func buildMainView(
@@ -30,6 +32,7 @@ func buildMainView(
 ) mainView {
 	settingsConnStatus := widget.NewLabel("")
 	settingsConnStatus.Truncation = fyne.TextTruncateEllipsis
+	connectionPause := newConnectionPauseNotice(dep)
 	dmOpenRequests := make(chan string, 8)
 	switchToChats := func() {}
 	openDMChat := func(chatKey string) {
@@ -104,7 +107,7 @@ func buildMainView(
 		dep.Actions.OnMapDisplayConfigChanged = mapWidget.applyMapDisplayConfig
 	}
 	nodeSettingsTab := newNodeTabWithOnShow(dep)
-	settingsTab := newSettingsTab(dep, settingsConnStatus)
+	settingsTab := newSettingsTab(dep, container.NewBorder(nil, nil, nil, connectionPause.button, settingsConnStatus))
 
 	tabContent := map[string]fyne.CanvasObject{
 		"Chats": chatsTab,
@@ -157,5 +160,6 @@ func buildMainView(
 		applyMapTheme:       applyMapTheme,
 		updateIndicator:     updateIndicator,
 		connStatusPresenter: connStatusPresenter,
+		connectionPause:     connectionPause,
 	}
 }

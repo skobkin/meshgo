@@ -93,7 +93,7 @@ func (d *Device) exists(ctx context.Context) (bool, error) {
 func (d *Device) State(ctx context.Context) (DeviceState, error) {
 	var props properties
 	err := d.client.call(ctx, d.path, propertiesInterface+".GetAll", deviceInterface).Store(&props)
-	if isGone(err) || isErrorName(err, "org.freedesktop.DBus.Error.UnknownInterface", "org.freedesktop.DBus.Error.InvalidArgs") {
+	if isGone(err) || isErrorName(err, errorUnknownIface, errorInvalidDBusArgs) {
 		return DeviceState{}, ErrDeviceNotFound
 	}
 	if err != nil {

@@ -1,0 +1,97 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/widget"
+
+	"github.com/skobkin/meshgo/internal/radio/busmsg"
+)
+
+const connectAgainText = "Connect again"
+
+// connectionPauseNotice explains why connecting has stopped and offers to go on:
+// once in a dialog, and with a button for as long as the pause lasts. Use it only
+// on the UI thread.
+type connectionPauseNotice struct {
+	button  *widget.Button
+	window  func() fyne.Window
+	onRetry func()
+
+	current dialog.Dialog
+	shown   time.Time // the timestamp of the last shown status
+}
+
+func newConnectionPauseNotice(dep RuntimeDependencies) *connectionPauseNotice {
+	button := widget.NewButton(connectAgainText, func() {
+		if dep.Actions.OnRetryConnection != nil {
+			dep.Actions.OnRetryConnection()
+		}
+	})
+	button.Hide()
+
+	return &connectionPauseNotice{
+		button:  button,
+		window:  func() fyne.Window { return currentRuntimeWindow(dep) },
+		onRetry: dep.Actions.OnRetryConnection,
+	}
+}
+
+// Update shows the notice for a new pause and removes it when connecting goes on.
+// A pause caused by the user needs no explanation.
+func (n *connectionPauseNotice) Update(status busmsg.ConnectionStatus) {
+	setVisible(status.Paused != busmsg.ConnectionPauseNone && n.onRetry != nil, n.button)
+	if status.Paused != busmsg.ConnectionPauseFailed {
+		n.hide()
+
+		return
+	}
+	window := n.window()
+	if window == nil || n.onRetry == nil || status.Timestamp.Equal(n.shown) {
+		return
+	}
+	n.hide()
+	n.shown = status.Timestamp
+
+	title := "Not connected"
+	if target := strings.TrimSpace(status.Target); target != "" {
+		title = fmt.Sprintf("Not connected to %s", target)
+	}
+	message := widget.NewLabel(sentence(status.Err))
+	message.Wrapping = fyne.TextWrapWord
+	n.current = dialog.NewCustomConfirm(title, connectAgainText, "Close", message, func(retry bool) {
+		if retry {
+			n.onRetry()
+		}
+	}, window)
+	n.current.Resize(fyne.NewSize(pairingDialogWidth, 0))
+	n.current.Show()
+}
+
+func (n *connectionPauseNotice) hide() {
+	if n.current != nil {
+		n.current.Hide()
+		n.current = nil
+	}
+}
+
+// sentence turns an error text into a sentence.
+func sentence(text string) string {
+	text = strings.TrimSpace(text)
+	first, size := utf8.DecodeRuneInString(text)
+	if size == 0 {
+		return ""
+	}
+	text = string(unicode.ToUpper(first)) + text[size:]
+	if !strings.HasSuffix(text, ".") {
+		text += "."
+	}
+
+	return text
+}

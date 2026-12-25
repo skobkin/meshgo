@@ -24,7 +24,8 @@ type tinygoBluetoothDialer struct {
 	adapterID string
 }
 
-func newBluetoothDialer(address, adapterID string) bluetoothDialer {
+// newBluetoothDialer ignores the prompter: pairing is not implemented here.
+func newBluetoothDialer(address, adapterID string, _ BluetoothPrompter) bluetoothDialer {
 	return &tinygoBluetoothDialer{address: address, adapterID: adapterID}
 }
 

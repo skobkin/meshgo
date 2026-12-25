@@ -142,7 +142,7 @@ func TestBindPresentationListenersAppliesInitialAndLiveUpdates(t *testing.T) {
 		},
 	}
 
-	stopUI, stopUpdates := bindPresentationListeners(dep, app, presenter, indicator, func() {
+	stopUI, stopUpdates := bindPresentationListeners(dep, app, presenter, nil, indicator, func() {
 		refreshCalls.Add(1)
 	})
 	defer func() {

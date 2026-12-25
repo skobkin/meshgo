@@ -46,6 +46,7 @@ type Service struct {
 	calls   map[string]int
 
 	discovering bool
+	agents      map[dbus.Sender]agent
 }
 
 // Node is a fake Meshtastic node. Set the exported fields before AddNode.
@@ -63,8 +64,7 @@ type Node struct {
 	// OnWrite returns the frames the node sends in reply to a write.
 	OnWrite func(payload []byte) [][]byte
 
-	// Paired nodes are paired from the start.
-	Paired bool
+	NodePairing
 
 	path    dbus.ObjectPath
 	pending [][]byte
@@ -123,8 +123,10 @@ func Start(t testing.TB) *Service {
 		objects: make(map[dbus.ObjectPath]map[string]props),
 		nodes:   make(map[dbus.ObjectPath]*Node),
 		calls:   make(map[string]int),
+		agents:  make(map[dbus.Sender]agent),
 	}
 	service.must(conn.Export(managerMethods{service}, "/", objectManager))
+	service.must(conn.Export(agentManagerMethods{service}, "/org/bluez", "org.bluez.AgentManager1"))
 	service.addObject(adapterPath, adapterIface, props{
 		"Alias":   dbus.MakeVariant("fake adapter"),
 		"Powered": dbus.MakeVariant(true),
@@ -221,8 +223,8 @@ func (s *Service) announce(node *Node) {
 		"Address":          dbus.MakeVariant(node.Address),
 		"Alias":            dbus.MakeVariant(node.Name),
 		"Connected":        dbus.MakeVariant(false),
-		"Paired":           dbus.MakeVariant(node.Paired),
-		"Bonded":           dbus.MakeVariant(node.Paired),
+		"Paired":           dbus.MakeVariant(node.paired()),
+		"Bonded":           dbus.MakeVariant(node.paired()),
 		"ServicesResolved": dbus.MakeVariant(false),
 	}, deviceMethods{s, node})
 }
@@ -250,7 +252,16 @@ func (s *Service) removeObject(path dbus.ObjectPath) {
 		interfaces = append(interfaces, iface)
 	}
 	delete(s.objects, path)
+	var children []dbus.ObjectPath
+	for other := range s.objects {
+		if strings.HasPrefix(string(other), string(path)+"/") {
+			children = append(children, other)
+		}
+	}
 	s.mu.Unlock()
+	for _, child := range children {
+		s.removeObject(child)
+	}
 	if interfaces == nil {
 		return
 	}
@@ -425,7 +436,7 @@ type charMethods struct {
 func (m charMethods) check() *dbus.Error {
 	m.s.mu.Lock()
 	defer m.s.mu.Unlock()
-	if m.node.Refuse {
+	if m.node.Refuse || (m.node.PIN != "" && !m.node.PairedWithPIN) {
 		return bluezError("NotPermitted", "Not paired")
 	}
 
@@ -434,6 +445,11 @@ func (m charMethods) check() *dbus.Error {
 
 func (m charMethods) ReadValue(_ props) ([]byte, *dbus.Error) {
 	m.s.count("ReadValue " + m.name)
+	if m.node.DropsOnRead {
+		m.s.disconnect(m.node)
+
+		return nil, bluezError("Failed", "Not connected")
+	}
 	if err := m.check(); err != nil {
 		return nil, err
 	}

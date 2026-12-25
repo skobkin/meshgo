@@ -27,6 +27,15 @@ const (
 	ConnectionStateReconnecting ConnectionState = "reconnecting"
 )
 
+// ConnectionPause tells why automatic reconnecting has stopped.
+type ConnectionPause string
+
+const (
+	ConnectionPauseNone     ConnectionPause = ""
+	ConnectionPauseFailed   ConnectionPause = "failed"
+	ConnectionPauseCanceled ConnectionPause = "canceled" // by the user
+)
+
 // ConnectionStatus is a bus event snapshot of current transport status.
 type ConnectionStatus struct {
 	State         ConnectionState
@@ -34,6 +43,8 @@ type ConnectionStatus struct {
 	TransportName string
 	Target        string
 	Timestamp     time.Time
+	// Paused is set when there are no more attempts until the user acts.
+	Paused ConnectionPause
 }
 
 // RawFrame carries frame diagnostics for debug/log views.

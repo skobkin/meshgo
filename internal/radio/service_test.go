@@ -1,11 +1,18 @@
 package radio
 
 import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/domain"
+	"github.com/skobkin/meshgo/internal/radio/busmsg"
+	"github.com/skobkin/meshgo/internal/transport"
 )
 
 func TestNormalizeMessageStatus_BroadcastAckBecomesSent(t *testing.T) {
@@ -120,4 +127,69 @@ func TestRetryNowSkipsTheWait(t *testing.T) {
 			t.Fatalf("second wait ended after %s", time.Since(started))
 		}
 	})
+}
+
+// scriptedTransport returns the given errors from Connect, one per call, and then
+// blocks until ctx ends.
+type scriptedTransport struct {
+	transport.Transport
+	results []error
+	calls   atomic.Int64
+}
+
+func (s *scriptedTransport) Name() string { return "scripted" }
+
+func (s *scriptedTransport) Connect(ctx context.Context) error {
+	call := int(s.calls.Add(1))
+	if call > len(s.results) {
+		<-ctx.Done()
+
+		return ctx.Err()
+	}
+
+	return s.results[call-1]
+}
+
+func TestServicePausesUntilTheUserActs(t *testing.T) {
+	tests := []struct {
+		err  error
+		want busmsg.ConnectionPause
+	}{
+		{err: transport.ErrPairingNeeded, want: busmsg.ConnectionPauseFailed},
+		{err: transport.ErrPairingCanceled, want: busmsg.ConnectionPauseCanceled},
+	}
+	for _, tc := range tests {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			messageBus := bus.New(slog.New(slog.DiscardHandler))
+			defer messageBus.Close()
+			statuses := messageBus.Subscribe(bus.TopicConnStatus)
+			tr := &scriptedTransport{results: []error{
+				errors.New("out of range"),
+				&transport.UserActionError{Err: tc.err},
+			}}
+			svc := NewService(slog.New(slog.DiscardHandler), messageBus, tr, nil)
+			go svc.runTransport(ctx)
+
+			time.Sleep(time.Hour)
+			if calls := tr.calls.Load(); calls != 2 {
+				t.Fatalf("connected %d times, want one retry and then a pause", calls)
+			}
+			var last busmsg.ConnectionStatus
+			for len(statuses) > 0 {
+				last, _ = (<-statuses).(busmsg.ConnectionStatus)
+			}
+			if last.Paused != tc.want || last.State != busmsg.ConnectionStateDisconnected || last.Err != tc.err.Error() {
+				t.Fatalf("unexpected status: %+v", last)
+			}
+
+			svc.RetryNow()
+			synctest.Wait()
+			if calls := tr.calls.Load(); calls != 3 {
+				t.Fatalf("connected %d times after the user's request, want 3", calls)
+			}
+			cancel()
+			synctest.Wait()
+		})
+	}
 }

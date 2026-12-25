@@ -328,6 +328,16 @@ func (r *Runtime) SaveAndApplyConfig(cfg config.AppConfig) error {
 	return nil
 }
 
+// RetryConnection connects again at the user's request. Unlike an automatic
+// attempt, it may ask for a Bluetooth PIN.
+func (r *Runtime) RetryConnection() {
+	if r.Connectivity.ConnectionTransport == nil || r.Connectivity.Radio == nil {
+		return
+	}
+	r.Connectivity.ConnectionTransport.AllowPairing()
+	r.Connectivity.Radio.RetryNow()
+}
+
 func (r *Runtime) RememberSelectedChat(chatKey string) {
 	normalized := strings.TrimSpace(chatKey)
 

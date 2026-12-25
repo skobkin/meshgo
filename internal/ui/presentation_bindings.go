@@ -69,20 +69,26 @@ func bindPresentationListeners(
 	dep RuntimeDependencies,
 	fyApp fyne.App,
 	connStatusPresenter *connectionStatusPresenter,
+	connectionPause *connectionPauseNotice,
 	updateIndicator *updateIndicator,
 	refreshSidebar func(),
 ) (func(), func()) {
 	callbackGate := newPresentationCallbackGate(fyne.Do)
 
+	setStatus := func(status busmsg.ConnectionStatus) {
+		if connStatusPresenter != nil {
+			connStatusPresenter.Set(status, fyApp.Settings().ThemeVariant())
+		}
+		if connectionPause != nil {
+			connectionPause.Update(status)
+		}
+	}
+
 	appLogger.Debug("starting UI event listeners")
 	stopUIListeners := startUIEventListeners(
 		dep.Data.Bus,
 		func(status busmsg.ConnectionStatus) {
-			callbackGate.Do(func() {
-				if connStatusPresenter != nil {
-					connStatusPresenter.Set(status, fyApp.Settings().ThemeVariant())
-				}
-			})
+			callbackGate.Do(func() { setStatus(status) })
 		},
 		func() {
 			callbackGate.Do(func() {
@@ -92,8 +98,8 @@ func bindPresentationListeners(
 			})
 		},
 	)
-	if status, ok := currentConnStatus(dep); ok && connStatusPresenter != nil {
-		connStatusPresenter.Set(status, fyApp.Settings().ThemeVariant())
+	if status, ok := currentConnStatus(dep); ok {
+		setStatus(status)
 	}
 
 	appLogger.Debug("starting update snapshot listener")
