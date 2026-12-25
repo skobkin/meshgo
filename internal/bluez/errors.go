@@ -54,6 +54,8 @@ const (
 	errorNameHasNoOwner = "org.freedesktop.DBus.Error.NameHasNoOwner"
 	errorUnknownObject  = "org.freedesktop.DBus.Error.UnknownObject"
 	errorUnknownMethod  = "org.freedesktop.DBus.Error.UnknownMethod"
+	// errorNoReply is sent by the bus when BlueZ exits during a call.
+	errorNoReply = "org.freedesktop.DBus.Error.NoReply"
 
 	errorNotReady         = "org.bluez.Error.NotReady"
 	errorFailed           = "org.bluez.Error.Failed"

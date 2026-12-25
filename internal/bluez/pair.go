@@ -119,6 +119,9 @@ func pairError(ctx context.Context, err error, agent *agent) error {
 	switch {
 	case ctx.Err() != nil && !errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return ctx.Err()
+	case errors.Is(err, ErrNotRunning), isErrorName(err, errorNoReply):
+		// BlueZ has stopped, which says nothing about the PIN.
+		return ErrNotRunning
 	case errors.Is(err, dbus.ErrClosed), isErrorName(err, errorServiceUnknown, errorNameHasNoOwner, errorNotReady):
 		return describeError("pair with the node", err)
 	case askErr != nil && !errors.Is(askErr, context.Canceled) && !errors.Is(askErr, context.DeadlineExceeded):

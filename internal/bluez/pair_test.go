@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/godbus/dbus/v5"
+
 	"github.com/skobkin/meshgo/internal/bluez/bluezfake"
 )
 
@@ -123,6 +125,16 @@ func TestPairIsAbortedWithContext(t *testing.T) {
 	}
 	if service.Calls("CancelPairing") != 1 {
 		t.Fatal("pairing was not canceled in BlueZ")
+	}
+}
+
+// Such an error must not be blamed on the PIN.
+func TestPairErrorWhenBlueZStops(t *testing.T) {
+	for _, stopped := range []error{ErrNotRunning, dbus.Error{Name: errorNoReply}, dbus.Error{Name: errorServiceUnknown}} {
+		err := pairError(t.Context(), stopped, &agent{requested: true, given: true})
+		if !errors.Is(err, ErrNotRunning) || errors.Is(err, ErrPairingRejected) {
+			t.Errorf("%v: unexpected error: %v", stopped, err)
+		}
 	}
 }
 

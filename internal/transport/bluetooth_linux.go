@@ -264,7 +264,8 @@ func (d *bluezDialer) forget(ctx context.Context, device *bluez.Device) error {
 }
 
 // isLostDuringAccessCheck tells whether the node ended the access check without an
-// answer. A slow answer or a problem of this computer says nothing about the pairing.
+// answer. A slow answer, a lost radio signal or a problem of this computer says
+// nothing about the pairing.
 func isLostDuringAccessCheck(err error) bool {
 	if checkErr := new(accessCheckError); !errors.As(err, &checkErr) {
 		return false
@@ -275,6 +276,9 @@ func isLostDuringAccessCheck(err error) bool {
 		if errors.Is(err, other) {
 			return false
 		}
+	}
+	if reason := new(bluez.DisconnectError); errors.As(err, reason) {
+		return reason.Reason != "Timeout" && reason.Reason != "Suspend"
 	}
 
 	return true
