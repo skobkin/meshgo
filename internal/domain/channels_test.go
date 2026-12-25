@@ -98,11 +98,11 @@ func TestNewChannelSet(t *testing.T) {
 		{Index: 2, Name: "Other"},
 		{Index: 0, Primary: true, Key: []byte{1}},
 	}, "LongFast")
-	want := ChannelSet{Comparable: true, Slots: []ChannelSlot{
+	want := []ChannelSlot{
 		{Index: 0, Title: "LongFast", Token: ChannelToken("LongFast", def)},
 		{Index: 2, Title: "Other", Token: ChannelToken("Other", def)},
-	}}
-	if !reflect.DeepEqual(set, want) {
+	}
+	if !reflect.DeepEqual(set.Slots, want) {
 		t.Fatalf("got %+v, want %+v", set, want)
 	}
 
@@ -111,12 +111,18 @@ func TestNewChannelSet(t *testing.T) {
 		t.Fatalf("spelled out name and key must have the same identity")
 	}
 
-	unnamed := NewChannelSet([]ChannelConfig{{Index: 1, Key: []byte{1}}}, "")
-	if unnamed.Comparable || unnamed.Slots[0].Title != "Channel 1" {
-		t.Fatalf("unnamed channel under unknown preset: %+v", unnamed)
+	unnamed := NewChannelSet([]ChannelConfig{{Index: 1, Key: []byte{1}}, {Index: 2, Key: []byte{1}}}, "", "LongFast")
+	if unnamed.Slots[0].Title != "Unknown (channel 1)" || unnamed.Slots[1].Title != "Unknown (channel 2)" {
+		t.Fatalf("unnamed channels under unknown preset: %+v", unnamed)
 	}
-	if !NewChannelSet([]ChannelConfig{{Index: 0, Primary: true, Name: "A"}}, "").Comparable {
-		t.Fatalf("named channels do not depend on the preset")
+	token := unnamed.Slots[0].Token
+	for _, name := range []string{"", "LongFast", "Unknown", "unnamed"} {
+		if token == ChannelToken(name, def) {
+			t.Fatalf("the unknown name shares the identity of %q", name)
+		}
+	}
+	if token == NewChannelSet([]ChannelConfig{{Index: 1, Key: []byte{2}}}, "").Slots[0].Token {
+		t.Fatalf("the identity ignores the key")
 	}
 }
 
@@ -236,11 +242,11 @@ func TestPlanChannelMoves(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			plan := PlanChannelMoves(tc.known, ChannelSet{Slots: tc.now, Comparable: true}, tc.chats)
+			plan := PlanChannelMoves(tc.known, ChannelSet{Slots: tc.now}, tc.chats)
 			if !reflect.DeepEqual(plan.Moves, tc.want) {
 				t.Fatalf("moves:\n got %+v\nwant %+v", plan.Moves, tc.want)
 			}
-			if !plan.Rename || !reflect.DeepEqual(plan.Chats, tc.now) || !reflect.DeepEqual(plan.Known, tc.now) {
+			if !reflect.DeepEqual(plan.Chats, tc.now) || !reflect.DeepEqual(plan.Known, tc.now) {
 				t.Fatalf("unexpected plan: %+v", plan)
 			}
 		})
@@ -260,17 +266,117 @@ func TestPlanChannelMovesPresetChange(t *testing.T) {
 	}
 }
 
-func TestPlanChannelMovesNotComparable(t *testing.T) {
-	known := testSlots("A", "B")
-	now := NewChannelSet([]ChannelConfig{{Index: 0, Primary: true}, {Index: 1, Name: "A"}}, "")
+// testList is a node's list under a modem preset, empty for an unknown one. A
+// channel is its name and key alias, the first one is the primary.
+func testList(preset string, channels ...ChannelConfig) ChannelSet {
+	for i := range channels {
+		channels[i].Index = i
+		channels[i].Primary = i == 0
+	}
 
-	for _, last := range [][]ChannelSlot{known, nil} {
-		plan := PlanChannelMoves(last, now, []Chat{{Key: "channel:4"}})
-		if len(plan.Moves) != 0 || plan.Rename {
-			t.Fatalf("nothing may move or be renamed: %+v", plan)
-		}
-		if !reflect.DeepEqual(plan.Chats, now.Slots) || !reflect.DeepEqual(plan.Known, last) {
-			t.Fatalf("expected missing chats and the old list: %+v", plan)
-		}
+	return NewChannelSet(channels, preset, "LongFast", "LongSlow", "Custom")
+}
+
+func TestPlanChannelMovesUnnamedChannels(t *testing.T) {
+	const fast, slow, unknown = "LongFast", "LongSlow", ""
+	channel := func(name string, key byte) ChannelConfig { return ChannelConfig{Name: name, Key: []byte{key}} }
+	bare, other := channel("", 1), channel("", 2)
+	friends, ops := channel("Friends", 3), channel("Ops", 4)
+	namedFast := channel("LongFast", 1)
+	ch := ChatKeyForChannel
+	retired := func(set ChannelSet, i int) string { return ChatKeyForRetired(set.Slots[i].Token) }
+	tests := []struct {
+		name        string
+		before, now ChannelSet
+		// want has the moves as from and to.
+		want [][2]string
+	}{
+		{name: "preset becomes unknown", before: testList(fast, bare, friends), now: testList(unknown, bare, friends)},
+		{name: "custom becomes unknown", before: testList("Custom", bare), now: testList(unknown, bare)},
+		{name: "preset becomes known", before: testList(unknown, bare, friends), now: testList(slow, bare, friends)},
+		{name: "unchanged under unknown preset", before: testList(unknown, bare, bare), now: testList(unknown, bare, bare)},
+		{
+			name:   "another known preset",
+			before: testList(fast, bare), now: testList(slow, bare),
+			want: [][2]string{{ch(0), retired(testList(fast, bare), 0)}},
+		},
+		{
+			name:   "named channel renamed",
+			before: testList(unknown, bare, friends), now: testList(unknown, bare, ops),
+			want: [][2]string{{ch(1), retired(testList(unknown, bare, friends), 1)}},
+		},
+		{
+			name:   "swap when the preset becomes unknown",
+			before: testList(fast, bare, friends), now: testList(unknown, friends, bare),
+			want: [][2]string{{ch(0), ch(1)}, {ch(1), ch(0)}},
+		},
+		{
+			name:   "swap under unknown preset",
+			before: testList(unknown, bare, friends), now: testList(unknown, friends, bare),
+			want: [][2]string{{ch(0), ch(1)}, {ch(1), ch(0)}},
+		},
+		{
+			name:   "swap when the preset becomes known",
+			before: testList(unknown, bare, friends), now: testList(fast, friends, bare),
+			want: [][2]string{{ch(0), ch(1)}, {ch(1), ch(0)}},
+		},
+		{
+			name:   "another key",
+			before: testList(fast, bare), now: testList(unknown, other),
+			want: [][2]string{{ch(0), retired(testList(fast, bare), 0)}},
+		},
+		{
+			name:   "another key under unknown preset",
+			before: testList(unknown, bare), now: testList(unknown, other),
+			want: [][2]string{{ch(0), retired(testList(unknown, bare), 0)}},
+		},
+		{name: "two with the same key", before: testList(fast, bare, bare), now: testList(unknown, bare, bare)},
+		{
+			name:   "two with different keys swapped",
+			before: testList(fast, bare, other), now: testList(unknown, other, bare),
+			want: [][2]string{{ch(0), ch(1)}, {ch(1), ch(0)}},
+		},
+		{
+			name:   "surplus duplicate merges when the preset changes",
+			before: testList(unknown, bare, bare), now: testList(fast, bare),
+			want: [][2]string{{ch(1), ch(0)}},
+		},
+		{
+			name:   "exact match wins",
+			before: testList(fast, bare), now: testList(unknown, bare, namedFast),
+			want: [][2]string{{ch(0), ch(1)}},
+		},
+		{name: "exact match leaves the other to the unnamed", before: testList(fast, bare, namedFast), now: testList(unknown, bare, namedFast)},
+		{name: "named and unnamed of an unknown preset become known", before: testList(unknown, bare, namedFast), now: testList(fast, bare, namedFast)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := PlanChannelMoves(tc.before.Slots, tc.now, nil)
+
+			var got [][2]string
+			for _, move := range plan.Moves {
+				got = append(got, [2]string{move.From, move.To})
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("moves:\n got %q\nwant %q", got, tc.want)
+			}
+			if !reflect.DeepEqual(plan.Chats, tc.now.Slots) || !reflect.DeepEqual(plan.Known, tc.now.Slots) {
+				t.Fatalf("unexpected plan: %+v", plan)
+			}
+		})
+	}
+}
+
+func TestPlanChannelMovesFirstRunUnderUnknownPreset(t *testing.T) {
+	now := testList("", ChannelConfig{}, ChannelConfig{Name: "A"})
+	chats := []Chat{{Key: "channel:0", Title: "LongFast"}}
+
+	plan := PlanChannelMoves(nil, now, chats)
+
+	if len(plan.Moves) != 0 || !reflect.DeepEqual(plan.Known, now.Slots) {
+		t.Fatalf("unexpected plan: %+v", plan)
+	}
+	if second := PlanChannelMoves(plan.Known, now, chats); len(second.Moves) != 0 {
+		t.Fatalf("second run moves: %+v", second.Moves)
 	}
 }

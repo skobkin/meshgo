@@ -520,7 +520,7 @@ func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
 		}
 		// Held until the message is published.
 		defer s.channels.lock.unlock()
-		if err := s.checkChannel(req.chatKey, req.opts.ChatRevision); err != nil {
+		if err := s.checkChannel(req.opts.ChatRevision); err != nil {
 			return SendResult{Err: err}
 		}
 		revision = req.opts.ChatRevision

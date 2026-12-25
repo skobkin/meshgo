@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/skobkin/meshgo/internal/domain"
 	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
@@ -52,7 +53,6 @@ func TestMeshtasticCodec_HandsOverTheChannelsOfADownload(t *testing.T) {
 		// otherID completes another request than the awaited one.
 		otherID bool
 		titles  map[int]string
-		names   map[int]string
 	}{
 		{
 			name: "complete",
@@ -61,7 +61,6 @@ func TestMeshtasticCodec_HandsOverTheChannelsOfADownload(t *testing.T) {
 				wireChannel(2, disabled, ""), lora,
 			},
 			titles: map[int]string{0: "MediumFast", 1: "Ops"},
-			names:  map[int]string{0: "", 1: "Ops"},
 		},
 		{name: "no LoRa config", frames: []*generated.FromRadio{wireMyInfo(), wireChannel(0, primary, "")}},
 		{name: "no channels", frames: []*generated.FromRadio{wireMyInfo(), lora}},
@@ -122,9 +121,47 @@ func TestMeshtasticCodec_HandsOverTheChannelsOfADownload(t *testing.T) {
 			for _, slot := range got.Set.Slots {
 				titles[slot.Index] = slot.Title
 			}
-			if !maps.Equal(titles, tc.titles) || !maps.Equal(got.Names, tc.names) || !got.Set.Comparable {
-				t.Fatalf("got titles %v, names %v, comparable %t", titles, got.Names, got.Set.Comparable)
+			if !maps.Equal(titles, tc.titles) {
+				t.Fatalf("got titles %v", titles)
 			}
 		})
+	}
+}
+
+// Every preset which MeshGo knows must be recognised once the node has one which
+// it does not know, and the other way round.
+func TestMeshtasticCodec_RecognizesUnnamedChannelsAcrossAnUnknownPreset(t *testing.T) {
+	codec := mustNewMeshtasticCodec(t)
+	download := func(lora *generated.FromRadio) domain.ChannelSet {
+		t.Helper()
+		_, id, err := codec.EncodeWantConfig()
+		if err != nil {
+			t.Fatalf("encode want_config: %v", err)
+		}
+		for _, wire := range []*generated.FromRadio{wireMyInfo(), wireChannel(0, generated.Channel_PRIMARY, ""), lora} {
+			decodeWire(t, codec, wire)
+		}
+		got := decodeWire(t, codec, wireConfigComplete(id)).ChannelDownload
+		if got == nil {
+			t.Fatal("nothing was handed over")
+		}
+
+		return got.Set
+	}
+	custom := wireLoRa(0)
+	custom.GetConfig().GetLora().UsePreset = false
+	known := []*generated.FromRadio{custom}
+	for preset := range modemPresetTitles {
+		known = append(known, wireLoRa(generated.Config_LoRaConfig_ModemPreset(preset)))
+	}
+	unknown := download(wireLoRa(1000))
+
+	for _, lora := range known {
+		set := download(lora)
+		for _, pair := range [][2]domain.ChannelSet{{set, unknown}, {unknown, set}} {
+			if plan := domain.PlanChannelMoves(pair[0].Slots, pair[1], nil); len(plan.Moves) != 0 {
+				t.Fatalf("%q to %q moves %+v", pair[0].Slots[0].Title, pair[1].Slots[0].Title, plan.Moves)
+			}
+		}
 	}
 }

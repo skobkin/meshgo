@@ -430,10 +430,10 @@ func TestNotificationServiceNamesTheChannelOfALateMessage(t *testing.T) {
 	messageBus := newTestMessageBus(t)
 	chatStore := domain.NewChatStore()
 	known := []domain.ChannelSlot{{Index: 0, Title: "A", Token: "a"}, {Index: 1, Title: "B", Token: "b"}}
-	swapped := domain.ChannelSet{Comparable: true, Slots: []domain.ChannelSlot{
+	swapped := domain.ChannelSet{Slots: []domain.ChannelSlot{
 		{Index: 0, Title: "B", Token: "b"}, {Index: 1, Title: "A", Token: "a"},
 	}}
-	chatStore.ApplyChannelPlan(domain.PlanChannelMoves(nil, domain.ChannelSet{Comparable: true, Slots: known}, nil))
+	chatStore.ApplyChannelPlan(domain.PlanChannelMoves(nil, domain.ChannelSet{Slots: known}, nil))
 	chatStore.ApplyChannelPlan(domain.PlanChannelMoves(known, swapped, chatStore.ChatListSorted()))
 
 	sender := newCollectingNotificationSender()

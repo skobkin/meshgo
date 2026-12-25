@@ -30,7 +30,7 @@ func newChannelFixture(t *testing.T) channelFixture {
 }
 
 func testChannelSet(names ...string) domain.ChannelSet {
-	set := domain.ChannelSet{Comparable: true}
+	var set domain.ChannelSet
 	for i, name := range names {
 		if name != "" {
 			set.Slots = append(set.Slots, domain.ChannelSlot{Index: i, Title: name, Token: domain.ChannelToken(name, nil)})
@@ -224,20 +224,32 @@ func TestChannelRepoReconcileOrphanMessages(t *testing.T) {
 
 func TestChannelRepoReconcileUnknownPreset(t *testing.T) {
 	f := newChannelFixture(t)
-	f.reconcile("A", "B")
-	f.incoming("channel:1", "b")
-
-	// An unnamed channel under an unknown preset has no identity to compare.
-	unnamed := domain.NewChannelSet([]domain.ChannelConfig{{Index: 0, Primary: true}, {Index: 1, Name: "A"}, {Index: 2}}, "")
-	plan, err := f.repo.Reconcile(context.Background(), unnamed)
-	if err != nil || len(plan.Moves) != 0 {
-		t.Fatalf("plan %+v, error %v", plan, err)
+	reconcile := func(preset string, names ...string) {
+		t.Helper()
+		var configs []domain.ChannelConfig
+		for i, name := range names {
+			configs = append(configs, domain.ChannelConfig{Index: i, Primary: i == 0, Name: name, Key: []byte{1}})
+		}
+		if _, err := f.repo.Reconcile(context.Background(), domain.NewChannelSet(configs, preset, "LongFast", "LongSlow")); err != nil {
+			t.Fatalf("reconcile %q %v: %v", preset, names, err)
+		}
 	}
-	f.assertState("channel:0 A:", "channel:1 B: b", "channel:2 Channel 2:")
+	reconcile("LongFast", "", "Friends")
+	f.incoming("channel:0", "a")
+	f.incoming("channel:1", "b")
+	friends := domain.ChatKeyForRetired(domain.ChannelToken("Friends", domain.EffectiveChannelKey([]byte{1}, false, nil)))
 
-	// The old list survived, so the next known one is compared with it.
-	f.reconcile("B", "A")
-	f.assertState("channel:0 B: b", "channel:1 A:")
+	reconcile("", "", "Friends")
+	f.assertState("channel:0 Unknown (channel 0): a", "channel:1 Friends: b")
+
+	reconcile("", "", "Ops")
+	f.assertState("channel:0 Unknown (channel 0): a", "channel:1 Ops:", friends+" Friends: b")
+
+	reconcile("", "Ops", "")
+	f.assertState("channel:0 Ops:", "channel:1 Unknown (channel 1): a", friends+" Friends: b")
+
+	reconcile("LongSlow", "Ops", "")
+	f.assertState("channel:0 Ops:", "channel:1 LongSlow: a", friends+" Friends: b")
 }
 
 func TestChannelRepoReconcileUnknownPresetWithNamedChannels(t *testing.T) {
@@ -246,10 +258,9 @@ func TestChannelRepoReconcileUnknownPresetWithNamedChannels(t *testing.T) {
 	f.incoming("channel:1", "b")
 
 	named := domain.NewChannelSet([]domain.ChannelConfig{{Index: 0, Primary: true, Name: "B"}, {Index: 1, Name: "A"}}, "")
-	if !named.Comparable {
-		t.Fatalf("named channels must be comparable: %+v", named)
+	if _, err := f.repo.Reconcile(context.Background(), named); err != nil {
+		t.Fatalf("reconcile: %v", err)
 	}
-	f.reconcile("B", "A")
 
 	f.assertState("channel:0 B: b", "channel:1 A:")
 }
@@ -306,13 +317,14 @@ func TestChannelRepoReconcileDoesNotPassHistoryToAnotherChannel(t *testing.T) {
 
 	plan := f.reconcile("A", "Y")
 
-	if len(plan.Moves) != 1 {
+	// The unnamed channel had no messages, so only X stays.
+	if len(plan.Moves) != 2 {
 		t.Fatalf("unexpected plan: %+v", plan)
 	}
-	f.assertState("channel:0 A:", "channel:1 Y:", plan.Moves[0].To+" X: x")
+	f.assertState("channel:0 A:", "channel:1 Y:", plan.Moves[1].To+" X: x")
 }
 
-func TestChannelRepoReconcileNotComparableNamesPlaceholderChats(t *testing.T) {
+func TestChannelRepoReconcileUnknownPresetNamesPlaceholderChats(t *testing.T) {
 	f := newChannelFixture(t)
 	f.reconcile("A")
 	f.incoming("channel:1", "early")
@@ -322,7 +334,7 @@ func TestChannelRepoReconcileNotComparableNamesPlaceholderChats(t *testing.T) {
 		t.Fatalf("reconcile: %v", err)
 	}
 
-	f.assertState("channel:0 A:", "channel:1 X: early")
+	f.assertState("channel:0 Unknown (channel 0):", "channel:1 X: early")
 }
 
 // A message that was still on its way while the channels moved is stored by a

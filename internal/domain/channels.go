@@ -32,9 +32,9 @@ type ChannelConfig struct {
 // ChannelSet is the node's whole channel list.
 type ChannelSet struct {
 	Slots []ChannelSlot
-	// Comparable is false when some identity is unknown, so tokens must not be
-	// compared with the ones of another list.
-	Comparable bool
+	// Aliases are other tokens which the channel of a slot without its own name
+	// may have been recorded with, by slot index.
+	Aliases map[int][]string
 }
 
 // ChatKeyMove hands the history of one chat key over to another.
@@ -52,8 +52,6 @@ type ChannelPlan struct {
 	Moves []ChatKeyMove
 	// Chats are the current channels, each of which needs a chat.
 	Chats []ChannelSlot
-	// Rename makes existing channel chats take the titles of Chats.
-	Rename bool
 	// Known is the list to compare the next one with.
 	Known []ChannelSlot
 }
@@ -111,6 +109,17 @@ func legacyChannelToken(index int, title string) string {
 	return hashToken([]byte("legacy"), []byte(strconv.Itoa(index)), []byte(title))
 }
 
+// unknownNameToken identifies a channel which takes its name from a modem preset
+// that is not known, so only its key tells it apart.
+func unknownNameToken(key []byte) string {
+	return hashToken([]byte("unnamed"), []byte("unknown preset"), key)
+}
+
+// UnknownChannelTitle names a channel whose name comes from an unknown preset.
+func UnknownChannelTitle(index int) string {
+	return fmt.Sprintf("Unknown (channel %d)", index)
+}
+
 func hashToken(parts ...[]byte) string {
 	var data []byte
 	for _, part := range parts {
@@ -124,7 +133,8 @@ func hashToken(parts ...[]byte) string {
 
 // NewChannelSet derives the identities of the node's channels. presetTitle is the
 // name the modem preset gives to unnamed channels, empty for an unknown preset.
-func NewChannelSet(channels []ChannelConfig, presetTitle string) ChannelSet {
+// knownPresetTitles are all names which a known preset can give.
+func NewChannelSet(channels []ChannelConfig, presetTitle string, knownPresetTitles ...string) ChannelSet {
 	var primaryKey []byte
 	for _, channel := range channels {
 		if channel.Primary {
@@ -132,22 +142,26 @@ func NewChannelSet(channels []ChannelConfig, presetTitle string) ChannelSet {
 		}
 	}
 
-	set := ChannelSet{Comparable: true}
+	set := ChannelSet{Aliases: make(map[int][]string)}
 	for _, channel := range channels {
+		key := EffectiveChannelKey(channel.Key, channel.Primary, primaryKey)
 		name := strings.TrimSpace(channel.Name)
-		if name == "" {
+		unnamed := name == ""
+		if unnamed {
 			name = presetTitle
 		}
-		title := name
-		if name == "" {
-			set.Comparable = false
-			title = fmt.Sprintf("Channel %d", channel.Index)
+		slot := ChannelSlot{Index: channel.Index, Title: name, Token: ChannelToken(name, key)}
+		switch {
+		case name == "":
+			slot.Title = UnknownChannelTitle(channel.Index)
+			slot.Token = unknownNameToken(key)
+			for _, title := range knownPresetTitles {
+				set.Aliases[channel.Index] = append(set.Aliases[channel.Index], ChannelToken(title, key))
+			}
+		case unnamed:
+			set.Aliases[channel.Index] = []string{unknownNameToken(key)}
 		}
-		set.Slots = append(set.Slots, ChannelSlot{
-			Index: channel.Index,
-			Title: title,
-			Token: ChannelToken(name, EffectiveChannelKey(channel.Key, channel.Primary, primaryKey)),
-		})
+		set.Slots = append(set.Slots, slot)
 	}
 	slices.SortFunc(set.Slots, compareChannelSlots)
 
@@ -164,10 +178,7 @@ func compareChannelSlots(a, b ChannelSlot) int {
 func PlanChannelMoves(known []ChannelSlot, current ChannelSet, chats []Chat) ChannelPlan {
 	slots := slices.Clone(current.Slots)
 	slices.SortFunc(slots, compareChannelSlots)
-	if !current.Comparable {
-		return ChannelPlan{Chats: slots, Known: slices.Clone(known)}
-	}
-	plan := ChannelPlan{Chats: slots, Rename: true, Known: slices.Clone(slots)}
+	plan := ChannelPlan{Chats: slots, Known: slices.Clone(slots)}
 
 	// lowest holds the first slot of every identity, claimed the slots that
 	// already have their history.
@@ -181,6 +192,7 @@ func PlanChannelMoves(known []ChannelSlot, current ChannelSet, chats []Chat) Cha
 	}
 	last := slices.Clone(known)
 	slices.SortFunc(last, compareChannelSlots)
+	last = followAliases(last, slots, current.Aliases)
 	claimed := make(map[int]bool, len(slots))
 	listed := make(map[int]bool, len(last))
 	for _, old := range last {
@@ -242,4 +254,57 @@ func PlanChannelMoves(known []ChannelSlot, current ChannelSet, chats []Chat) Cha
 	}
 
 	return plan
+}
+
+// followAliases gives old slots the token of the current channel which they are
+// an alias of, so that it counts as the same channel. Exact matches are paired
+// first, and aliases one to one. Both lists are sorted by index.
+func followAliases(last, slots []ChannelSlot, aliases map[int][]string) []ChannelSlot {
+	out := slices.Clone(last)
+	claimed := make(map[int]bool, len(slots))
+	paired := make([]bool, len(out))
+	// pair claims a free slot which matches, the one of the old index if it can.
+	pair := func(i int, match func(ChannelSlot) bool) bool {
+		free := func(slot ChannelSlot) bool { return !claimed[slot.Index] && match(slot) }
+		found := slices.IndexFunc(slots, func(slot ChannelSlot) bool { return slot.Index == out[i].Index && free(slot) })
+		if found < 0 {
+			found = slices.IndexFunc(slots, free)
+		}
+		if found < 0 {
+			return false
+		}
+		claimed[slots[found].Index] = true
+		paired[i] = true
+		out[i].Token = slots[found].Token
+
+		return true
+	}
+	exact := func(token string) func(ChannelSlot) bool {
+		return func(slot ChannelSlot) bool { return slot.Token == token }
+	}
+	// Unchanged slots claim themselves before anything else.
+	for i, old := range out {
+		if slices.ContainsFunc(slots, func(slot ChannelSlot) bool { return slot.Index == old.Index && slot.Token == old.Token }) {
+			claimed[old.Index], paired[i] = true, true
+		}
+	}
+	for i, old := range out {
+		if !paired[i] {
+			pair(i, exact(old.Token))
+		}
+	}
+	renamed := make(map[string]string)
+	for i, old := range out {
+		if !paired[i] && pair(i, func(slot ChannelSlot) bool { return slices.Contains(aliases[slot.Index], old.Token) }) {
+			renamed[old.Token] = out[i].Token
+		}
+	}
+	// A duplicate which is left over goes where the first one of them went.
+	for i, old := range out {
+		if token, ok := renamed[old.Token]; ok && !paired[i] && !slices.ContainsFunc(slots, exact(old.Token)) {
+			out[i].Token = token
+		}
+	}
+
+	return out
 }

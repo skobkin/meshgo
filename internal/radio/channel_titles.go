@@ -1,7 +1,6 @@
 package radio
 
 import (
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -42,6 +41,11 @@ func ModemPresetTitle(usePreset bool, preset int32) string {
 	}
 
 	return modemPresetTitles[preset]
+}
+
+// knownPresetTitles lists every name which ModemPresetTitle can return.
+func knownPresetTitles() []string {
+	return append(slices.Collect(maps.Values(modemPresetTitles)), ModemPresetTitle(false, 0))
 }
 
 // channelTitles names channels that have no name of their own. A node sends its
@@ -94,13 +98,11 @@ func (t *channelTitles) takeDownload() *ChannelDownload {
 	}
 
 	configs := make([]domain.ChannelConfig, 0, len(t.channels))
-	names := make(map[int]string, len(t.channels))
 	for _, index := range slices.Sorted(maps.Keys(t.channels)) {
 		configs = append(configs, t.channels[index])
-		names[index] = t.channels[index].Name
 	}
 
-	return &ChannelDownload{Set: domain.NewChannelSet(configs, t.presetTitle), Names: names}
+	return &ChannelDownload{Set: domain.NewChannelSet(configs, t.presetTitle, knownPresetTitles()...)}
 }
 
 func (t *channelTitles) decode(channel *generated.Channel) (domain.ChannelList, bool) {
@@ -154,7 +156,7 @@ func (t *channelTitles) applyLoRa(lora *generated.Config_LoRaConfig) (domain.Cha
 
 func (t *channelTitles) unnamedTitle(index int) string {
 	if t.presetTitle == "" {
-		return fmt.Sprintf("Channel %d", index)
+		return domain.UnknownChannelTitle(index)
 	}
 
 	return t.presetTitle

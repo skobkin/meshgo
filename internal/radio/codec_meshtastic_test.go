@@ -1171,7 +1171,7 @@ func TestMeshtasticCodec_NamesUnnamedChannelsAfterPreset(t *testing.T) {
 		{
 			name:   "unknown preset",
 			frames: []*generated.FromRadio{channel(0, primary, ""), lora(true, 1000)},
-			want:   map[int]string{0: "Channel 0"},
+			want:   map[int]string{0: "Unknown (channel 0)"},
 		},
 		{
 			name:      "unchanged names",

@@ -98,12 +98,9 @@ func (s *ChatStore) ApplyChannelPlan(plan ChannelPlan) uint64 {
 
 	changed := len(plan.Moves) > 0
 	s.applyMovesLocked(plan.Moves)
-	s.slotByToken = nil
-	if plan.Rename {
-		s.slotByToken = make(map[string]int, len(plan.Chats))
-		for _, slot := range slices.Backward(plan.Chats) {
-			s.slotByToken[slot.Token] = slot.Index
-		}
+	s.slotByToken = make(map[string]int, len(plan.Chats))
+	for _, slot := range slices.Backward(plan.Chats) {
+		s.slotByToken[slot.Token] = slot.Index
 	}
 	for _, slot := range plan.Chats {
 		key := ChatKeyForChannel(slot.Index)
@@ -115,8 +112,7 @@ func (s *ChatStore) ApplyChannelPlan(plan ChannelPlan) uint64 {
 		switch {
 		case !ok:
 			chat = Chat{Key: key, Title: title, Type: ChatTypeChannel, UpdatedAt: time.Now()}
-		// Without comparable identities only a chat that has no title yet gets one.
-		case (plan.Rename || chat.Title == "" || chat.Title == key) && (chat.Title != title || chat.Type != ChatTypeChannel):
+		case chat.Title != title || chat.Type != ChatTypeChannel:
 			chat.Title = title
 			chat.Type = ChatTypeChannel
 		default:

@@ -25,7 +25,7 @@ const (
 
 // Node is a transport to a node which answers want_config with its channels,
 // reads them back over admin messages and lets them be changed. It runs the
-// LongFast preset.
+// LongFast preset until SetPreset.
 type Node struct {
 	transport.Transport
 	frames chan []byte
@@ -33,6 +33,7 @@ type Node struct {
 	mu sync.Mutex
 	// channels has the names of the used slots; the first is the primary.
 	channels []string
+	preset   generated.Config_LoRaConfig_ModemPreset
 	queued   []*generated.FromRadio
 	held     bool
 	heldID   uint32
@@ -90,6 +91,13 @@ func (n *Node) SetChannels(channels ...string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.channels = channels
+}
+
+// SetPreset changes the modem preset, as another client would.
+func (n *Node) SetPreset(preset generated.Config_LoRaConfig_ModemPreset) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.preset = preset
 }
 
 // AfterDownload queues frames which follow the next completed download.
@@ -179,7 +187,7 @@ func (n *Node) download(id uint32) {
 		n.Send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_Channel{Channel: n.channelLocked(index)}})
 	}
 	n.Send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_Config{Config: &generated.Config{
-		PayloadVariant: &generated.Config_Lora{Lora: &generated.Config_LoRaConfig{UsePreset: true}},
+		PayloadVariant: &generated.Config_Lora{Lora: &generated.Config_LoRaConfig{UsePreset: true, ModemPreset: n.preset}},
 	}}})
 	if n.held {
 		n.heldID = id

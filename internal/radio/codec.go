@@ -31,9 +31,6 @@ type DecodedFrame struct {
 // ChannelDownload is the channel list of one complete download.
 type ChannelDownload struct {
 	Set domain.ChannelSet
-	// Names holds the own name of the channel in every used slot, empty for a
-	// channel without one.
-	Names map[int]string
 }
 
 // TextSendOptions provides optional fields for outgoing text frames.

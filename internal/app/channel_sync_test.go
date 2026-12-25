@@ -17,6 +17,7 @@ import (
 	"github.com/skobkin/meshgo/internal/persistence"
 	"github.com/skobkin/meshgo/internal/projections"
 	"github.com/skobkin/meshgo/internal/radio"
+	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 	"github.com/skobkin/meshgo/internal/radio/radiotest"
 )
 
@@ -291,6 +292,54 @@ func TestChannelSync_MessagePublishedRightBeforeAMove(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestChannelSync_UnknownPresetKeepsChannelsUsable(t *testing.T) {
+	f := newChannelFixture(t, 64)
+	node := radiotest.NewNode("", "Friends")
+	node.AfterDownload(radiotest.Text(0, 101, "a"), radiotest.Text(1, 102, "b"))
+	service := f.connect(node)
+	f.expectHistory(map[string]string{"channel:0": "LongFast:a", "channel:1": "Friends:b"})
+
+	node.SetPreset(1000)
+	node.Reboot()
+	f.expectHistory(map[string]string{"channel:0": "Unknown (channel 0):a", "channel:1": "Friends:b"})
+
+	node.SetChannels("", "Ops")
+	node.Reboot()
+	friends := domain.ChatKeyForRetired(domain.ChannelToken("Friends", domain.EffectiveChannelKey([]byte{1}, false, nil)))
+	f.expectHistory(map[string]string{"channel:0": "Unknown (channel 0):a", "channel:1": "Ops:", friends: "Friends:b"})
+	revision := f.rt.Domain.ChatStore.Revision()
+	f.eventually("the new channel can be written to", func() (bool, string) {
+		err := send(service, "channel:1", revision)
+
+		return err == nil, fmt.Sprint(err)
+	})
+	if err := send(service, "channel:0", revision); err != nil {
+		t.Fatalf("send to the unnamed channel: %v", err)
+	}
+
+	// As after a reconnect, the node sends the same list again.
+	requests := len(node.Requests())
+	node.Reboot()
+	f.eventually("the node is asked again", func() (bool, string) {
+		n := len(node.Requests())
+
+		return n > requests, fmt.Sprint(n)
+	})
+	f.eventually("the channel is still writable", func() (bool, string) {
+		err := send(service, "channel:1", revision)
+
+		return err == nil, fmt.Sprint(err)
+	})
+
+	node.SetPreset(generated.Config_LoRaConfig_ModemPreset(1)) // LongSlow
+	node.Reboot()
+	f.eventually("the channel takes the real title and keeps its history", func() (bool, string) {
+		got := f.storeHistory()["channel:0"]
+
+		return got == "LongSlow:a,out", got
+	})
 }
 
 func TestChannelSync_SendFollowsTheStoreRevision(t *testing.T) {

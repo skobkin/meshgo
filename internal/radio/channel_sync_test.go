@@ -27,8 +27,7 @@ type fakeSync struct {
 	// errs are returned by the first calls.
 	errs []error
 	// wait, if set, holds every call until it is closed.
-	wait   chan struct{}
-	titles map[string]string
+	wait chan struct{}
 	// onSync runs during every call.
 	onSync func()
 }
@@ -57,13 +56,6 @@ func (f *fakeSync) SyncChannels(ctx context.Context, set domain.ChannelSet) (uin
 }
 
 func (f *fakeSync) Revision() uint64 { return f.revision }
-
-func (f *fakeSync) ChatTitle(chatKey string) string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	return f.titles[chatKey]
-}
 
 func (f *fakeSync) count() int {
 	synctest.Wait()
@@ -551,45 +543,22 @@ func TestServiceStopsWhileTheSyncWaits(t *testing.T) {
 	})
 }
 
-func TestServiceRefusesAnotherChannelAfterAnUnidentifiedList(t *testing.T) {
+func TestServiceSendsToEveryChannelUnderAnUnknownPreset(t *testing.T) {
 	const unknown = generated.Config_LoRaConfig_ModemPreset(1000)
-	tests := []struct {
-		name    string
-		channel string // the own name of the channel in slot 1
-		title   string // of its chat
-		want    error
-	}{
-		{name: "named, same title", channel: "Ops", title: "Ops"},
-		{name: "named, another title", channel: "Ops", title: "Friends", want: ErrChannelsChanged},
-		{name: "named, preset title", channel: "Ops", title: "LongFast", want: ErrChannelsChanged},
-		{name: "unnamed, named chat", title: "Friends", want: ErrChannelsChanged},
-		{name: "unnamed, preset title", title: "LongFast"},
-		{name: "unnamed, custom", title: "Custom"},
-		{name: "unnamed, numbered", title: "Channel 1"},
-		{name: "unnamed, own key", title: "channel:1"},
-		{name: "unnamed, no chat"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				node := newFakeNode()
-				node.onWantConfig = download(unknown, "", tc.channel)
-				hook := &fakeSync{titles: map[string]string{"channel:1": tc.title}}
-				run := startSynced(t, node, hook)
-				synctest.Wait()
+	synctest.Test(t, func(t *testing.T) {
+		node := newFakeNode()
+		node.onWantConfig = download(unknown, "", "Friends")
+		run := startSynced(t, node, &fakeSync{})
+		synctest.Wait()
+		expectSend(t, run, "channel:0", 0, nil)
+		expectSend(t, run, "channel:1", 0, nil)
 
-				expectSend(t, run, "channel:1", 0, tc.want)
-				// The unnamed primary channel keeps working.
-				expectSend(t, run, "channel:0", 0, nil)
-
-				// A list which can be compared lifts the refusal.
-				node.answer(download(generated.Config_LoRaConfig_LONG_FAST, "", tc.channel))
-				node.reboot()
-				synctest.Wait()
-				expectSend(t, run, "channel:1", 0, nil)
-			})
-		})
-	}
+		node.answer(download(unknown, "", "Ops"))
+		node.reboot()
+		synctest.Wait()
+		expectSend(t, run, "channel:0", 0, nil)
+		expectSend(t, run, "channel:1", 0, nil)
+	})
 }
 
 func TestDownloadStateKeepsARequestMadeBeforeCompletion(t *testing.T) {

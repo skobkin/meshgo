@@ -46,7 +46,7 @@ func assertChat(t *testing.T, store *ChatStore, key, title string, bodies ...str
 }
 
 func applyChannels(store *ChatStore, known []ChannelSlot, names ...string) []ChannelSlot {
-	plan := PlanChannelMoves(known, ChannelSet{Slots: testSlots(names...), Comparable: true}, store.ChatListSorted())
+	plan := PlanChannelMoves(known, ChannelSet{Slots: testSlots(names...)}, store.ChatListSorted())
 	store.ApplyChannelPlan(plan)
 
 	return plan.Known
@@ -151,15 +151,22 @@ func TestChatStoreApplyChannelPlanKeepsStrayInTargetSlot(t *testing.T) {
 	assertChat(t, store, "channel:1", "A", "A", "stray")
 }
 
-func TestChatStoreApplyChannelPlanNotComparableRenamesNothing(t *testing.T) {
-	store := channelTestStore(t, "A")
-	now := NewChannelSet([]ChannelConfig{{Index: 0, Primary: true}, {Index: 1}}, "")
+func TestChatStoreApplyChannelPlanKeepsHistoryThroughAnUnknownPreset(t *testing.T) {
+	store := channelTestStore(t, "LongFast")
+	var known []ChannelSlot
+	apply := func(preset string) {
+		plan := PlanChannelMoves(known, testList(preset, ChannelConfig{}), store.ChatListSorted())
+		store.ApplyChannelPlan(plan)
+		known = plan.Known
+	}
+	apply("LongFast")
 
-	store.ApplyChannelPlan(PlanChannelMoves(testSlots("A"), now, store.ChatListSorted()))
+	apply("")
+	assertChat(t, store, "channel:0", "Unknown (channel 0)", "LongFast")
 
-	assertChat(t, store, "channel:0", "A", "A")
-	assertChat(t, store, "channel:1", "Channel 1")
-	if got := store.Snapshot(0).Revision; got != 0 {
+	apply("LongSlow")
+	assertChat(t, store, "channel:0", "LongSlow", "LongFast")
+	if got := store.Revision(); got != 0 {
 		t.Fatalf("revision grew to %d without a move", got)
 	}
 }
@@ -187,27 +194,30 @@ func TestChatStoreApplyChannelPlanNotifies(t *testing.T) {
 	}
 }
 
-// The reproduction of a channel added by a list that cannot be compared.
+// The reproduction of a channel added by a list with an unnamed channel under an
+// unknown preset.
 func TestChatStoreApplyChannelPlanDoesNotPassHistoryToAnotherChannel(t *testing.T) {
 	store := channelTestStore(t, "A")
 	unknown := NewChannelSet([]ChannelConfig{{Index: 0, Primary: true}, {Index: 1, Name: "X"}}, "")
-	store.ApplyChannelPlan(PlanChannelMoves(testSlots("A"), unknown, store.ChatListSorted()))
+	plan := PlanChannelMoves(testSlots("A"), unknown, store.ChatListSorted())
+	store.ApplyChannelPlan(plan)
 	store.AppendMessage(ChatMessage{ChatKey: "channel:1", Body: "for X", At: time.Unix(5, 0)})
 
-	applyChannels(store, testSlots("A"), "A", "Y")
+	applyChannels(store, plan.Known, "A", "Y")
 
 	assertChat(t, store, "channel:1", "Y")
-	assertChat(t, store, ChatKeyForRetired(legacyChannelToken(1, "X")), "X", "for X")
+	assertChat(t, store, testRetired("X"), "X", "for X")
 }
 
-func TestChatStoreNotComparableNamesPlaceholderChats(t *testing.T) {
+func TestChatStoreUnknownPresetNamesPlaceholderChats(t *testing.T) {
 	store := channelTestStore(t, "A")
 	store.AppendMessage(ChatMessage{ChatKey: "channel:1", Body: "early", At: time.Unix(2, 0)})
 	unknown := NewChannelSet([]ChannelConfig{{Index: 0, Primary: true}, {Index: 1, Name: "X"}}, "")
 
 	store.ApplyChannelPlan(PlanChannelMoves(testSlots("A"), unknown, store.ChatListSorted()))
 
-	assertChat(t, store, "channel:0", "A", "A")
+	assertChat(t, store, "channel:0", "Unknown (channel 0)")
+	assertChat(t, store, testRetired("A"), "A", "A")
 	assertChat(t, store, "channel:1", "X", "early")
 }
 
@@ -279,7 +289,7 @@ func TestChatStoreResolvesLateMessages(t *testing.T) {
 
 func TestChatStoreRevisions(t *testing.T) {
 	store := channelTestStore(t, "A", "B")
-	if got := store.ApplyChannelPlan(PlanChannelMoves(testSlots("A", "B"), ChannelSet{Slots: testSlots("B", "A"), Comparable: true}, nil)); got != 1 {
+	if got := store.ApplyChannelPlan(PlanChannelMoves(testSlots("A", "B"), ChannelSet{Slots: testSlots("B", "A")}, nil)); got != 1 {
 		t.Fatalf("revision after a swap: %d", got)
 	}
 	if got := store.ApplyChannelPlan(ChannelPlan{}); got != 1 {

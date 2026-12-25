@@ -77,10 +77,3 @@ func (c *ChannelSync) SyncChannels(ctx context.Context, set domain.ChannelSet) (
 func (c *ChannelSync) Revision() uint64 {
 	return c.store.Revision()
 }
-
-// ChatTitle is the title of an existing chat, or an empty string.
-func (c *ChannelSync) ChatTitle(chatKey string) string {
-	chat, _ := c.store.ChatByKey(chatKey)
-
-	return chat.Title
-}

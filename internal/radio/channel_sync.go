@@ -3,10 +3,7 @@ package radio
 import (
 	"context"
 	"errors"
-	"maps"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,8 +30,6 @@ type ChannelSync interface {
 	SyncChannels(ctx context.Context, set domain.ChannelSet) (uint64, error)
 	// Revision is the chat revision before the first SyncChannels.
 	Revision() uint64
-	// ChatTitle is the title of an existing chat, or an empty string.
-	ChatTitle(chatKey string) string
 }
 
 // ServiceOption configures a Service before it starts.
@@ -213,13 +208,12 @@ func (s *Service) retrySync(ctx context.Context) {
 }
 
 func (d *ChannelDownload) equal(other *ChannelDownload) bool {
-	return other != nil && d.Set.Comparable == other.Set.Comparable &&
-		slices.Equal(d.Set.Slots, other.Set.Slots) && maps.Equal(d.Names, other.Names)
+	return other != nil && slices.Equal(d.Set.Slots, other.Set.Slots)
 }
 
 // checkChannel tells why a channel message can't be sent. The caller holds the
 // channel lock.
-func (s *Service) checkChannel(chatKey string, revision uint64) error {
+func (s *Service) checkChannel(revision uint64) error {
 	state := &s.channels
 	if revision != state.revision.Load() {
 		return ErrChannelsChanged
@@ -227,38 +221,6 @@ func (s *Service) checkChannel(chatKey string, revision uint64) error {
 	if state.syncedEpoch != state.epoch.Load() {
 		return ErrChannelsUnknown
 	}
-	if state.synced.Set.Comparable {
-		return nil
-	}
-
-	// Without identities history does not move, so the titles are all there is to
-	// tell that a slot has another channel.
-	// The codec refuses a key which does not parse.
-	_, index, parseErr := parseChatTarget(chatKey)
-	if parseErr != nil {
-		return nil //nolint:nilerr
-	}
-	name, used := state.synced.Names[int(index)]
-	title := state.sync.ChatTitle(chatKey)
-	if !used || title == "" {
-		return nil
-	}
-	if name != "" && title != name || name == "" && !isUnnamedTitle(title, chatKey) {
-		return ErrChannelsChanged
-	}
 
 	return nil
-}
-
-// isUnnamedTitle reports whether a chat title is one which a channel without its
-// own name gets.
-func isUnnamedTitle(title, chatKey string) bool {
-	if number, ok := strings.CutPrefix(title, "Channel "); ok {
-		if _, err := strconv.Atoi(number); err == nil {
-			return true
-		}
-	}
-
-	return title == chatKey || title == ModemPresetTitle(false, 0) ||
-		slices.Contains(slices.Collect(maps.Values(modemPresetTitles)), title)
 }
