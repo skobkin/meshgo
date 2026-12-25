@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"testing"
 
 	"github.com/skobkin/meshgo/internal/config"
@@ -166,5 +167,41 @@ func TestConnectionTransportStatusTarget(t *testing.T) {
 		if got := connTr.StatusTarget(); got != tc.want {
 			t.Fatalf("%s: expected status target %q, got %q", tc.name, tc.want, got)
 		}
+	}
+}
+
+// replacedTransport is swapped out by a settings change while it connects.
+type replacedTransport struct {
+	transport.Transport
+	onConnect func()
+	closes    int
+}
+
+func (r *replacedTransport) Connect(context.Context) error {
+	r.onConnect()
+
+	return nil
+}
+
+func (r *replacedTransport) Close() error {
+	r.closes++
+
+	return nil
+}
+
+func TestConnectionTransportClosesTransportReplacedWhileConnecting(t *testing.T) {
+	old := &replacedTransport{}
+	tr := &SwitchableTransport{transport: old}
+	old.onConnect = func() {
+		if err := tr.Apply(config.ConnectionConfig{Transport: config.TransportIP, Host: "192.0.2.1"}); err != nil {
+			t.Fatalf("apply: %v", err)
+		}
+		old.closes = 0
+	}
+	if err := tr.Connect(t.Context()); err == nil {
+		t.Fatal("expected an error for a replaced transport")
+	}
+	if old.closes != 1 {
+		t.Fatalf("replaced transport closed %d times after connecting, want 1", old.closes)
 	}
 }

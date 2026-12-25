@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -80,7 +81,18 @@ func (t *SwitchableTransport) Connect(ctx context.Context) error {
 		return fmt.Errorf("transport is not configured")
 	}
 
-	return tr.Connect(ctx)
+	if err := tr.Connect(ctx); err != nil {
+		return err
+	}
+	if t.current() != tr {
+		// Apply replaced the transport after it was picked here, and may have closed
+		// it before it started to connect.
+		_ = tr.Close()
+
+		return errors.New("connection settings have changed")
+	}
+
+	return nil
 }
 
 func (t *SwitchableTransport) Close() error {

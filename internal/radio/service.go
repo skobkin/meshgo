@@ -19,6 +19,11 @@ import (
 	"github.com/skobkin/meshgo/internal/transport"
 )
 
+const (
+	initialRetryDelay = time.Second
+	maxRetryDelay     = 15 * time.Second
+)
+
 // SendResult is the async outcome of a user message send request.
 type SendResult struct {
 	Message domain.ChatMessage
@@ -43,6 +48,7 @@ type Service struct {
 	codec     Codec
 	bus       bus.MessageBus
 	outbox    chan sendRequest
+	retryNow  chan struct{}
 
 	ackTrackMu sync.Mutex
 	ackTrack   map[string]ackTrackState
@@ -60,6 +66,36 @@ func NewService(logger *slog.Logger, b bus.MessageBus, tr transport.Transport, c
 		bus:       b,
 		outbox:    make(chan sendRequest, 128),
 		ackTrack:  make(map[string]ackTrackState),
+		retryNow:  make(chan struct{}, 1),
+	}
+}
+
+// RetryNow makes the service reconnect without waiting for the next attempt, for
+// example because the connection settings have changed.
+func (s *Service) RetryNow() {
+	select {
+	case s.retryNow <- struct{}{}:
+	default:
+	}
+}
+
+// waitForRetry waits before the next attempt and returns the delay for the one
+// after it. It reports false if ctx has ended.
+func (s *Service) waitForRetry(ctx context.Context, backoff time.Duration) (time.Duration, bool) {
+	timer := time.NewTimer(backoff)
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+		return 0, false
+	case <-s.retryNow:
+		return initialRetryDelay, true
+	case <-timer.C:
+		if backoff < maxRetryDelay {
+			backoff *= 2
+		}
+
+		return backoff, true
 	}
 }
 
@@ -105,7 +141,7 @@ func (s *Service) LocalNodeID() string {
 }
 
 func (s *Service) runTransport(ctx context.Context) {
-	backoff := time.Second
+	backoff := initialRetryDelay
 	for {
 		if err := ctx.Err(); err != nil {
 			return
@@ -115,17 +151,15 @@ func (s *Service) runTransport(ctx context.Context) {
 		if err := s.transport.Connect(ctx); err != nil {
 			s.publishConnStatus(busmsg.ConnectionStateReconnecting, err)
 			s.logger.Error("transport connect failed", "error", err)
-			if !sleepWithContext(ctx, backoff) {
+			var ok bool
+			if backoff, ok = s.waitForRetry(ctx, backoff); !ok {
 				return
-			}
-			if backoff < 15*time.Second {
-				backoff *= 2
 			}
 
 			continue
 		}
 
-		backoff = time.Second
+		backoff = initialRetryDelay
 		s.publishConnStatus(busmsg.ConnectionStateConnected, nil)
 		if err := s.sendWantConfig(ctx); err != nil {
 			s.logger.Warn("want_config send failed", "error", err)
@@ -138,11 +172,9 @@ func (s *Service) runTransport(ctx context.Context) {
 		_ = s.transport.Close()
 		s.publishConnStatus(busmsg.ConnectionStateReconnecting, err)
 
-		if !sleepWithContext(ctx, backoff) {
+		var ok bool
+		if backoff, ok = s.waitForRetry(ctx, backoff); !ok {
 			return
-		}
-		if backoff < 15*time.Second {
-			backoff *= 2
 		}
 	}
 }
@@ -371,15 +403,6 @@ func (s *Service) publishConnStatus(state busmsg.ConnectionState, err error) {
 		status.Err = err.Error()
 	}
 	s.bus.Publish(bus.TopicConnStatus, status)
-}
-
-func sleepWithContext(ctx context.Context, d time.Duration) bool {
-	select {
-	case <-ctx.Done():
-		return false
-	case <-time.After(d):
-		return true
-	}
 }
 
 func outgoingMessageMetaJSON(localNodeID string) string {

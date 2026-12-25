@@ -1,0 +1,111 @@
+//go:build linux
+
+package bluez
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/godbus/dbus/v5"
+)
+
+// Errors with a clear meaning for the user.
+var (
+	ErrNotRunning     = errors.New("the Bluetooth service (BlueZ) is not running")
+	ErrNoAdapter      = errors.New("no Bluetooth adapter found")
+	ErrAdapterOff     = errors.New("Bluetooth is turned off") //nolint:staticcheck // Bluetooth is a proper name.
+	ErrDeviceNotFound = errors.New("the node was not found nearby: check that it is on, in range and not connected to another device")
+	ErrDisconnected   = errors.New("the node disconnected")
+	// ErrAccessDenied means that the node wants a pairing it doesn't have.
+	ErrAccessDenied = errors.New("the node refused access without a valid pairing")
+)
+
+const (
+	errorServiceUnknown = "org.freedesktop.DBus.Error.ServiceUnknown"
+	errorNameHasNoOwner = "org.freedesktop.DBus.Error.NameHasNoOwner"
+	errorUnknownObject  = "org.freedesktop.DBus.Error.UnknownObject"
+	errorUnknownMethod  = "org.freedesktop.DBus.Error.UnknownMethod"
+
+	errorNotReady         = "org.bluez.Error.NotReady"
+	errorFailed           = "org.bluez.Error.Failed"
+	errorNotConnected     = "org.bluez.Error.NotConnected"
+	errorAlreadyConnected = "org.bluez.Error.AlreadyConnected"
+	errorNotPermitted     = "org.bluez.Error.NotPermitted"
+	errorNotAuthorized    = "org.bluez.Error.NotAuthorized"
+	errorDoesNotExist     = "org.bluez.Error.DoesNotExist"
+)
+
+// attAccessErrors are the ATT errors that BlueZ reports only as a number: a
+// missing key, insufficient authorization, key size and encryption.
+var attAccessErrors = []string{"0x05", "0x06", "0x08", "0x0c", "0x0f"}
+
+func errorName(err error) string {
+	var value dbus.Error
+	if errors.As(err, &value) {
+		return value.Name
+	}
+	var pointer *dbus.Error
+	if errors.As(err, &pointer) && pointer != nil {
+		return pointer.Name
+	}
+
+	return ""
+}
+
+func isErrorName(err error, names ...string) bool {
+	got := errorName(err)
+	if got == "" {
+		return false
+	}
+	for _, name := range names {
+		if got == name {
+			return true
+		}
+	}
+
+	return false
+}
+
+// isGone reports that the object a call was made to doesn't exist.
+func isGone(err error) bool {
+	return isErrorName(err, errorUnknownObject, errorUnknownMethod, errorDoesNotExist)
+}
+
+// describeError replaces D-Bus errors that have a clear meaning for the user.
+func describeError(operation string, err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("%s: %w", operation, err)
+	case errors.Is(err, dbus.ErrClosed), isErrorName(err, errorServiceUnknown, errorNameHasNoOwner):
+		return ErrNotRunning
+	case isErrorName(err, errorNotReady):
+		return ErrAdapterOff
+	case isErrorName(err, errorNotConnected):
+		return ErrDisconnected
+	case isErrorName(err, errorNotPermitted, errorNotAuthorized):
+		return fmt.Errorf("%s: %w (%w)", operation, ErrAccessDenied, err)
+	case isErrorName(err, errorFailed) && hasATTAccessError(err):
+		return fmt.Errorf("%s: %w (%w)", operation, ErrAccessDenied, err)
+	default:
+		return fmt.Errorf("%s: %w", operation, err)
+	}
+}
+
+func hasATTAccessError(err error) bool {
+	message := strings.ToLower(err.Error())
+	_, code, found := strings.Cut(message, "att error: ")
+	if !found {
+		return false
+	}
+	for _, accessError := range attAccessErrors {
+		if strings.HasPrefix(code, accessError) {
+			return true
+		}
+	}
+
+	return false
+}

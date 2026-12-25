@@ -2,6 +2,8 @@ package radio
 
 import (
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/skobkin/meshgo/internal/domain"
 )
@@ -76,4 +78,46 @@ func TestNormalizeMessageStatus_FailedClearsTracking(t *testing.T) {
 	if _, ok := svc.ackTrackStateFor("404"); ok {
 		t.Fatalf("expected tracking to be cleared on failure")
 	}
+}
+
+func TestWaitForRetryBacksOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		svc := NewService(nil, nil, nil, nil)
+		delay := initialRetryDelay
+		var waits []time.Duration
+		for range 6 {
+			started := time.Now()
+			next, ok := svc.waitForRetry(t.Context(), delay)
+			if !ok {
+				t.Fatal("wait was interrupted")
+			}
+			waits = append(waits, time.Since(started))
+			delay = next
+		}
+		want := []time.Duration{1, 2, 4, 8, 16, 16}
+		for i := range want {
+			if waits[i] != want[i]*time.Second {
+				t.Fatalf("wait %d took %s, want %s", i, waits[i], want[i]*time.Second)
+			}
+		}
+	})
+}
+
+func TestRetryNowSkipsTheWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		svc := NewService(nil, nil, nil, nil)
+		svc.RetryNow()
+		svc.RetryNow()
+
+		started := time.Now()
+		next, ok := svc.waitForRetry(t.Context(), maxRetryDelay)
+		if !ok || next != initialRetryDelay || time.Since(started) != 0 {
+			t.Fatalf("got delay %s, ok %t after %s", next, ok, time.Since(started))
+		}
+		// Two requests are still one retry.
+		_, _ = svc.waitForRetry(t.Context(), maxRetryDelay)
+		if time.Since(started) != maxRetryDelay {
+			t.Fatalf("second wait ended after %s", time.Since(started))
+		}
+	})
 }

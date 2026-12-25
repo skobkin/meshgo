@@ -299,6 +299,9 @@ func (r *Runtime) SaveAndApplyConfig(cfg config.AppConfig) error {
 		if err := r.Connectivity.ConnectionTransport.Apply(cfg.Connection); err != nil {
 			return err
 		}
+		if r.Connectivity.Radio != nil {
+			r.Connectivity.Radio.RetryNow()
+		}
 	} else if !connectionChanged {
 		slog.Debug("transport apply skipped: connection config unchanged")
 	}

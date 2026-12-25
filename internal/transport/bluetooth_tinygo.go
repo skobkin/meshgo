@@ -1,10 +1,11 @@
+//go:build !linux
+
 package transport
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime"
 	"strings"
 	"time"
 
@@ -14,7 +15,6 @@ import (
 
 const (
 	defaultBluetoothReadBufferSize = 4096
-	defaultBluetoothDiscoverWait   = 12 * time.Second
 	defaultBluetoothSubscribeWait  = 8 * time.Second
 )
 
@@ -46,14 +46,6 @@ func (d *tinygoBluetoothDialer) Dial(ctx context.Context) (bluetoothLink, error)
 
 	logger.Debug("connecting device")
 	device, err := adapter.Connect(addr, bluetooth.ConnectionParams{})
-	if err != nil && shouldRetryBluetoothConnectWithDiscovery(err) {
-		logger.Info("direct connect failed, trying discovery fallback", "error", err)
-		if discoverErr := discoverBluetoothDevice(ctx, adapter, addr); discoverErr != nil {
-			return nil, fmt.Errorf("connect bluetooth device %q: %w", d.address, errors.Join(err, fmt.Errorf("discovery failed: %w", discoverErr)))
-		}
-		logger.Debug("retrying device connect after discovery")
-		device, err = adapter.Connect(addr, bluetooth.ConnectionParams{})
-	}
 	if err != nil {
 		return nil, fmt.Errorf("connect bluetooth device %q: %w", d.address, err)
 	}
@@ -190,80 +182,6 @@ func readBluetoothCharacteristic(char bluetooth.DeviceCharacteristic, bufferSize
 	return payload, nil
 }
 
-func shouldRetryBluetoothConnectWithDiscovery(err error) bool {
-	if err == nil || runtime.GOOS != "linux" {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	if bluetoothutil.IsDBusErrorName(err, "org.freedesktop.DBus.Error.UnknownMethod") {
-		return strings.Contains(msg, "org.freedesktop.dbus.properties") &&
-			strings.Contains(msg, "method \"get\"")
-	}
-
-	return strings.Contains(msg, "org.freedesktop.dbus.properties") &&
-		strings.Contains(msg, "method \"get\"") &&
-		strings.Contains(msg, "doesn't exist")
-}
-
-func discoverBluetoothDevice(ctx context.Context, adapter *bluetooth.Adapter, target bluetooth.Address) error {
-	logger := transportLogger("bluetooth", "target", target.String())
-	logger.Info("starting device discovery fallback")
-	if err := bluetoothutil.StopScan(adapter); err != nil {
-		logger.Warn("failed to reset scan state before discovery", "error", err)
-
-		return fmt.Errorf("reset bluetooth scan state: %w", err)
-	}
-
-	scanCtx := ctx
-	if _, hasDeadline := scanCtx.Deadline(); !hasDeadline {
-		var cancel context.CancelFunc
-		scanCtx, cancel = context.WithTimeout(scanCtx, defaultBluetoothDiscoverWait)
-		defer cancel()
-	}
-
-	foundCh := make(chan struct{}, 1)
-	scanErrCh := make(chan error, 1)
-	go func() {
-		scanErrCh <- adapter.Scan(func(_ *bluetooth.Adapter, result bluetooth.ScanResult) {
-			if result.Address.MAC != target.MAC {
-				return
-			}
-			select {
-			case foundCh <- struct{}{}:
-			default:
-			}
-			_ = adapter.StopScan()
-		})
-	}()
-
-	found := false
-	select {
-	case <-foundCh:
-		found = true
-		logger.Info("target device discovered")
-	case <-scanCtx.Done():
-		logger.Warn("device discovery timed out or canceled", "error", scanCtx.Err())
-		_ = bluetoothutil.StopScan(adapter)
-	}
-
-	scanErr := <-scanErrCh
-	if scanErr = bluetoothutil.NormalizeScanError(scanErr); scanErr != nil {
-		logger.Warn("device discovery scan failed", "error", scanErr)
-
-		return fmt.Errorf("scan bluetooth devices: %w", scanErr)
-	}
-
-	if !found {
-		logger.Warn("target device not discovered")
-
-		return fmt.Errorf("device %q was not discovered; pair it in OS Bluetooth settings and keep it nearby", target.String())
-	}
-
-	logger.Info("device discovery completed")
-
-	return nil
-}
-
 func characteristicUUIDs(chars []bluetooth.DeviceCharacteristic) []bluetooth.UUID {
 	uuids := make([]bluetooth.UUID, 0, len(chars))
 	for _, char := range chars {
@@ -364,4 +282,13 @@ func enableBluetoothNotificationsWithTimeout(
 
 		return fmt.Errorf("timed out after %s", wait)
 	}
+}
+
+func parseBluetoothAddress(address string) (bluetooth.Address, error) {
+	mac, err := bluetooth.ParseMAC(strings.ToUpper(address))
+	if err != nil {
+		return bluetooth.Address{}, fmt.Errorf("invalid bluetooth address %q: %w", address, err)
+	}
+
+	return bluetooth.Address{MACAddress: bluetooth.MACAddress{MAC: mac}}, nil
 }

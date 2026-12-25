@@ -1,11 +1,10 @@
+//go:build !linux
+
 package transport
 
 import (
-	"fmt"
-	"runtime"
 	"testing"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/skobkin/meshgo/internal/bluetoothutil"
 	"tinygo.org/x/bluetooth"
 )
@@ -19,17 +18,6 @@ func TestResolveBluetoothAdapter(t *testing.T) {
 	}
 	if got := bluetoothutil.ResolveAdapter("hci1"); got == nil {
 		t.Fatalf("expected adapter for explicit id, got nil")
-	}
-}
-
-func TestShouldRetryBluetoothConnectWithDiscovery(t *testing.T) {
-	err := dbus.NewError("org.freedesktop.DBus.Error.UnknownMethod", []interface{}{
-		`Method "Get" with signature "ss" on interface "org.freedesktop.DBus.Properties" doesn't exist`,
-	})
-	got := shouldRetryBluetoothConnectWithDiscovery(fmt.Errorf("wrapped: %w", err))
-	want := runtime.GOOS == "linux"
-	if got != want {
-		t.Fatalf("unexpected retry decision: got=%v want=%v", got, want)
 	}
 }
 

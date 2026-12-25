@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -183,7 +184,7 @@ func waitForInitialDrain(t *testing.T, node *fakeBluetoothNode) {
 	})
 }
 
-func TestParseBluetoothAddress(t *testing.T) {
+func TestValidateBluetoothAddress(t *testing.T) {
 	tests := []struct {
 		name    string
 		input   string
@@ -196,7 +197,7 @@ func TestParseBluetoothAddress(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		_, err := parseBluetoothAddress(tc.input)
+		err := validateBluetoothAddress(strings.TrimSpace(tc.input))
 		if tc.wantErr && err == nil {
 			t.Fatalf("%s: expected error, got nil", tc.name)
 		}
@@ -352,4 +353,53 @@ func TestBluetoothTransportReconnectsAfterLostLink(t *testing.T) {
 	}
 	defer func() { _ = tr.Close() }()
 	expectFrames(t, tr, frames)
+}
+
+func TestBluetoothTransportCloseCancelsConnect(t *testing.T) {
+	started := make(chan struct{})
+	cleaned := make(chan struct{})
+	tr := newTestBluetoothTransport(func(ctx context.Context) (bluetoothLink, error) {
+		close(started)
+		<-ctx.Done()
+		time.Sleep(50 * time.Millisecond) // disconnecting takes a while
+		close(cleaned)
+
+		return nil, ctx.Err()
+	})
+	result := make(chan error, 1)
+	go func() { result <- tr.Connect(t.Context()) }()
+	<-started
+
+	if err := tr.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	select {
+	case <-cleaned:
+	default:
+		t.Fatal("close returned before the attempt cleaned up")
+	}
+	if err := <-result; !errors.Is(err, errBluetoothTransportClosed) {
+		t.Fatalf("unexpected connect error: %v", err)
+	}
+}
+
+func TestBluetoothTransportClosesLinkOpenedAfterCancel(t *testing.T) {
+	node := newFakeBluetoothNode()
+	started := make(chan struct{})
+	tr := newTestBluetoothTransport(func(ctx context.Context) (bluetoothLink, error) {
+		close(started)
+		<-ctx.Done()
+
+		return node, nil
+	})
+	result := make(chan error, 1)
+	go func() { result <- tr.Connect(t.Context()) }()
+	<-started
+	_ = tr.Close()
+	if err := <-result; err == nil {
+		t.Fatal("canceled connect succeeded")
+	}
+	if _, closes := node.stats(); closes != 1 {
+		t.Fatalf("link closed %d times, want 1", closes)
+	}
 }
