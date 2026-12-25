@@ -77,6 +77,45 @@ func TestServiceAsksAgainWhenSetChannelIsProcessedLate(t *testing.T) {
 	})
 }
 
+// heldCodec holds full requests after they are encoded, until release is closed.
+type heldCodec struct {
+	*MeshtasticCodec
+	release chan struct{}
+}
+
+func (c heldCodec) EncodeWantConfig() ([]byte, uint32, error) {
+	payload, id, err := c.MeshtasticCodec.EncodeWantConfig()
+	<-c.release
+
+	return payload, id, err
+}
+
+func TestServiceAcceptsARequestWrittenJustAfterTheSetChannelReport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := newFakeNode()
+		node.answersHeartbeats = true
+		node.onWantConfig = downloadAB
+		run := startSynced(t, node, &fakeSync{})
+		synctest.Wait()
+		id := setChannel(t, run)
+
+		// The report comes while the request is being made, so it isn't counted yet.
+		release := make(chan struct{})
+		run.svc.codec = heldCodec{MeshtasticCodec: run.svc.codec.(*MeshtasticCodec), release: release}
+		run.svc.RequestFullConfig()
+		synctest.Wait()
+		node.acknowledge(id)
+		synctest.Wait()
+		close(release)
+		synctest.Wait()
+
+		expectSend(t, run, "channel:0", 0, nil)
+		if requests := node.sent(); len(requests) != 2 {
+			t.Fatalf("requests: %+v", requests)
+		}
+	})
+}
+
 func TestServiceDownloadsOnceAfterAnAcknowledgedSave(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		node := newFakeNode()

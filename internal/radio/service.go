@@ -581,14 +581,13 @@ func (s *Service) sendWantConfig(ctx context.Context) error {
 	if s.fullDownloadDone.Load() && !s.download.needsFull() {
 		encode = s.codec.EncodeWantConfigOnly
 	}
-	epoch := s.channels.epoch.Load()
 	payload, id, err := encode()
 	if err != nil {
 		return err
 	}
 	// Before writing, so that a quick reply can't come first. A failed write is
 	// repeated like a lost request.
-	s.download.requested(id, epoch)
+	s.download.requested(id, &s.channels.epoch)
 	writeCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	if err := s.transport.WriteFrame(writeCtx, payload); err != nil {

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -595,12 +596,12 @@ func TestDownloadStateKeepsARequestMadeBeforeCompletion(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var d downloadState
 		d.reset()
-		d.requested(configOnlyWantConfigID, 1)
+		d.requested(configOnlyWantConfigID, new(atomic.Uint64))
 		number, _, ok := d.answered(configOnlyWantConfigID)
 		if !ok {
 			t.Fatal("the request is not answered")
 		}
-		d.requested(configOnlyWantConfigID, 2)
+		d.requested(configOnlyWantConfigID, new(atomic.Uint64))
 		d.completed(number)
 		time.Sleep(initialRepeatWait)
 		if !d.repeatDue() {
@@ -621,7 +622,7 @@ func TestDownloadStateKeepsAFullRequestWhichIsNotWrittenYet(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var d downloadState
 		d.reset()
-		d.requested(configOnlyWantConfigID, 1)
+		d.requested(configOnlyWantConfigID, new(atomic.Uint64))
 		number, _, _ := d.answered(configOnlyWantConfigID)
 		d.requireFull()
 		// The answer which was being handled, and one which arrives later.

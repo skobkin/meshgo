@@ -2,6 +2,7 @@ package radio
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -40,14 +41,16 @@ func (d *downloadState) reset() {
 	d.id = 0
 }
 
-// requested records a request which is about to be written.
-func (d *downloadState) requested(id uint32, epoch uint64) {
+// requested records a request which is about to be written. It reads the epoch
+// under the lock, so that whoever starts a new epoch and then finds the request
+// not counted yet can rely on it to belong to that epoch.
+func (d *downloadState) requested(id uint32, epoch *atomic.Uint64) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.pending = true
 	d.lastActivity = time.Now()
 	d.id = id
-	d.epoch = epoch
+	d.epoch = epoch.Load()
 	d.number++
 	d.requests++
 }
