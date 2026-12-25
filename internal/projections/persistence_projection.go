@@ -21,6 +21,13 @@ type HistoryLimitsProvider interface {
 	IdentityHistoryLimit() int
 }
 
+// ChatKeyResolver tells where the history of a chat key is now.
+type ChatKeyResolver interface {
+	ResolveChatKey(key string, revision uint64) (string, string)
+}
+
+// StartPersistenceProjection writes what is published on the bus to the database.
+// A nil keys leaves every message under the chat key it was published with.
 func StartPersistenceProjection(
 	ctx context.Context,
 	b bus.MessageBus,
@@ -31,12 +38,12 @@ func StartPersistenceProjection(
 	historyLimits HistoryLimitsProvider,
 	chatRepo domain.ChatRepository,
 	msgRepo domain.MessageRepository,
+	keys ChatKeyResolver,
 	tracerouteRepo domain.TracerouteRepository,
 ) {
 	coreSub := b.Subscribe(bus.TopicNodeCore)
 	positionSub := b.Subscribe(bus.TopicNodePosition)
 	telemetrySub := b.Subscribe(bus.TopicNodeTelemetry)
-	channelSub := b.Subscribe(bus.TopicChannels)
 	textSub := b.Subscribe(bus.TopicTextMessage)
 	statusSub := b.Subscribe(bus.TopicMessageStatus)
 	var tracerouteSub bus.Subscription
@@ -126,34 +133,6 @@ func StartPersistenceProjection(
 	}()
 
 	go func() {
-		defer b.Unsubscribe(channelSub, bus.TopicChannels)
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case raw, ok := <-channelSub:
-				if !ok {
-					return
-				}
-				channels, ok := raw.(domain.ChannelList)
-				if !ok {
-					continue
-				}
-				for _, ch := range channels.Items {
-					chat := domain.Chat{
-						Key:   domain.ChatKeyForChannel(ch.Index),
-						Title: ch.Title,
-						Type:  domain.ChatTypeChannel,
-					}
-					queue.Enqueue("upsert_channel_chat", func(writeCtx context.Context) error {
-						return chatRepo.Upsert(writeCtx, chat)
-					})
-				}
-			}
-		}
-	}()
-
-	go func() {
 		defer b.Unsubscribe(textSub, bus.TopicTextMessage)
 		for {
 			select {
@@ -169,18 +148,21 @@ func StartPersistenceProjection(
 				}
 				copyMsg := msg
 				queue.Enqueue("insert_message", func(writeCtx context.Context) error {
-					_, err := msgRepo.Insert(writeCtx, copyMsg)
+					// Resolved on the writer, where the channels are moved too: the
+					// message may have been waiting since before a move.
+					msg, title := resolveChat(keys, copyMsg)
+					_, err := msgRepo.Insert(writeCtx, msg)
 					if err != nil {
 						return err
 					}
 					chat := domain.Chat{
-						Key:       copyMsg.ChatKey,
-						Type:      domain.ChatTypeForKey(copyMsg.ChatKey),
-						Title:     copyMsg.ChatKey,
-						UpdatedAt: copyMsg.At,
+						Key:       msg.ChatKey,
+						Type:      domain.ChatTypeForKey(msg.ChatKey),
+						Title:     title,
+						UpdatedAt: msg.At,
 					}
-					if copyMsg.Direction == domain.MessageDirectionOut {
-						chat.LastSentByMeAt = copyMsg.At
+					if msg.Direction == domain.MessageDirectionOut {
+						chat.LastSentByMeAt = msg.At
 					}
 
 					return chatRepo.Upsert(writeCtx, chat)
@@ -247,6 +229,21 @@ func StartPersistenceProjection(
 			}
 		}()
 	}
+}
+
+// resolveChat returns msg under the chat key which holds its history now, and
+// the title to give that chat if it has none.
+func resolveChat(keys ChatKeyResolver, msg domain.ChatMessage) (domain.ChatMessage, string) {
+	if keys == nil {
+		return msg, msg.ChatKey
+	}
+	key, title := keys.ResolveChatKey(msg.ChatKey, msg.ChatRevision)
+	msg.ChatKey = key
+	if title == "" || domain.IsDMKey(key) {
+		title = key
+	}
+
+	return msg, title
 }
 
 func stringFromUint32(v uint32) string {

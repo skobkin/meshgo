@@ -426,6 +426,42 @@ func TestNotificationServiceUpdateAvailableRespectsSettingsAndForeground(t *test
 	}
 }
 
+func TestNotificationServiceNamesTheChannelOfALateMessage(t *testing.T) {
+	messageBus := newTestMessageBus(t)
+	chatStore := domain.NewChatStore()
+	known := []domain.ChannelSlot{{Index: 0, Title: "A", Token: "a"}, {Index: 1, Title: "B", Token: "b"}}
+	swapped := domain.ChannelSet{Comparable: true, Slots: []domain.ChannelSlot{
+		{Index: 0, Title: "B", Token: "b"}, {Index: 1, Title: "A", Token: "a"},
+	}}
+	chatStore.ApplyChannelPlan(domain.PlanChannelMoves(nil, domain.ChannelSet{Comparable: true, Slots: known}, nil))
+	chatStore.ApplyChannelPlan(domain.PlanChannelMoves(known, swapped, chatStore.ChatListSorted()))
+
+	sender := newCollectingNotificationSender()
+	service := NewNotificationService(
+		messageBus,
+		chatStore,
+		domain.NewNodeStore(),
+		config.Default,
+		func() bool { return false },
+		sender,
+		nil,
+	)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	service.Start(ctx)
+
+	// Received on slot 1 before the swap, delivered after it.
+	messageBus.Publish(bus.TopicTextMessage, domain.ChatMessage{
+		ChatKey:   domain.ChatKeyForChannel(1),
+		Direction: domain.MessageDirectionIn,
+		Body:      "hi",
+	})
+
+	if got := sender.waitForCount(t, 1)[0].Title; got != "#B" {
+		t.Fatalf("expected title #B, got %q", got)
+	}
+}
+
 func newTestMessageBus(t *testing.T) *bus.PubSubBus {
 	t.Helper()
 

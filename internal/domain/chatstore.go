@@ -47,7 +47,6 @@ func (s *ChatStore) Load(chats []Chat, messages map[string][]ChatMessage) {
 func (s *ChatStore) Start(ctx context.Context, b bus.MessageBus) {
 	textSub := b.Subscribe(bus.TopicTextMessage)
 	statusSub := b.Subscribe(bus.TopicMessageStatus)
-	channelsSub := b.Subscribe(bus.TopicChannels)
 
 	go func() {
 		defer b.Unsubscribe(textSub, bus.TopicTextMessage)
@@ -83,33 +82,6 @@ func (s *ChatStore) Start(ctx context.Context, b bus.MessageBus) {
 					continue
 				}
 				s.UpdateMessageStatusByDeviceID(update.DeviceMessageID, update.Status, update.Reason)
-			}
-		}
-	}()
-
-	go func() {
-		defer b.Unsubscribe(channelsSub, bus.TopicChannels)
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case msg, ok := <-channelsSub:
-				if !ok {
-					return
-				}
-				channels, ok := msg.(ChannelList)
-				if !ok {
-					continue
-				}
-				now := time.Now()
-				for _, ch := range channels.Items {
-					key := ChatKeyForChannel(ch.Index)
-					title := strings.TrimSpace(ch.Title)
-					if title == "" {
-						title = key
-					}
-					s.UpsertChat(Chat{Key: key, Title: title, Type: ChatTypeChannel, UpdatedAt: now})
-				}
 			}
 		}
 	}()

@@ -149,7 +149,7 @@ func (s *NotificationService) handleIncomingMessage(msg domain.ChatMessage) {
 	}
 
 	titlePrefix := "#"
-	titleSubject := s.chatTitle(msg.ChatKey)
+	titleSubject := s.chatTitle(msg)
 	if chatTypeForNotification(msg.ChatKey) == domain.ChatTypeDM {
 		titlePrefix = "@"
 		titleSubject = senderName
@@ -298,8 +298,18 @@ func (s *NotificationService) senderNameForMessage(msg domain.ChatMessage) strin
 	return ""
 }
 
-func (s *NotificationService) chatTitle(chatKey string) string {
-	return domain.ChatTitleByKey(s.chatStore, chatKey)
+// chatTitle names the chat which msg is filed under, which is another one than
+// its key says if the channels have moved since.
+func (s *NotificationService) chatTitle(msg domain.ChatMessage) string {
+	if s.chatStore == nil {
+		return domain.ChatTitleByKey(nil, msg.ChatKey)
+	}
+	key, title := s.chatStore.ResolveChatKey(msg.ChatKey, msg.ChatRevision)
+	if title := strings.TrimSpace(title); title != "" {
+		return title
+	}
+
+	return domain.ChatTitleByKey(s.chatStore, key)
 }
 
 func (s *NotificationService) send(notification notifications.Payload) {

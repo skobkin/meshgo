@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -20,6 +21,7 @@ import (
 	"github.com/skobkin/meshgo/internal/projections"
 	"github.com/skobkin/meshgo/internal/radio"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
+	"github.com/skobkin/meshgo/internal/transport"
 )
 
 const (
@@ -109,8 +111,6 @@ func run() error {
 	nodePositionRepo := persistence.NewNodePositionRepo(db)
 	nodeTelemetryRepo := persistence.NewNodeTelemetryRepo(db)
 	chatRepo := persistence.NewChatRepo(db)
-	msgRepo := persistence.NewMessageRepo(db)
-	tracerouteRepo := persistence.NewTracerouteRepo(db)
 
 	nodesCore, err := nodeCoreRepo.ListSortedByLastHeard(ctx)
 	if err != nil {
@@ -134,39 +134,15 @@ func run() error {
 	b := bus.New(logMgr.Logger("bus"))
 	defer b.Close()
 
-	nodeStore := domain.NewNodeStore()
-	chatStore := domain.NewChatStore()
-	if err := domain.LoadStoresFromRepositories(ctx, nodeStore, chatStore, nodeCoreRepo, nodePositionRepo, nodeTelemetryRepo, chatRepo, msgRepo); err != nil {
-		return fmt.Errorf("bootstrap stores: %w", err)
-	}
-	nodeStore.Start(ctx, b)
-	chatStore.Start(ctx, b)
-
-	writer := persistence.NewWriterQueue(logMgr.Logger("persistence"), 256)
-	writer.Start(ctx)
-	projections.StartPersistenceProjection(
-		ctx,
-		b,
-		writer,
-		nodeCoreRepo,
-		nodePositionRepo,
-		nodeTelemetryRepo,
-		debugHistoryLimitsProvider{},
-		chatRepo,
-		msgRepo,
-		tracerouteRepo,
-	)
-
-	codec, err := radio.NewMeshtasticCodec()
-	if err != nil {
-		return fmt.Errorf("initialize meshtastic codec: %w", err)
-	}
-
 	connTransport, err := app.NewTransportForConnection(cfg.Connection)
 	if err != nil {
 		return fmt.Errorf("create transport: %w", err)
 	}
-	radioService := radio.NewService(logMgr.Logger("radio"), b, connTransport, codec)
+	session, err := newSession(ctx, logMgr, db, b, connTransport)
+	if err != nil {
+		return err
+	}
+	nodeStore, chatStore, radioService := session.nodes, session.chats, session.radio
 	initialDecodedSub := b.Subscribe(bus.TopicRadioFrom)
 	initialConnSub := b.Subscribe(bus.TopicConnStatus)
 	initialRawInSub := b.Subscribe(bus.TopicRawFrameIn)
@@ -214,6 +190,65 @@ func run() error {
 	<-ctx.Done()
 
 	return nil
+}
+
+// session is what the tool runs against a node. It writes to the app's database.
+type session struct {
+	nodes *domain.NodeStore
+	chats *domain.ChatStore
+	radio *radio.Service
+}
+
+// newSession wires the radio service, which the caller starts, to the database.
+func newSession(
+	ctx context.Context,
+	logMgr *logging.Manager,
+	db *sql.DB,
+	b bus.MessageBus,
+	connTransport transport.Transport,
+) (*session, error) {
+	nodeCoreRepo := persistence.NewNodeCoreRepo(db)
+	nodePositionRepo := persistence.NewNodePositionRepo(db)
+	nodeTelemetryRepo := persistence.NewNodeTelemetryRepo(db)
+	chatRepo := persistence.NewChatRepo(db)
+	msgRepo := persistence.NewMessageRepo(db)
+	tracerouteRepo := persistence.NewTracerouteRepo(db)
+
+	nodeStore := domain.NewNodeStore()
+	chatStore := domain.NewChatStore()
+	if err := domain.LoadStoresFromRepositories(ctx, nodeStore, chatStore, nodeCoreRepo, nodePositionRepo, nodeTelemetryRepo, chatRepo, msgRepo); err != nil {
+		return nil, fmt.Errorf("bootstrap stores: %w", err)
+	}
+	nodeStore.Start(ctx, b)
+	chatStore.Start(ctx, b)
+
+	writer := persistence.NewWriterQueue(logMgr.Logger("persistence"), 256)
+	writer.Start(ctx)
+	projections.StartPersistenceProjection(
+		ctx,
+		b,
+		writer,
+		nodeCoreRepo,
+		nodePositionRepo,
+		nodeTelemetryRepo,
+		debugHistoryLimitsProvider{},
+		chatRepo,
+		msgRepo,
+		chatStore,
+		tracerouteRepo,
+	)
+
+	codec, err := radio.NewMeshtasticCodec()
+	if err != nil {
+		return nil, fmt.Errorf("initialize meshtastic codec: %w", err)
+	}
+
+	// The same hook as in the app: without it new messages would be filed by their
+	// slot under the channel list the app has last seen.
+	channelSync := app.NewChannelSync(logMgr.Logger("channels"), writer, persistence.NewChannelRepo(db), chatStore)
+	radioService := radio.NewService(logMgr.Logger("radio"), b, connTransport, codec, radio.WithChannelSync(channelSync))
+
+	return &session{nodes: nodeStore, chats: chatStore, radio: radioService}, nil
 }
 
 func waitForInitialConfig(ctx context.Context, logger *slog.Logger, decodedSub, connSub, rawInSub, rawOutSub bus.Subscription, timeout time.Duration) error {

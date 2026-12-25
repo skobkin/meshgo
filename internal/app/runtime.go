@@ -58,6 +58,7 @@ type RuntimePersistence struct {
 	NodeIdentityHistory *persistence.NodeIdentityHistoryRepo
 	ChatRepo            *persistence.ChatRepo
 	MessageRepo         *persistence.MessageRepo
+	ChannelRepo         *persistence.ChannelRepo
 	TracerouteRepo      *persistence.TracerouteRepo
 	WriterQueue         *persistence.WriterQueue
 }
@@ -126,6 +127,7 @@ func Initialize(parent context.Context) (*Runtime, error) {
 	rt.Persistence.NodeIdentityHistory = persistence.NewNodeIdentityHistoryRepo(db)
 	rt.Persistence.ChatRepo = persistence.NewChatRepo(db)
 	rt.Persistence.MessageRepo = persistence.NewMessageRepo(db)
+	rt.Persistence.ChannelRepo = persistence.NewChannelRepo(db)
 	rt.Persistence.TracerouteRepo = persistence.NewTracerouteRepo(db)
 
 	nodeStore := domain.NewNodeStore()
@@ -173,6 +175,7 @@ func Initialize(parent context.Context) (*Runtime, error) {
 		newHistoryLimitsProvider(rt.CurrentConfig),
 		rt.Persistence.ChatRepo,
 		rt.Persistence.MessageRepo,
+		chatStore,
 		rt.Persistence.TracerouteRepo,
 	)
 
@@ -191,7 +194,11 @@ func Initialize(parent context.Context) (*Runtime, error) {
 	}
 	rt.Connectivity.ConnectionTransport = connTransport
 
-	rt.Connectivity.Radio = radio.NewService(logMgr.Logger("radio"), b, rt.Connectivity.ConnectionTransport, codec)
+	channelSync := NewChannelSync(logMgr.Logger("channels"), writerQueue, rt.Persistence.ChannelRepo, chatStore)
+	channelSync.selected = rt
+	rt.Connectivity.Radio = radio.NewService(
+		logMgr.Logger("radio"), b, rt.Connectivity.ConnectionTransport, codec, radio.WithChannelSync(channelSync),
+	)
 	rt.Connectivity.Radio.Start(ctx)
 	rt.Connectivity.Traceroute = NewTracerouteService(
 		b,
@@ -434,8 +441,8 @@ func (r *Runtime) DeleteChat(chatKey string) error {
 	if r.Domain.ChatStore != nil {
 		r.Domain.ChatStore.DeleteChat(chatKey)
 	}
-	if err := r.clearLastSelectedChat(chatKey); err != nil {
-		return err
+	if err := r.replaceSelectedChat(chatKey, ""); err != nil {
+		return fmt.Errorf("clear last selected chat: %w", err)
 	}
 
 	slog.Info("chat deleted", "trigger", "user_action", "chat_key", chatKey)
@@ -443,18 +450,19 @@ func (r *Runtime) DeleteChat(chatKey string) error {
 	return nil
 }
 
-func (r *Runtime) clearLastSelectedChat(chatKey string) error {
+// replaceSelectedChat selects next if the selected chat is still current.
+func (r *Runtime) replaceSelectedChat(current, next string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if strings.TrimSpace(r.Core.Config.UI.LastSelectedChat) != chatKey {
+	if strings.TrimSpace(r.Core.Config.UI.LastSelectedChat) != current {
 		return nil
 	}
 
 	cfg := r.Core.Config
-	cfg.UI.LastSelectedChat = ""
+	cfg.UI.LastSelectedChat = next
 	if err := config.Save(r.Core.Paths.ConfigFile, cfg); err != nil {
-		return fmt.Errorf("clear last selected chat: %w", err)
+		return err
 	}
 	r.Core.Config = cfg
 
@@ -476,6 +484,10 @@ func (r *Runtime) ClearDatabase() error {
 	slog.Info("database tables cleared")
 	r.resetInMemoryStores()
 	slog.Info("in-memory stores cleared", "trigger", "database_clear")
+	// Channel chats and nodes come only with a download.
+	if r.Connectivity.Radio != nil {
+		r.Connectivity.Radio.RequestFullConfig()
+	}
 
 	return nil
 }
