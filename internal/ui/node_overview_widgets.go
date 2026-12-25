@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/color"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -134,6 +135,38 @@ func (e *overviewEnum) MouseOut() { e.manager.Hide(e) }
 
 func (e *overviewEnum) CreateRenderer() fyne.WidgetRenderer {
 	return widget.NewSimpleRenderer(newOverviewTight(e.label))
+}
+
+// overviewClickGuard takes the taps on a dialog that has just opened. A node opens
+// on the first click, so the second one of a double click would press whatever
+// the dialog has under the pointer.
+type overviewClickGuard struct {
+	widget.BaseWidget
+
+	until time.Time
+}
+
+var _ fyne.Tappable = (*overviewClickGuard)(nil)
+
+func newOverviewClickGuard() *overviewClickGuard {
+	g := &overviewClickGuard{}
+	g.ExtendBaseWidget(g)
+
+	return g
+}
+
+// start guards for as long as a second click counts as a double one.
+func (g *overviewClickGuard) start() {
+	g.until = time.Now().Add(fyne.CurrentApp().Driver().DoubleTapDelay())
+}
+
+// Visible needs no timer: it is asked on every click, and nothing is drawn.
+func (g *overviewClickGuard) Visible() bool { return time.Now().Before(g.until) }
+
+func (g *overviewClickGuard) Tapped(*fyne.PointEvent) {}
+
+func (g *overviewClickGuard) CreateRenderer() fyne.WidgetRenderer {
+	return widget.NewSimpleRenderer(container.NewWithoutLayout())
 }
 
 // overviewLine is a separator in the cards' border color; the theme's separator

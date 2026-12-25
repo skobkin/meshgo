@@ -68,6 +68,9 @@ func showNodeOverviewModal(
 	stop = stopFn
 	modal = widget.NewModalPopUp(content, window.Canvas())
 	modal.Resize(fyne.NewSize(overviewDialogWidth, overviewDialogHeight))
+	if view, ok := content.(*nodeOverview); ok {
+		view.clickGuard.start()
+	}
 	modal.Show()
 	removeEscape = addOverviewEscape(window.Canvas(), window.Canvas().Overlays().Top(), closeOverview)
 }

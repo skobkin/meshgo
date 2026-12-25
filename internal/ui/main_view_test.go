@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -683,5 +684,68 @@ func TestMainViewNodeRowOpensOverviewAndReturnsFocus(t *testing.T) {
 	key(fyne.KeyReturn)
 	if overlays() != 1 || !slices.Contains(renderedTexts(window.Canvas().Overlays().Top()), "second") {
 		t.Errorf("Down and Enter didn't open the second node: %v", renderedTexts(window.Canvas().Overlays().Top()))
+	}
+}
+
+func TestMainViewDoubleClickOnANodeOnlyOpensItsOverview(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	app := fynetest.NewApp()
+	t.Cleanup(app.Quit)
+
+	window := app.NewWindow("main")
+	nodeStore := domain.NewNodeStore()
+	for i := range 20 {
+		nodeStore.Upsert(domain.Node{
+			NodeID: fmt.Sprintf("!%08x", i+1), LastHeardAt: time.Now().Add(-time.Duration(i) * time.Minute),
+		})
+	}
+	chatStore := domain.NewChatStore()
+	view := buildMainView(
+		RuntimeDependencies{
+			Data: DataDependencies{
+				Config:      config.Default(),
+				Paths:       meshapp.Paths{MapTilesDir: t.TempDir()},
+				ChatStore:   chatStore,
+				NodeStore:   nodeStore,
+				LocalNodeID: func() string { return "" },
+			},
+		},
+		window,
+		app.Settings().ThemeVariant(),
+		busmsg.ConnectionStatus{},
+		fyneupdate.SelfUpdate{},
+	)
+	window.SetContent(view.content())
+	window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
+	view.sidebar.SwitchTab("Nodes")
+	chatsTab := view.rightStack.Objects[0]
+
+	// A row is here, and the Chat button of the dialog over it.
+	at := fyne.NewPos(820, 600)
+	fynetest.TapCanvas(window.Canvas(), at)
+	overviews := overviewFind[*nodeOverview](window.Canvas().Overlays().Top())
+	if len(overviews) != 1 {
+		t.Fatalf("the click opened %d overviews", len(overviews))
+	}
+	// However slow the machine is, the second click comes in time.
+	overviews[0].clickGuard.until = time.Now().Add(time.Minute)
+	fynetest.TapCanvas(window.Canvas(), at)
+	if got := len(window.Canvas().Overlays().List()); got != 1 || chatsTab.Visible() || len(chatStore.ChatListSorted()) != 0 {
+		t.Fatalf("after a double click: %d overlays, chats shown %t", got, chatsTab.Visible())
+	}
+
+	overviews[0].clickGuard.until = time.Now()
+	fynetest.TapCanvas(window.Canvas(), at)
+	if !chatsTab.Visible() {
+		t.Error("a later click didn't reach the Chat button")
+	}
+}
+
+func TestOverviewDialogStartsItsClickGuard(t *testing.T) {
+	view := newOverviewDialog(t).open()
+	if view.clickGuard.until.IsZero() {
+		t.Error("a new dialog takes the second click of a double click")
 	}
 }

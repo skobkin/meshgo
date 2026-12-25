@@ -156,6 +156,7 @@ type nodeOverview struct {
 	scroll              *container.Scroll
 	tooltips            *fyne.Container
 	tooltipManager      *uiwidgets.HoverTooltipManager
+	clickGuard          *overviewClickGuard
 }
 
 func newNodeOverviewContent(opts nodeOverviewOptions) (fyne.CanvasObject, func()) {
@@ -206,6 +207,7 @@ func newNodeOverview(opts nodeOverviewOptions) *nodeOverview {
 
 	o.tooltips = container.NewWithoutLayout()
 	o.tooltipManager = uiwidgets.NewHoverTooltipManager(o.tooltips)
+	o.clickGuard = newOverviewClickGuard()
 	o.body = newOverviewStack(o.spacing.gap)
 	page := overviewInsetLayout{side: o.spacing.inset, top: o.spacing.inset, bottom: o.spacing.inset}
 	if opts.Host == overviewHostEmbedded {
@@ -548,7 +550,7 @@ func (r *nodeOverviewRenderer) Destroy() {}
 func (r *nodeOverviewRenderer) Objects() []fyne.CanvasObject {
 	o := r.view
 
-	return []fyne.CanvasObject{o.header, o.headerLine, o.scroll, o.footerLine, o.footer, o.tooltips}
+	return []fyne.CanvasObject{o.header, o.headerLine, o.scroll, o.footerLine, o.footer, o.tooltips, o.clickGuard}
 }
 
 // MinSize doesn't depend on the content: the body scrolls.
@@ -571,6 +573,7 @@ func (o *nodeOverview) place(size fyne.Size) {
 		return
 	}
 	o.tooltips.Resize(size)
+	o.clickGuard.Resize(size)
 	width, x := size.Width, float32(0)
 	var headerTop, headerHeight float32
 	if o.opts.Host == overviewHostEmbedded {
