@@ -700,6 +700,9 @@ func mustFindEntryByPlaceholder(t *testing.T, root fyne.CanvasObject, placeholde
 	var found *widget.Entry
 	walkCanvasObjects(root, func(object fyne.CanvasObject) bool {
 		entry, ok := object.(*widget.Entry)
+		if wrapped, isWrapped := object.(*escEntry); isWrapped {
+			entry, ok = &wrapped.Entry, true
+		}
 		if !ok {
 			return false
 		}

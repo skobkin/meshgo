@@ -94,15 +94,16 @@ func newChatsTab(
 	markChatRead(store, readIncomingUpToByKey, selectedKey)
 	unreadByKey = chatUnreadByKey(store, chats, readIncomingUpToByKey)
 	messageView := buildChatMessageView(store.Messages(selectedKey), nodeNameByID, localNodeID)
-	var messageList *widget.List
+	var messageList *escList
 	var chatTitle *widget.Label
-	var entry *widget.Entry
+	var entry *escEntry
 	var tooltipManager *widgets.HoverTooltipManager
 	var replyLabel *widget.Label
 	var replyIndicator *fyne.Container
 	var sendStatusLabel *widget.Label
 	var refreshReplyIndicator func()
 	var ensureReplyShortcut func()
+	var applyComposerState func()
 	pendingScrollChatKey := ""
 	pendingScrollMinCount := 0
 	replyToDeviceMessageID := ""
@@ -112,9 +113,12 @@ func newChatsTab(
 	messageItemHeightByID := make(map[widget.ListItemID]float32)
 	messageItemWidthByID := make(map[widget.ListItemID]float32)
 	clearSelectionOnRefresh := false
+	// Keeps a store refresh from opening a chat again after the user closed it.
+	// Not saved, so a restart opens the last chat.
+	chatClosedByUser := false
 
-	var chatList *widget.List
-	chatList = widget.NewList(
+	var chatList *escList
+	chatList = newEscList(
 		func() int { return len(chats) },
 		func() fyne.CanvasObject {
 			unreadLabel := widget.NewLabel("●")
@@ -212,6 +216,7 @@ func newChatsTab(
 		)
 		tooltipManager.Hide(nil)
 		selectedKey = chats[id].Key
+		chatClosedByUser = false
 		markChatRead(store, readIncomingUpToByKey, selectedKey)
 		unreadByKey = chatUnreadByKey(store, chats, readIncomingUpToByKey)
 		if onChatSelected != nil {
@@ -223,10 +228,11 @@ func newChatsTab(
 		clear(messageItemHeightByID)
 		clear(messageItemWidthByID)
 		refreshReplyIndicator()
+		applyComposerState()
 		chatList.Refresh()
 		messageList.Refresh()
 		chatTitle.SetText(chatDisplayTitle(chats[id], nodeNameByID))
-		scrollMessageListToEnd(messageList, len(messageView.Timeline))
+		scrollMessageListToEnd(&messageList.List, len(messageView.Timeline))
 		ensureReplyShortcut()
 		focusEntry(entry)
 	}
@@ -320,7 +326,7 @@ func newChatsTab(
 		replyShortcutRegistered = true
 	}
 
-	messageList = widget.NewList(
+	messageList = newEscList(
 		func() int { return len(messageView.Timeline) },
 		func() fyne.CanvasObject {
 			quoteText := widget.NewRichTextWithText("")
@@ -492,7 +498,7 @@ func newChatsTab(
 		},
 	)
 
-	entry = widget.NewEntry()
+	entry = newEscEntry()
 	entry.SetPlaceHolder("Type message (max 200 bytes)")
 	counterLabel := widget.NewLabel("0/200 bytes")
 	sendStatusLabel = widget.NewLabel("")
@@ -521,7 +527,7 @@ func newChatsTab(
 	entry.OnChanged = updateCounter
 	isSending := false
 
-	applyComposerState := func() {
+	applyComposerState = func() {
 		canSend := !isSending && selectedKey != "" && sender != nil
 		if canSend {
 			entry.Enable()
@@ -587,6 +593,53 @@ func newChatsTab(
 		}(selectedKey, prepared.body, opts)
 	}
 
+	closeChat := func() {
+		chatsLogger.Debug("closing chat", "chat_key", selectedKey)
+		tooltipManager.Hide(nil)
+		chatClosedByUser = true
+		selectedKey = ""
+		pendingRequestedChatKey = ""
+		pendingScrollChatKey = ""
+		pendingScrollMinCount = 0
+		hoveredReplyTargetDeviceMessageID = ""
+		messageView = buildChatMessageView(nil, nodeNameByID, localNodeID)
+		clear(messageItemHeightByID)
+		clear(messageItemWidthByID)
+		chatTitle.SetText(chatTitleByKey(chats, selectedKey, nodeNameByID))
+		sendStatusLabel.SetText("")
+		applyComposerState()
+		// Without this the list would ignore the next tap on the same row.
+		chatList.UnselectAll()
+		chatList.Refresh()
+		messageList.Refresh()
+		if fyneCanvas := canvasForObject(entry); fyneCanvas != nil {
+			fyneCanvas.Unfocus()
+		}
+	}
+
+	var tab *fyne.Container
+	handleEscape := func() {
+		// A hidden tab keeps its focus, and a dialog keeps the chat behind it.
+		if !tab.Visible() || selectedKey == "" {
+			return
+		}
+		if fyneCanvas := canvasForObject(entry); fyneCanvas != nil && fyneCanvas.Overlays().Top() != nil {
+			return
+		}
+		if replyToDeviceMessageID != "" {
+			clearReplyTarget()
+
+			return
+		}
+		closeChat()
+	}
+	entry.onEscape = handleEscape
+	chatList.onEscape = handleEscape
+	messageList.onEscape = handleEscape
+	if window != nil {
+		addCanvasEscapeHandler(window.Canvas(), handleEscape)
+	}
+
 	entry.OnSubmitted = func(_ string) { sendCurrent() }
 	sendButton.OnTapped = sendCurrent
 
@@ -641,7 +694,7 @@ func newChatsTab(
 		case clearSelectionOnRefresh:
 			nextSelectedKey = ""
 			clearSelectionOnRefresh = false
-		case nextSelectedKey == "" && len(updatedChats) > 0:
+		case nextSelectedKey == "" && !chatClosedByUser && len(updatedChats) > 0:
 			nextSelectedKey = updatedChats[0].Key
 		}
 		if nextSelectedKey != "" && !hasChat(updatedChats, nextSelectedKey) {
@@ -683,8 +736,11 @@ func newChatsTab(
 		unreadByKey = chatUnreadByKey(store, chats, readIncomingUpToByKey)
 		if selectedKey == "" {
 			chatTitle.SetText("No chat selected")
-			entry.SetText("")
-			sendStatusLabel.SetText("")
+			// A closed chat keeps its draft, only a deleted one loses it.
+			if !chatClosedByUser {
+				entry.SetText("")
+				sendStatusLabel.SetText("")
+			}
 			pendingScrollChatKey = ""
 			pendingScrollMinCount = 0
 		} else {
@@ -713,7 +769,7 @@ func newChatsTab(
 				"chat_key", selectedKey,
 				"message_count", len(messageView.Timeline),
 			)
-			scrollMessageListToEnd(messageList, len(messageView.Timeline))
+			scrollMessageListToEnd(&messageList.List, len(messageView.Timeline))
 			pendingScrollChatKey = ""
 			pendingScrollMinCount = 0
 		}
@@ -786,10 +842,12 @@ func newChatsTab(
 		}()
 	}
 
-	return container.New(layout.NewStackLayout(), split, tooltipLayer)
+	tab = container.New(layout.NewStackLayout(), split, tooltipLayer)
+
+	return tab
 }
 
-func focusEntry(entry *widget.Entry) {
+func focusEntry(entry *escEntry) {
 	if entry == nil {
 		return
 	}
