@@ -318,7 +318,7 @@ func (d *bluezDialer) open(ctx context.Context, client *bluez.Client, device *bl
 func (d *bluezDialer) subscribe(ctx context.Context, link *bluezLink) error {
 	d.logger.Debug("waiting for services")
 	if err := runWithTimeout(ctx, d.limits.services, link.device.WaitForServices); err != nil {
-		return describeTimeout(err, "the node didn't list its services in time")
+		return describeTimeout(link.explain(ctx, err), "the node didn't list its services in time")
 	}
 	chars, err := link.device.Characteristics(ctx,
 		bluetoothutil.MeshtasticServiceUUID().String(),
@@ -336,13 +336,13 @@ func (d *bluezDialer) subscribe(ctx context.Context, link *bluezLink) error {
 	// queue of the node.
 	d.logger.Debug("checking access")
 	if _, err := withTimeout(ctx, d.limits.access, fromNum.Read); err != nil {
-		return describeTimeout(&accessCheckError{err: err}, "the node didn't answer in time")
+		return describeTimeout(&accessCheckError{err: link.explain(ctx, err)}, "the node didn't answer in time")
 	}
 	err = runWithTimeout(ctx, d.limits.access, func(ctx context.Context) error {
 		return fromNum.Notify(ctx, link.notify)
 	})
 
-	return describeTimeout(err, "the node didn't answer in time")
+	return describeTimeout(link.explain(ctx, err), "the node didn't answer in time")
 }
 
 func disconnectBluezDevice(ctx context.Context, device *bluez.Device) {
@@ -382,7 +382,8 @@ func (l *bluezLink) Read(ctx context.Context) ([]byte, error) {
 // explain replaces an error caused by a lost connection with the reason of the
 // loss. BlueZ fails running operations a little before it reports the reason.
 func (l *bluezLink) explain(ctx context.Context, err error) error {
-	if err == nil || ctx.Err() != nil || errors.Is(err, bluez.ErrAccessDenied) {
+	if err == nil || ctx.Err() != nil ||
+		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, bluez.ErrAccessDenied) {
 		return err
 	}
 	timer := time.NewTimer(lossReasonTimeout)

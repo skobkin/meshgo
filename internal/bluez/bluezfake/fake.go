@@ -70,6 +70,8 @@ type Node struct {
 	DisconnectDelay time.Duration
 	// Refuse makes the node refuse to give access to its data.
 	Refuse bool
+	// LostBeforeServices makes the connection time out right after it is made.
+	LostBeforeServices bool
 	// LostWhileReading makes the connection time out while FromRadio is read. As in
 	// BlueZ, the read fails before the reason is reported.
 	LostWhileReading bool
@@ -332,6 +334,11 @@ func (n *Node) char(name string) dbus.ObjectPath {
 
 func (s *Service) connect(node *Node) {
 	s.setProperty(node.path, deviceIface, "Connected", true)
+	if node.LostBeforeServices {
+		time.AfterFunc(50*time.Millisecond, func() { s.DropFor(node, ReasonTimeout) })
+
+		return
+	}
 	s.addObject(node.service(), serviceIface, props{
 		"UUID":   dbus.MakeVariant(UUIDs.Service),
 		"Device": dbus.MakeVariant(node.path),

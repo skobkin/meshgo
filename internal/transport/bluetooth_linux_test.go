@@ -90,6 +90,20 @@ func TestBluezTransportReportsWhyLinkWasLostWhileReading(t *testing.T) {
 	_ = tr.Close()
 }
 
+func TestBluezTransportReportsWhyLinkWasLostWhileConnecting(t *testing.T) {
+	service := bluezfake.Start(t)
+	node := newBluezNode()
+	node.PairedWithoutPIN = true
+	node.LostBeforeServices = true
+	service.AddNode(node)
+
+	err := newBluezTransport(defaultBluezLimits).Connect(t.Context())
+	reason := new(bluez.DisconnectError)
+	if !errors.As(err, reason) || reason.Reason != "Timeout" {
+		t.Fatalf("unexpected connect error: %v", err)
+	}
+}
+
 // An error of the node itself must not be delayed or replaced for long.
 func TestBluezLinkKeepsErrorOfLiveConnection(t *testing.T) {
 	want := errors.New("read failed")
