@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/widget"
 
 	updates "github.com/skobkin/go4updates"
@@ -107,7 +106,7 @@ func buildMainView(
 		dep.Actions.OnMapDisplayConfigChanged = mapWidget.applyMapDisplayConfig
 	}
 	nodeSettingsTab := newNodeTabWithOnShow(dep)
-	settingsTab := newSettingsTab(dep, container.NewBorder(nil, nil, nil, connectionPause.button, settingsConnStatus))
+	settingsTab := newSettingsTab(dep, connectionPause.withButton(settingsConnStatus))
 
 	tabContent := map[string]fyne.CanvasObject{
 		"Chats": chatsTab,

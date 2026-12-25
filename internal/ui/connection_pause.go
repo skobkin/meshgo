@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
 
@@ -21,6 +22,7 @@ const connectAgainText = "Connect again"
 // on the UI thread.
 type connectionPauseNotice struct {
 	button  *widget.Button
+	row     *fyne.Container // contains the button
 	window  func() fyne.Window
 	onRetry func()
 
@@ -43,10 +45,21 @@ func newConnectionPauseNotice(dep RuntimeDependencies) *connectionPauseNotice {
 	}
 }
 
+// withButton puts the button next to the connection status.
+func (n *connectionPauseNotice) withButton(status fyne.CanvasObject) fyne.CanvasObject {
+	n.row = container.NewBorder(nil, nil, nil, n.button, status)
+
+	return n.row
+}
+
 // Update shows the notice for a new pause and removes it when connecting goes on.
 // A pause caused by the user needs no explanation.
 func (n *connectionPauseNotice) Update(status busmsg.ConnectionStatus) {
 	setVisible(status.Paused != busmsg.ConnectionPauseNone && n.onRetry != nil, n.button)
+	if n.row != nil {
+		// Fyne doesn't update the layout when a child is shown or hidden.
+		n.row.Refresh()
+	}
 	if status.Paused != busmsg.ConnectionPauseFailed {
 		n.hide()
 

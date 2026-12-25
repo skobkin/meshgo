@@ -269,3 +269,30 @@ func TestBluetoothAdapterEntry(t *testing.T) {
 		t.Fatalf("unexpected adapter %q", form.adapter.id())
 	}
 }
+
+func TestBluetoothNodeDialogLayout(t *testing.T) {
+	skipGUIUnderRace(t)
+	scan := newFakeBluetoothScan()
+	window := fynetest.NewTempWindow(t, widget.NewLabel(""))
+	window.Resize(fyne.NewSize(800, 600))
+	d := scan.show(t, window, nil)
+	scan.onDevice(nearNode)
+	scan.end(t, d, errBluetoothOff)
+
+	driver := fyne.CurrentApp().Driver()
+	var signal *widget.Label
+	for _, object := range fynetest.LaidOutObjects(d.list) {
+		if label, ok := object.(*widget.Label); ok && label.Text == "-50 dBm" {
+			signal = label
+		}
+	}
+	if signal == nil {
+		t.Fatal("the signal is not shown")
+	}
+	right := driver.AbsolutePositionForObject(d.content).X + d.content.Size().Width
+	for name, object := range map[string]fyne.CanvasObject{"signal": signal, "scan again": d.scanAgain, "open settings": d.openSettings} {
+		if end := driver.AbsolutePositionForObject(object).X + object.Size().Width; end > right || object.Size().Width < object.MinSize().Width {
+			t.Errorf("%s ends at %v, the dialog at %v", name, end, right)
+		}
+	}
+}

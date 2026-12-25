@@ -69,6 +69,8 @@ type bluetoothNodeDialog struct {
 	close    context.CancelFunc
 
 	dialog    *dialog.CustomDialog
+	content   *fyne.Container
+	actions   *fyne.Container
 	list      *widget.List
 	status    *widget.Label
 	showAll   *widget.Check
@@ -121,12 +123,9 @@ func showBluetoothNodeDialog(
 	d.choose.Importance = widget.HighImportance
 	d.choose.Disable()
 
-	d.dialog = dialog.NewCustomWithoutButtons("Choose a node", container.NewBorder(
-		nil,
-		container.NewBorder(nil, nil, nil, container.NewHBox(d.openSettings, d.scanAgain, d.showAll), d.status),
-		nil, nil,
-		d.list,
-	), window)
+	d.actions = container.NewHBox(d.showAll, layout.NewSpacer(), d.openSettings, d.scanAgain)
+	d.content = container.NewBorder(d.status, d.actions, nil, nil, d.list)
+	d.dialog = dialog.NewCustomWithoutButtons("Choose a node", d.content, window)
 	d.dialog.SetButtons([]fyne.CanvasObject{widget.NewButton("Cancel", d.dialog.Hide), d.choose})
 	d.dialog.SetOnClosed(d.close)
 	d.dialog.Resize(fyne.NewSize(560, 420))
@@ -138,9 +137,7 @@ func showBluetoothNodeDialog(
 
 // start scans until the time is over or the dialog is closed.
 func (d *bluetoothNodeDialog) start() {
-	d.scanAgain.Hide()
-	d.openSettings.Hide()
-	d.status.SetText(bluetoothNodeScanningStatus)
+	d.showResult(bluetoothNodeScanningStatus, false, false)
 	ctx, cancel := context.WithTimeout(d.ctx, bluetoothNodeScanDuration)
 	d.runAsync(func() {
 		defer cancel()
@@ -168,17 +165,25 @@ func (d *bluetoothNodeDialog) finish(err error) {
 		return
 	}
 	d.refresh()
-	d.scanAgain.Show()
-	setVisible(errors.Is(err, errBluetoothOff), d.openSettings)
+	text := ""
 	switch {
 	case err != nil && !errors.Is(err, context.Canceled):
 		settingsLogger.Warn("Bluetooth scan failed", "error", err)
-		d.status.SetText(sentence(err.Error()))
+		text = sentence(err.Error())
 	case len(d.visible) == 0:
-		d.status.SetText("No nodes found. Check that the node is on, in range and not connected to another device.")
-	default:
-		d.status.SetText("")
+		text = "No nodes found. Check that the node is on, in range and not connected to another device."
 	}
+	d.showResult(text, true, errors.Is(err, errBluetoothOff))
+}
+
+// showResult also updates the layout, which Fyne doesn't do for changed children.
+func (d *bluetoothNodeDialog) showResult(text string, scanAgain, openSettings bool) {
+	d.status.SetText(text)
+	setVisible(text != "", d.status)
+	setVisible(scanAgain, d.scanAgain)
+	setVisible(openSettings, d.openSettings)
+	d.actions.Refresh()
+	d.content.Refresh()
 }
 
 // refresh shows the latest scan results. The selection stays with the device when
@@ -230,10 +235,12 @@ func newBluetoothNodeRow() fyne.CanvasObject {
 
 func updateBluetoothNodeRow(row fyne.CanvasObject, device DiscoveredBluetoothDevice) {
 	var labels []*widget.Label
+	var containers []*fyne.Container
 	var collect func(fyne.CanvasObject)
 	collect = func(object fyne.CanvasObject) {
 		switch object := object.(type) {
 		case *fyne.Container:
+			containers = append(containers, object)
 			for _, child := range object.Objects {
 				collect(child)
 			}
@@ -248,6 +255,10 @@ func updateBluetoothNodeRow(row fyne.CanvasObject, device DiscoveredBluetoothDev
 	labels[0].SetText(bluetoothDeviceName(device))
 	labels[1].SetText(bluetoothSignalText(device.RSSI))
 	labels[2].SetText(device.Address)
+	// The width of the signal text has changed.
+	for _, c := range containers {
+		c.Refresh()
+	}
 }
 
 func bluetoothDeviceName(device DiscoveredBluetoothDevice) string {
