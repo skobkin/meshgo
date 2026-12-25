@@ -279,38 +279,38 @@ func newMapTabWidget(mapWidget *xwidget.Map, localNodeID func() string) *mapTabW
 
 func (t *mapTabWidget) newControlPanel() *fyne.Container {
 	zoomIn := widget.NewButtonWithIcon("", theme.ZoomInIcon(), func() {
-		t.mapWidget.ZoomIn()
 		t.viewState.ZoomIn()
+		t.applyViewState()
 		t.renderMarkers()
 		t.scheduleViewportPersist()
 	})
 	zoomOut := widget.NewButtonWithIcon("", theme.ZoomOutIcon(), func() {
-		t.mapWidget.ZoomOut()
 		t.viewState.ZoomOut()
+		t.applyViewState()
 		t.renderMarkers()
 		t.scheduleViewportPersist()
 	})
 	panNorth := widget.NewButtonWithIcon("", theme.MoveUpIcon(), func() {
-		t.mapWidget.PanNorth()
 		t.viewState.PanNorth()
+		t.applyViewState()
 		t.renderMarkers()
 		t.scheduleViewportPersist()
 	})
 	panSouth := widget.NewButtonWithIcon("", theme.MoveDownIcon(), func() {
-		t.mapWidget.PanSouth()
 		t.viewState.PanSouth()
+		t.applyViewState()
 		t.renderMarkers()
 		t.scheduleViewportPersist()
 	})
 	panWest := widget.NewButtonWithIcon("", theme.NavigateBackIcon(), func() {
-		t.mapWidget.PanWest()
 		t.viewState.PanWest()
+		t.applyViewState()
 		t.renderMarkers()
 		t.scheduleViewportPersist()
 	})
 	panEast := widget.NewButtonWithIcon("", theme.NavigateNextIcon(), func() {
-		t.mapWidget.PanEast()
 		t.viewState.PanEast()
+		t.applyViewState()
 		t.renderMarkers()
 		t.scheduleViewportPersist()
 	})
@@ -779,40 +779,17 @@ func (t *mapTabWidget) panToViewport(target mapViewportState) {
 		"to_x", target.X,
 		"to_y", target.Y,
 	)
-	t.setZoom(target.Zoom)
-	for t.viewState.X < target.X {
-		t.mapWidget.PanEast()
-		t.viewState.PanEast()
-	}
-	for t.viewState.X > target.X {
-		t.mapWidget.PanWest()
-		t.viewState.PanWest()
-	}
-	for t.viewState.Y < target.Y {
-		t.mapWidget.PanSouth()
-		t.viewState.PanSouth()
-	}
-	for t.viewState.Y > target.Y {
-		t.mapWidget.PanNorth()
-		t.viewState.PanNorth()
-	}
+	target.Zoom = max(0, min(mapMaxZoom, target.Zoom))
+	t.viewState = target
+	t.applyViewState()
 }
 
-func (t *mapTabWidget) setZoom(target int) {
-	if target < 0 {
-		target = 0
-	}
-	if target > 19 {
-		target = 19
-	}
-	for t.viewState.Zoom < target {
-		t.mapWidget.ZoomIn()
-		t.viewState.ZoomIn()
-	}
-	for t.viewState.Zoom > target {
-		t.mapWidget.ZoomOut()
-		t.viewState.ZoomOut()
-	}
+// applyViewState puts the map widget exactly at viewState. The widget keeps its own
+// position with an offset we can't read, so moving both step by step lets them drift apart.
+func (t *mapTabWidget) applyViewState() {
+	center := viewportCenterCoordinate(t.viewState)
+	t.mapWidget.Zoom(t.viewState.Zoom)
+	t.mapWidget.PanToLatLon(center.Latitude, center.Longitude)
 }
 
 func (t *mapTabWidget) renderMarkers() {
@@ -1198,14 +1175,12 @@ func (t *mapTabWidget) handleMapScroll(event *fyne.ScrollEvent) {
 
 	changed := false
 	for t.scrollAccumulator >= mapScrollZoomStep {
-		t.mapWidget.ZoomIn()
 		t.viewState.ZoomIn()
 		t.applyDirectionalZoomPan(true, event.Position)
 		t.scrollAccumulator -= mapScrollZoomStep
 		changed = true
 	}
 	for t.scrollAccumulator <= -mapScrollZoomStep {
-		t.mapWidget.ZoomOut()
 		t.viewState.ZoomOut()
 		t.scrollAccumulator += mapScrollZoomStep
 		changed = true
@@ -1214,6 +1189,7 @@ func (t *mapTabWidget) handleMapScroll(event *fyne.ScrollEvent) {
 		if t.tooltipManager != nil {
 			t.tooltipManager.Hide(nil)
 		}
+		t.applyViewState()
 		mapLogger.Debug("map viewport changed by scroll", "zoom", t.viewState.Zoom, "x", t.viewState.X, "y", t.viewState.Y)
 		t.renderMarkers()
 		t.scheduleViewportPersist()
@@ -1257,10 +1233,8 @@ func (t *mapTabWidget) applyDirectionalZoomPan(zoomIn bool, cursor fyne.Position
 	}
 	for i := 0; i < xCount; i++ {
 		if xSteps > 0 {
-			t.mapWidget.PanEast()
 			t.viewState.PanEast()
 		} else {
-			t.mapWidget.PanWest()
 			t.viewState.PanWest()
 		}
 	}
@@ -1270,10 +1244,8 @@ func (t *mapTabWidget) applyDirectionalZoomPan(zoomIn bool, cursor fyne.Position
 	}
 	for i := 0; i < yCount; i++ {
 		if ySteps > 0 {
-			t.mapWidget.PanSouth()
 			t.viewState.PanSouth()
 		} else {
-			t.mapWidget.PanNorth()
 			t.viewState.PanNorth()
 		}
 	}
@@ -1494,28 +1466,24 @@ func (t *mapTabWidget) handleMapDrag(position fyne.Position, delta fyne.Delta) {
 	changed := false
 	for t.dragAccumulatorX >= mapDragPanThreshold {
 		// Dragging map right should move viewport west.
-		t.mapWidget.PanWest()
 		t.viewState.PanWest()
 		t.dragAccumulatorX -= mapDragPanThreshold
 		changed = true
 	}
 	for t.dragAccumulatorX <= -mapDragPanThreshold {
 		// Dragging map left should move viewport east.
-		t.mapWidget.PanEast()
 		t.viewState.PanEast()
 		t.dragAccumulatorX += mapDragPanThreshold
 		changed = true
 	}
 	for t.dragAccumulatorY >= mapDragPanThreshold {
 		// Dragging map down should move viewport north.
-		t.mapWidget.PanNorth()
 		t.viewState.PanNorth()
 		t.dragAccumulatorY -= mapDragPanThreshold
 		changed = true
 	}
 	for t.dragAccumulatorY <= -mapDragPanThreshold {
 		// Dragging map up should move viewport south.
-		t.mapWidget.PanSouth()
 		t.viewState.PanSouth()
 		t.dragAccumulatorY += mapDragPanThreshold
 		changed = true
@@ -1524,6 +1492,7 @@ func (t *mapTabWidget) handleMapDrag(position fyne.Position, delta fyne.Delta) {
 		if t.tooltipManager != nil {
 			t.tooltipManager.Hide(nil)
 		}
+		t.applyViewState()
 		mapLogger.Debug("map viewport changed by drag", "zoom", t.viewState.Zoom, "x", t.viewState.X, "y", t.viewState.Y)
 		t.renderMarkers()
 		t.scheduleViewportPersist()

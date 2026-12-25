@@ -134,8 +134,10 @@ func TestMapTileLogicalSizeForScale_MatchesMapRendererBehavior(t *testing.T) {
 	}{
 		{scale: 1.0, want: 256},
 		{scale: 1.25, want: 204.8},
+		{scale: 1.5, want: 512 / 1.5},
 		{scale: 2.0, want: 256},
-		{scale: 2.5, want: 204.8},
+		{scale: 2.25, want: 512 / 2.25},
+		{scale: 2.5, want: 768 / 2.5},
 		{scale: 0, want: 256},
 	}
 

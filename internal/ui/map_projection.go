@@ -14,6 +14,7 @@ const (
 	mapTileSize         = 256
 	mapMaxLatitudeMerc  = 85.05112878
 	mapOutlierThreshold = 3.5
+	mapMaxZoom          = 19
 )
 
 type mapCoordinate struct {
@@ -172,6 +173,23 @@ func centerCoordinateToViewport(center mapCoordinate, zoom int) mapViewportState
 	}
 }
 
+// viewportCenterCoordinate returns the coordinate that makes Map.PanToLatLon select
+// the tiles of the view without an additional offset. The center of a view is a tile
+// corner, and the widget rounds down, so stay slightly before the corner.
+func viewportCenterCoordinate(view mapViewportState) mapCoordinate {
+	const beforeCorner = 1e-4 // in tiles, far less than a pixel
+
+	n := math.Pow(2, float64(view.Zoom))
+	center := float64(mapTileOffset(view.Zoom)) + mapCenterTileBias(view.Zoom) - beforeCorner
+	tileX := float64(view.X) + center
+	tileY := float64(view.Y) + center
+
+	return mapCoordinate{
+		Latitude:  math.Atan(math.Sinh(math.Pi*(1-2*tileY/n))) * 180 / math.Pi,
+		Longitude: tileX/n*360 - 180,
+	}
+}
+
 func projectCoordinateToScreen(coord mapCoordinate, view mapViewportState, canvasSize fyne.Size) (fyne.Position, bool) {
 	return projectCoordinateToScreenWithTileSize(coord, view, canvasSize, float64(mapTileSize))
 }
@@ -213,12 +231,10 @@ func mapTileLogicalSizeForScale(scale float32) float64 {
 		scale = 1
 	}
 
-	scaledTileFactor := int(scale)
-	if scaledTileFactor < 1 {
-		scaledTileFactor = 1
-	}
+	// The map widget draws tiles only at whole multiples of their size.
+	scaledTileFactor := max(1, math.Round(float64(scale)))
 
-	return float64(mapTileSize*scaledTileFactor) / float64(scale)
+	return mapTileSize * scaledTileFactor / float64(scale)
 }
 
 func mapTileLogicalSizeForObject(obj fyne.CanvasObject) float64 {
