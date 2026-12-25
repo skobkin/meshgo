@@ -65,6 +65,7 @@ type Service struct {
 	// fullDownloadDone is true once the node has sent everything, including its
 	// node list, on the current connection.
 	fullDownloadDone atomic.Bool
+	download         downloadState
 
 	ackTrackMu sync.Mutex
 	ackTrack   map[string]ackTrackState
@@ -242,6 +243,7 @@ func (s *Service) runTransport(ctx context.Context) {
 
 		backoff = initialRetryDelay
 		s.fullDownloadDone.Store(false)
+		s.download.reset()
 		s.requestConfig(ctx)
 
 		keepAliveCtx, cancelKeepAlive := context.WithCancel(ctx)
@@ -276,18 +278,14 @@ func (s *Service) runReader(ctx context.Context) error {
 		readCtx, cancel := context.WithTimeout(ctx, readTimeout)
 		payload, err := s.transport.ReadFrame(readCtx)
 		cancel()
-		if errors.Is(err, transport.ErrIdle) {
+		idle := errors.Is(err, transport.ErrIdle)
+		if idle {
 			idleReads++
-			if idleReads == probeAfterIdleReads {
-				s.logger.Info("node is silent, asking it for data", "silence", time.Since(lastFrame))
-				s.requestConfig(ctx)
+			if idleReads >= dropAfterIdleReads {
+				err = errNodeNotResponding
 			}
-			if idleReads < dropAfterIdleReads {
-				continue
-			}
-			err = errNodeNotResponding
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, transport.ErrIdle) {
 			if ctx.Err() == nil {
 				s.logger.Warn("connection dropped", "error", err, "silence", time.Since(lastFrame), "frames", frames)
 			}
@@ -295,59 +293,84 @@ func (s *Service) runReader(ctx context.Context) error {
 			return err
 		}
 
-		frames++
-		idleReads = 0
-		lastFrame = time.Now()
-		if frames == 1 {
-			s.publishConnStatus(busmsg.ConnectionStateConnected, nil)
+		if !idle {
+			frames++
+			idleReads = 0
+			lastFrame = time.Now()
+			if frames == 1 {
+				s.publishConnStatus(busmsg.ConnectionStateConnected, nil)
+			}
+			s.handleFrame(ctx, payload)
 		}
 
-		s.bus.Publish(bus.TopicRawFrameIn, busmsg.RawFrame{Hex: strings.ToUpper(hex.EncodeToString(payload)), Len: len(payload)})
-		decoded, err := s.codec.DecodeFromRadio(payload)
-		if err != nil {
-			s.logger.Warn("decode fromradio failed", "error", err)
-
-			continue
+		// Both rules may be due at once, and one request serves both.
+		probe := idle && idleReads == probeAfterIdleReads
+		repeat := s.download.repeatDue()
+		if probe {
+			s.logger.Info("node is silent, asking it for data", "silence", time.Since(lastFrame))
 		}
-		if decoded.WantConfigReady && s.fullDownloadDone.CompareAndSwap(false, true) {
-			// Only full requests are sent until now, so this completes one of them.
-			s.logger.Debug("full download completed")
+		if repeat {
+			s.logger.Info("download is incomplete, asking again", "silence", time.Since(lastFrame))
 		}
-		if decoded.Rebooted {
-			// The node sends nothing after a reboot until it is asked.
-			s.logger.Info("node has rebooted, asking it for data")
+		if probe || repeat {
 			s.requestConfig(ctx)
 		}
-		s.bus.Publish(bus.TopicRadioFrom, decoded)
+	}
+}
 
-		if decoded.NodeCoreUpdate != nil {
-			s.bus.Publish(bus.TopicNodeCore, *decoded.NodeCoreUpdate)
+// handleFrame decodes one frame and publishes what it contains.
+func (s *Service) handleFrame(ctx context.Context, payload []byte) {
+	s.bus.Publish(bus.TopicRawFrameIn, busmsg.RawFrame{Hex: strings.ToUpper(hex.EncodeToString(payload)), Len: len(payload)})
+	decoded, err := s.codec.DecodeFromRadio(payload)
+	if err != nil {
+		s.logger.Warn("decode fromradio failed", "error", err)
+
+		return
+	}
+	if decoded.DownloadFrame {
+		s.download.progressed()
+	}
+	if decoded.WantConfigReady {
+		s.download.reset()
+		// Only full requests are sent until the first one completes.
+		if s.fullDownloadDone.CompareAndSwap(false, true) {
+			s.logger.Debug("full download completed")
 		}
-		if decoded.NodePositionUpdate != nil {
-			s.bus.Publish(bus.TopicNodePosition, *decoded.NodePositionUpdate)
-		}
-		if decoded.NodeTelemetryUpdate != nil {
-			s.bus.Publish(bus.TopicNodeTelemetry, *decoded.NodeTelemetryUpdate)
-		}
-		if decoded.Channels != nil {
-			s.bus.Publish(bus.TopicChannels, *decoded.Channels)
-		}
-		if decoded.ConfigSnapshot != nil {
-			s.bus.Publish(bus.TopicConfigSnapshot, *decoded.ConfigSnapshot)
-		}
-		if decoded.TextMessage != nil {
-			s.bus.Publish(bus.TopicTextMessage, *decoded.TextMessage)
-		}
-		if decoded.AdminMessage != nil {
-			s.bus.Publish(bus.TopicAdminMessage, *decoded.AdminMessage)
-		}
-		if decoded.Traceroute != nil {
-			s.bus.Publish(bus.TopicTraceroute, *decoded.Traceroute)
-		}
-		if decoded.MessageStatus != nil {
-			status := s.normalizeMessageStatus(*decoded.MessageStatus)
-			s.bus.Publish(bus.TopicMessageStatus, status)
-		}
+	}
+	if decoded.Rebooted {
+		// The node sends nothing after a reboot until it is asked.
+		s.logger.Info("node has rebooted, asking it for data")
+		s.requestConfig(ctx)
+	}
+	s.bus.Publish(bus.TopicRadioFrom, decoded)
+
+	if decoded.NodeCoreUpdate != nil {
+		s.bus.Publish(bus.TopicNodeCore, *decoded.NodeCoreUpdate)
+	}
+	if decoded.NodePositionUpdate != nil {
+		s.bus.Publish(bus.TopicNodePosition, *decoded.NodePositionUpdate)
+	}
+	if decoded.NodeTelemetryUpdate != nil {
+		s.bus.Publish(bus.TopicNodeTelemetry, *decoded.NodeTelemetryUpdate)
+	}
+	if decoded.Channels != nil {
+		s.bus.Publish(bus.TopicChannels, *decoded.Channels)
+	}
+	if decoded.ConfigSnapshot != nil {
+		s.bus.Publish(bus.TopicConfigSnapshot, *decoded.ConfigSnapshot)
+	}
+	if decoded.TextMessage != nil {
+		s.bus.Publish(bus.TopicTextMessage, *decoded.TextMessage)
+	}
+	if decoded.AdminMessage != nil {
+		s.bus.Publish(bus.TopicAdminMessage, *decoded.AdminMessage)
+	}
+	if decoded.Traceroute != nil {
+		s.bus.Publish(bus.TopicTraceroute, *decoded.Traceroute)
+	}
+	if decoded.MessageStatus != nil {
+		status := s.normalizeMessageStatus(*decoded.MessageStatus)
+		s.bus.Publish(bus.TopicMessageStatus, status)
 	}
 }
 
@@ -445,6 +468,9 @@ func (s *Service) sendWantConfig(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Before writing, so that a quick reply can't come first. A failed write is
+	// repeated like a lost request.
+	s.download.requested()
 	writeCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	if err := s.transport.WriteFrame(writeCtx, payload); err != nil {

@@ -21,6 +21,8 @@ type DecodedFrame struct {
 	ConfigCompleteID    uint32
 	WantConfigReady     bool
 	Rebooted            bool
+	// DownloadFrame marks a part of the data sent in reply to want_config.
+	DownloadFrame bool
 }
 
 // TextSendOptions provides optional fields for outgoing text frames.

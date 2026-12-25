@@ -1318,3 +1318,38 @@ func TestMeshtasticCodec_DecodeRebooted(t *testing.T) {
 		t.Fatalf("got rebooted %t, error %v", frame.Rebooted, err)
 	}
 }
+
+func TestMeshtasticCodec_MarksDownloadFrames(t *testing.T) {
+	codec, err := NewMeshtasticCodec()
+	if err != nil {
+		t.Fatalf("create codec: %v", err)
+	}
+	tests := []struct {
+		name string
+		wire *generated.FromRadio
+		want bool
+	}{
+		{name: "my info", want: true, wire: &generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{MyInfo: &generated.MyNodeInfo{}}}},
+		{name: "node info", want: true, wire: &generated.FromRadio{PayloadVariant: &generated.FromRadio_NodeInfo{NodeInfo: &generated.NodeInfo{}}}},
+		{name: "metadata", want: true, wire: &generated.FromRadio{PayloadVariant: &generated.FromRadio_Metadata{Metadata: &generated.DeviceMetadata{}}}},
+		{name: "channel", want: true, wire: &generated.FromRadio{PayloadVariant: &generated.FromRadio_Channel{Channel: &generated.Channel{}}}},
+		{name: "config", want: true, wire: &generated.FromRadio{PayloadVariant: &generated.FromRadio_Config{Config: &generated.Config{}}}},
+		{name: "module config", want: true, wire: &generated.FromRadio{PayloadVariant: &generated.FromRadio_ModuleConfig{ModuleConfig: &generated.ModuleConfig{}}}},
+		{name: "device UI config", want: true, wire: &generated.FromRadio{PayloadVariant: &generated.FromRadio_DeviceuiConfig{DeviceuiConfig: &generated.DeviceUIConfig{}}}},
+		{name: "file info", want: true, wire: &generated.FromRadio{PayloadVariant: &generated.FromRadio_FileInfo{FileInfo: &generated.FileInfo{}}}},
+		{name: "config complete", want: true, wire: &generated.FromRadio{PayloadVariant: &generated.FromRadio_ConfigCompleteId{ConfigCompleteId: 1}}},
+		{name: "queue status", wire: &generated.FromRadio{PayloadVariant: &generated.FromRadio_QueueStatus{QueueStatus: &generated.QueueStatus{}}}},
+		{name: "log record", wire: &generated.FromRadio{PayloadVariant: &generated.FromRadio_LogRecord{LogRecord: &generated.LogRecord{}}}},
+		{name: "packet", wire: &generated.FromRadio{PayloadVariant: &generated.FromRadio_Packet{Packet: &generated.MeshPacket{}}}},
+	}
+	for _, tc := range tests {
+		payload, err := proto.Marshal(tc.wire)
+		if err != nil {
+			t.Fatalf("%s: encode: %v", tc.name, err)
+		}
+		frame, err := codec.DecodeFromRadio(payload)
+		if err != nil || frame.DownloadFrame != tc.want {
+			t.Fatalf("%s: got download frame %t, error %v", tc.name, frame.DownloadFrame, err)
+		}
+	}
+}

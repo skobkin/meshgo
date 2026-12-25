@@ -291,6 +291,7 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 
 	now := time.Now()
 	out.Rebooted = wire.GetRebooted()
+	out.DownloadFrame = isDownloadFrame(&wire)
 	if my := wire.GetMyInfo(); my != nil {
 		// A node starts sending its config with this.
 		c.channels.reset()
@@ -338,6 +339,25 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 	}
 
 	return out, nil
+}
+
+// isDownloadFrame reports whether a frame is a part of the reply to want_config.
+// A node sends other frames, like queue_status, at any time.
+func isDownloadFrame(wire *generated.FromRadio) bool {
+	switch wire.GetPayloadVariant().(type) {
+	case *generated.FromRadio_MyInfo,
+		*generated.FromRadio_NodeInfo,
+		*generated.FromRadio_Metadata,
+		*generated.FromRadio_Channel,
+		*generated.FromRadio_Config,
+		*generated.FromRadio_ModuleConfig,
+		*generated.FromRadio_DeviceuiConfig,
+		*generated.FromRadio_FileInfo,
+		*generated.FromRadio_ConfigCompleteId:
+		return true
+	default:
+		return false
+	}
 }
 
 func decodePacket(packet *generated.MeshPacket, now time.Time, localNode uint32, out *DecodedFrame) {

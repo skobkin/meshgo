@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +34,9 @@ type fakeNode struct {
 	fail    chan error
 	// onWantConfig answers a request; nil means that the node ignores it.
 	onWantConfig func(node *fakeNode, id uint32)
+	// answersHeartbeats makes the node reply to them as firmware does, even when
+	// it isn't sending anything else.
+	answersHeartbeats bool
 
 	mu         sync.Mutex
 	target     string
@@ -89,6 +93,9 @@ func (n *fakeNode) WriteFrame(_ context.Context, payload []byte) error {
 	if err := proto.Unmarshal(payload, &wire); err != nil {
 		return err
 	}
+	if wire.GetHeartbeat() != nil && n.answersHeartbeats {
+		n.sendQueueStatus()
+	}
 	id := wire.GetWantConfigId()
 	if id == 0 {
 		return nil
@@ -118,6 +125,30 @@ func (n *fakeNode) sendConfigComplete(id uint32) {
 
 func (n *fakeNode) sendMyInfo() {
 	n.send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{MyInfo: &generated.MyNodeInfo{MyNodeNum: 1}}})
+}
+
+func (n *fakeNode) sendNodeInfo() {
+	n.send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_NodeInfo{NodeInfo: &generated.NodeInfo{Num: 2}}})
+}
+
+func (n *fakeNode) sendQueueStatus() {
+	n.send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_QueueStatus{QueueStatus: &generated.QueueStatus{}}})
+}
+
+func (n *fakeNode) requestTimes() []time.Duration {
+	var times []time.Duration
+	for _, request := range n.sent() {
+		times = append(times, request.at)
+	}
+
+	return times
+}
+
+func expectRequestTimes(t *testing.T, node *fakeNode, want ...time.Duration) {
+	t.Helper()
+	if got := node.requestTimes(); !slices.Equal(got, want) {
+		t.Fatalf("requests at %v, want %v", got, want)
+	}
 }
 
 func (n *fakeNode) reboot() {
@@ -322,6 +353,7 @@ func TestServiceKeepsAQuietConnection(t *testing.T) {
 func TestServiceCountsOnlyIdleReadsInARow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		node := newFakeNode()
+		node.onWantConfig = answerEveryRequest
 		run := runService(t, node)
 		for range 10 {
 			node.sendMyInfo()
@@ -366,7 +398,7 @@ func TestServiceRepeatsTheFullRequestUntilADownloadCompletes(t *testing.T) {
 		node.onWantConfig = func(node *fakeNode, _ uint32) { node.sendMyInfo() }
 		runService(t, node)
 
-		time.Sleep(91 * time.Second)
+		time.Sleep(31 * time.Second)
 		requests := node.sent()
 		if len(requests) != 2 || requests[1].id == configOnlyWantConfigID || requests[1].id == requests[0].id {
 			t.Fatalf("requests: %+v", requests)
@@ -422,6 +454,114 @@ func TestServiceAsksForEverythingOnANewConnection(t *testing.T) {
 
 		requests := node.sent()
 		if len(requests) != 2 || requests[1].id == configOnlyWantConfigID {
+			t.Fatalf("requests: %+v", requests)
+		}
+	})
+}
+
+func TestServiceRepeatsAnIgnoredRequestWhileHeartbeatsAreAnswered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := newFakeNode()
+		node.answersHeartbeats = true
+		var asked int
+		node.onWantConfig = func(node *fakeNode, id uint32) {
+			asked++
+			if asked > 1 {
+				node.sendMyInfo()
+				node.sendConfigComplete(id)
+			}
+		}
+		run := runService(t, node)
+
+		time.Sleep(time.Hour)
+		requests := node.sent()
+		if len(requests) != 2 || requests[1].id == configOnlyWantConfigID || requests[1].id == requests[0].id {
+			t.Fatalf("requests: %+v", requests)
+		}
+		// The check follows a read, and heartbeats are answered every 25 s.
+		expectRequestTimes(t, node, 0, 50*time.Second)
+		expectStates(t, run, "connecting", "connected")
+		if !strings.Contains(run.log.String(), "download is incomplete") {
+			t.Fatalf("the repeated request is not logged:\n%s", run.log.String())
+		}
+	})
+}
+
+func TestServiceWaitsForADownloadWhichMakesProgress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := newFakeNode()
+		runService(t, node)
+		for range 30 {
+			time.Sleep(20 * time.Second)
+			node.sendNodeInfo()
+		}
+		expectRequestTimes(t, node, 0)
+
+		// It stops half way.
+		time.Sleep(31 * time.Second)
+		expectRequestTimes(t, node, 0, 630*time.Second)
+	})
+}
+
+func TestServiceWaitsLongerAfterEveryRepeatedRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := newFakeNode()
+		run := runService(t, node)
+		// Frames which are not a part of a download keep the connection.
+		tick := func(times int) {
+			for range times {
+				time.Sleep(10 * time.Second)
+				node.sendQueueStatus()
+				synctest.Wait()
+			}
+		}
+
+		tick(105)
+		want := []time.Duration{0, 30, 90, 210, 450, 750, 1050}
+		for i := range want {
+			want[i] *= time.Second
+		}
+		expectRequestTimes(t, node, want...)
+
+		node.fail <- errors.New("cable pulled")
+		time.Sleep(time.Second)
+		synctest.Wait()
+		tick(10)
+		want = append(want, 1051*time.Second, 1081*time.Second, 1141*time.Second)
+		expectRequestTimes(t, node, want...)
+		expectStates(t, run, "connecting", "connected", "reconnecting: cable pulled", "connecting", "connected")
+	})
+}
+
+func TestServiceSendsOneRequestWhenBothRulesAreDue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := newFakeNode()
+		runService(t, node)
+
+		time.Sleep(2*time.Minute - time.Second)
+		// The request is repeated at 30 s; at 90 s the probe is due as well.
+		expectRequestTimes(t, node, 0, 30*time.Second, 90*time.Second)
+		time.Sleep(time.Second)
+		expectRequestTimes(t, node, 0, 30*time.Second, 90*time.Second)
+	})
+}
+
+func TestServiceRepeatsAnIgnoredRequestAfterAReboot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := newFakeNode()
+		node.answersHeartbeats = true
+		node.onWantConfig = func(node *fakeNode, id uint32) {
+			if id != configOnlyWantConfigID {
+				node.sendConfigComplete(id)
+			}
+		}
+		runService(t, node)
+		time.Sleep(time.Second)
+		node.reboot()
+
+		time.Sleep(time.Minute)
+		requests := node.sent()
+		if len(requests) != 3 || requests[2].id != configOnlyWantConfigID {
 			t.Fatalf("requests: %+v", requests)
 		}
 	})
