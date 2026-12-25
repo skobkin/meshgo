@@ -254,3 +254,26 @@ func TestConnectionTransportConnectsAfterThePreviousIsClosed(t *testing.T) {
 		t.Fatal("expected an error without a host")
 	}
 }
+
+func TestConnectionTransportCloseWaitsForApply(t *testing.T) {
+	old := &slowTransport{closing: make(chan struct{}), release: make(chan struct{})}
+	tr := &SwitchableTransport{transport: old}
+	applied := make(chan error, 1)
+	go func() { applied <- tr.Apply(config.ConnectionConfig{Transport: config.TransportIP}) }()
+	<-old.closing
+
+	closed := make(chan error, 1)
+	go func() { closed <- tr.Close() }()
+	select {
+	case <-closed:
+		t.Fatal("closed while the previous transport was still connected")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(old.release)
+	if err := <-applied; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-closed; err != nil {
+		t.Fatal(err)
+	}
+}

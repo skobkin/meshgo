@@ -19,7 +19,8 @@ type SwitchableTransport struct {
 	prompts   *BluetoothPrompts
 
 	// applyMu is held until the previous transport is closed. Connecting before that
-	// could reuse a Bluetooth connection which is just being closed.
+	// could reuse a Bluetooth connection which is just being closed, and quitting
+	// before that would leave the node connected.
 	applyMu sync.Mutex
 }
 
@@ -123,6 +124,8 @@ func (t *SwitchableTransport) Connect(ctx context.Context) error {
 }
 
 func (t *SwitchableTransport) Close() error {
+	t.applyMu.Lock()
+	defer t.applyMu.Unlock()
 	tr := t.current()
 	if tr == nil {
 		return nil

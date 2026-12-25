@@ -14,9 +14,9 @@ import (
 
 const (
 	defaultBluetoothFrameQueueSize = 128
-	// bluetoothCloseTimeout limits closing, because saving settings closes the
-	// transport on the UI thread. BlueZ waits 2 s before it disconnects a device, and
-	// a new connection made meanwhile is dropped with the old one.
+	// bluetoothCloseTimeout limits closing, because saving settings and quitting wait
+	// for it. BlueZ waits 2 s before it disconnects a device, and a new connection
+	// made meanwhile is dropped with the old one.
 	bluetoothCloseTimeout = 5 * time.Second
 )
 

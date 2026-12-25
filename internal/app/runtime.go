@@ -299,9 +299,6 @@ func (r *Runtime) SaveAndApplyConfig(cfg config.AppConfig) error {
 		if err := r.Connectivity.ConnectionTransport.Apply(cfg.Connection); err != nil {
 			return err
 		}
-		if r.Connectivity.Radio != nil {
-			r.Connectivity.Radio.RetryNow()
-		}
 	} else if !connectionChanged {
 		slog.Debug("transport apply skipped: connection config unchanged")
 	}
@@ -312,6 +309,10 @@ func (r *Runtime) SaveAndApplyConfig(cfg config.AppConfig) error {
 			"from", prevConnection.Transport,
 			"to", cfg.Connection.Transport,
 		)
+	}
+	// After the reset, which would otherwise wipe what the new connection has loaded.
+	if connectionChanged && r.Connectivity.ConnectionTransport != nil && r.Connectivity.Radio != nil {
+		r.Connectivity.Radio.RetryNow()
 	}
 	if err := r.syncAutostart(cfg, "settings_save"); err != nil {
 		var devWarning *AutostartDevBuildSkipWarning
