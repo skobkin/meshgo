@@ -441,8 +441,8 @@ func (r *Runtime) DeleteChat(chatKey string) error {
 	if r.Domain.ChatStore != nil {
 		r.Domain.ChatStore.DeleteChat(chatKey)
 	}
-	if err := r.replaceSelectedChat(chatKey, ""); err != nil {
-		return fmt.Errorf("clear last selected chat: %w", err)
+	if err := r.clearLastSelectedChat(chatKey); err != nil {
+		return err
 	}
 
 	slog.Info("chat deleted", "trigger", "user_action", "chat_key", chatKey)
@@ -450,19 +450,45 @@ func (r *Runtime) DeleteChat(chatKey string) error {
 	return nil
 }
 
-// replaceSelectedChat selects next if the selected chat is still current.
-func (r *Runtime) replaceSelectedChat(current, next string) error {
+// followSelectedChat runs apply, which moves chats, and takes the selected chat
+// along as resolve says. Both happen under the config lock: a chat selected
+// before is moved, and one selected once the chats have moved is left alone.
+func (r *Runtime) followSelectedChat(apply func(), resolve func(string) string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if strings.TrimSpace(r.Core.Config.UI.LastSelectedChat) != current {
+	apply()
+	current := strings.TrimSpace(r.Core.Config.UI.LastSelectedChat)
+	if current == "" {
+		return nil
+	}
+	next := resolve(current)
+	if next == current {
 		return nil
 	}
 
 	cfg := r.Core.Config
 	cfg.UI.LastSelectedChat = next
 	if err := config.Save(r.Core.Paths.ConfigFile, cfg); err != nil {
-		return err
+		return fmt.Errorf("move selected chat from %q to %q: %w", current, next, err)
+	}
+	r.Core.Config = cfg
+
+	return nil
+}
+
+func (r *Runtime) clearLastSelectedChat(chatKey string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if strings.TrimSpace(r.Core.Config.UI.LastSelectedChat) != chatKey {
+		return nil
+	}
+
+	cfg := r.Core.Config
+	cfg.UI.LastSelectedChat = ""
+	if err := config.Save(r.Core.Paths.ConfigFile, cfg); err != nil {
+		return fmt.Errorf("clear last selected chat: %w", err)
 	}
 	r.Core.Config = cfg
 

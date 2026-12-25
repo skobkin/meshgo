@@ -42,13 +42,6 @@ func NewChannelSync(
 // SyncChannels moves chat history to match set and returns the chat revision.
 func (c *ChannelSync) SyncChannels(ctx context.Context, set domain.ChannelSet) (uint64, error) {
 	previous := c.revision
-	// Read before the plan is applied: the UI may follow the move on its own, and
-	// then the selection must not move a second time.
-	var last string
-	if c.selected != nil {
-		last = c.selected.CurrentConfig().UI.LastSelectedChat
-	}
-
 	var revision uint64
 	err := c.queue.EnqueueAndWait(ctx, "sync_channels", func(writeCtx context.Context) error {
 		plan, err := c.repo.Reconcile(writeCtx, set)
@@ -56,7 +49,20 @@ func (c *ChannelSync) SyncChannels(ctx context.Context, set domain.ChannelSet) (
 			return err
 		}
 		// Nothing may fail from here on: a retry would not see the moves again.
-		revision = c.store.ApplyChannelPlan(plan)
+		apply := func() { revision = c.store.ApplyChannelPlan(plan) }
+		if c.selected == nil {
+			apply()
+
+			return nil
+		}
+		resolve := func(key string) string {
+			key, _ = c.store.ResolveChatKey(key, previous)
+
+			return key
+		}
+		if err := c.selected.followSelectedChat(apply, resolve); err != nil {
+			c.logger.Warn("move selected chat", "error", err)
+		}
 
 		return nil
 	})
@@ -64,14 +70,6 @@ func (c *ChannelSync) SyncChannels(ctx context.Context, set domain.ChannelSet) (
 		return 0, fmt.Errorf("sync channels: %w", err)
 	}
 	c.revision = revision
-
-	if last != "" {
-		if key, _ := c.store.ResolveChatKey(last, previous); key != last {
-			if err := c.selected.replaceSelectedChat(last, key); err != nil {
-				c.logger.Warn("move selected chat", "error", err, "from", last, "to", key)
-			}
-		}
-	}
 
 	return revision, nil
 }
