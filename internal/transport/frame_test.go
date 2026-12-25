@@ -17,7 +17,7 @@ func TestReadFrameResyncsToHeader(t *testing.T) {
 		0x01, 0x02, 0x03,
 	})
 
-	got, err := readFrame(ioReadFullFunc(raw))
+	got, err := readWholeFrame(raw)
 	if err != nil {
 		t.Fatalf("read frame: %v", err)
 	}
@@ -32,7 +32,7 @@ func TestReadFrameRejectsZeroLength(t *testing.T) {
 		0x00, 0x00,
 	})
 
-	_, err := readFrame(ioReadFullFunc(raw))
+	_, err := readWholeFrame(raw)
 	if err == nil {
 		t.Fatalf("expected error for zero-length frame, got nil")
 	}
@@ -53,7 +53,7 @@ func TestEncodeFrameAndReadFrameRoundTrip(t *testing.T) {
 		t.Fatalf("encode frame: %v", err)
 	}
 
-	got, err := readFrame(ioReadFullFunc(bytes.NewReader(frame)))
+	got, err := readWholeFrame(bytes.NewReader(frame))
 	if err != nil {
 		t.Fatalf("read frame: %v", err)
 	}
@@ -69,11 +69,18 @@ func TestReadFramePayloadEOF(t *testing.T) {
 		0x01, 0x02,
 	})
 
-	_, err := readFrame(ioReadFullFunc(raw))
+	_, err := readWholeFrame(raw)
 	if err == nil {
 		t.Fatalf("expected payload read error, got nil")
 	}
 	if errors.Is(err, io.EOF) {
 		t.Fatalf("expected wrapped error, got raw io.EOF")
 	}
+}
+
+// readWholeFrame reads a frame with no deadlines to switch between.
+func readWholeFrame(r io.Reader) ([]byte, error) {
+	read := ioReadFullFunc(r)
+
+	return readFrame(read, func() readFullFunc { return read })
 }

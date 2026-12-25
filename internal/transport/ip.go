@@ -134,13 +134,19 @@ func (t *IPTransport) ReadFrame(ctx context.Context) ([]byte, error) {
 
 		return nil, err
 	}
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = conn.SetReadDeadline(deadline)
-	} else {
-		_ = conn.SetReadDeadline(time.Time{})
-	}
+	// The zero time means no deadline.
+	deadline, _ := ctx.Deadline()
+	read := ioReadFullFunc(conn)
 
-	payload, err := readFrame(ioReadFullFunc(conn))
+	payload, err := readFrame(func(buf []byte) error {
+		_ = conn.SetReadDeadline(deadline)
+
+		return read(buf)
+	}, func() readFullFunc {
+		_ = conn.SetReadDeadline(time.Now().Add(frameReadTimeout))
+
+		return read
+	})
 	if err != nil {
 		if !errors.Is(err, ErrIdle) {
 			logger.Debug("read frame failed", "error", err)

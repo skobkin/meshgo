@@ -146,7 +146,13 @@ func (t *SerialTransport) ReadFrame(ctx context.Context) ([]byte, error) {
 	}
 
 	payload, err := readFrame(func(buf []byte) error {
-		return t.readFull(ctx, port, buf)
+		return t.readFull(ctx.Err, port, buf)
+	}, func() readFullFunc {
+		check := frameCheck(ctx)
+
+		return func(buf []byte) error {
+			return t.readFull(check, port, buf)
+		}
 	})
 	if err != nil {
 		if !errors.Is(err, ErrIdle) {
@@ -199,14 +205,32 @@ func (t *SerialTransport) currentPort() (serial.Port, error) {
 	return t.port, nil
 }
 
-func (t *SerialTransport) readFull(ctx context.Context, r io.Reader, buf []byte) error {
+// frameCheck tells when to give up a frame which has begun: on cancellation or
+// after its own time limit, but not on the deadline of ctx.
+func frameCheck(ctx context.Context) func() error {
+	deadline := time.Now().Add(frameReadTimeout)
+
+	return func() error {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return ctx.Err()
+		}
+		if !time.Now().Before(deadline) {
+			return context.DeadlineExceeded
+		}
+
+		return nil
+	}
+}
+
+// readFull fills buf, asking check between reads whether to go on.
+func (t *SerialTransport) readFull(check func() error, r io.Reader, buf []byte) error {
 	if len(buf) == 0 {
 		return nil
 	}
 
 	read := 0
 	for read < len(buf) {
-		if err := ctx.Err(); err != nil {
+		if err := check(); err != nil {
 			return err
 		}
 		n, err := r.Read(buf[read:])

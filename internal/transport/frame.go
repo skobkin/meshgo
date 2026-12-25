@@ -8,11 +8,16 @@ import (
 	"io"
 	"math"
 	"os"
+	"time"
 )
 
 var frameHeader = [2]byte{0x94, 0xC3}
 
 type readFullFunc func(buf []byte) error
+
+// frameReadTimeout limits reading the rest of a frame which has begun. It
+// replaces the caller's deadline, so that a frame isn't cut in half by it.
+const frameReadTimeout = 5 * time.Second
 
 func encodeFrame(payload []byte) ([]byte, error) {
 	if len(payload) > math.MaxUint16 {
@@ -30,8 +35,11 @@ func encodeFrame(payload []byte) ([]byte, error) {
 	return frame, nil
 }
 
-func readFrame(readFull readFullFunc) ([]byte, error) {
-	if err := resyncToHeader(readFull); err != nil {
+// readFrame waits for a frame with wait. begin is called whenever a frame may
+// have started and returns how to read the rest of it.
+func readFrame(wait readFullFunc, begin func() readFullFunc) ([]byte, error) {
+	readFull, err := resyncToHeader(wait, begin)
+	if err != nil {
 		return nil, err
 	}
 
@@ -52,25 +60,28 @@ func readFrame(readFull readFullFunc) ([]byte, error) {
 	return payload, nil
 }
 
-func resyncToHeader(readFull readFullFunc) error {
+// resyncToHeader skips everything up to a frame header and returns how to read
+// what follows it.
+func resyncToHeader(wait readFullFunc, begin func() readFullFunc) (readFullFunc, error) {
 	buf := make([]byte, 1)
 	for {
-		if err := readFull(buf); err != nil {
+		if err := wait(buf); err != nil {
 			// Waiting here means that no frame has begun, whatever else was skipped.
 			if isDeadline(err) {
-				return fmt.Errorf("%w: %w", ErrIdle, err)
+				return nil, fmt.Errorf("%w: %w", ErrIdle, err)
 			}
 
-			return fmt.Errorf("read frame header byte 1: %w", err)
+			return nil, fmt.Errorf("read frame header byte 1: %w", err)
 		}
 		if buf[0] != frameHeader[0] {
 			continue
 		}
-		if err := readFull(buf); err != nil {
-			return fmt.Errorf("read frame header byte 2: %w", err)
+		rest := begin()
+		if err := rest(buf); err != nil {
+			return nil, fmt.Errorf("read frame header byte 2: %w", err)
 		}
 		if buf[0] == frameHeader[1] {
-			return nil
+			return rest, nil
 		}
 	}
 }
