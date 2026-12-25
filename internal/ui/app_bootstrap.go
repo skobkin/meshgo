@@ -6,10 +6,17 @@ import (
 
 	"fyne.io/fyne/v2"
 	fyneapp "fyne.io/fyne/v2/app"
-	"fyne.io/fyne/v2/container"
 
 	"github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/resources"
+)
+
+// Default size of the main window. Every tab has to fit into it: Fyne grows the
+// canvas to the minimum size of the content even if the window does not follow,
+// and the part outside of the window is then cut off on all tabs.
+const (
+	defaultWindowWidth  float32 = 1000
+	defaultWindowHeight float32 = 700
 )
 
 var newFyneApp = func() fyne.App {
@@ -33,7 +40,7 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err erro
 	initialStatus := resolveInitialConnStatus(dep)
 
 	window := fyApp.NewWindow("")
-	window.Resize(fyne.NewSize(1000, 700))
+	window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
 	// The update dialog can only be opened once the app runs, by which time
 	// runtime is set.
 	var runtime *uiRuntime
@@ -82,8 +89,7 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err erro
 		go cleanUpThen(startupCtx, selfUpdateLogger, update.cleanup, startChecks)
 	})
 
-	content := container.NewBorder(nil, nil, view.left, nil, view.rightStack)
-	window.SetContent(content)
+	window.SetContent(view.content())
 
 	runtime = newUIRuntime(
 		fyApp,

@@ -101,7 +101,7 @@ func newNodePositionSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 	flagSpeedBox := widget.NewCheck("Speed", nil)
 
 	positionFlags := container.NewGridWithColumns(
-		5,
+		2,
 		flagAltitudeBox,
 		flagAltitudeMSLBox,
 		flagGeoidalSeparationBox,

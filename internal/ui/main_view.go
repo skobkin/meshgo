@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/widget"
 
 	updates "github.com/skobkin/go4updates"
@@ -20,6 +21,11 @@ type mainView struct {
 	updateIndicator     *updateIndicator
 	connStatusPresenter *connectionStatusPresenter
 	connectionPause     *connectionPauseNotice
+}
+
+// content returns the root object of the main window.
+func (v mainView) content() fyne.CanvasObject {
+	return container.NewBorder(nil, nil, v.left, nil, v.rightStack)
 }
 
 func buildMainView(
