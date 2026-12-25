@@ -46,7 +46,7 @@ func (r *ChannelRepo) Reconcile(ctx context.Context, set domain.ChannelSet) (dom
 	if err := ensureChannelChats(ctx, tx, plan); err != nil {
 		return domain.ChannelPlan{}, err
 	}
-	if err := saveKnownChannels(ctx, tx, plan.Known); err != nil {
+	if err := saveKnownChannels(ctx, tx, plan.Chats); err != nil {
 		return domain.ChannelPlan{}, err
 	}
 	if err := tx.Commit(); err != nil {

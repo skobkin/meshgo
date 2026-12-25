@@ -50,10 +50,9 @@ type ChannelPlan struct {
 	// Moves happen all at once: a key may be the source of one move and the target
 	// of another. A target that already exists is merged with what arrives.
 	Moves []ChatKeyMove
-	// Chats are the current channels, each of which needs a chat.
+	// Chats are the current channels, each of which needs a chat. The next list is
+	// compared with them.
 	Chats []ChannelSlot
-	// Known is the list to compare the next one with.
-	Known []ChannelSlot
 }
 
 // EffectiveChannelKey is the key the firmware encrypts a channel with, or nil for
@@ -178,7 +177,7 @@ func compareChannelSlots(a, b ChannelSlot) int {
 func PlanChannelMoves(known []ChannelSlot, current ChannelSet, chats []Chat) ChannelPlan {
 	slots := slices.Clone(current.Slots)
 	slices.SortFunc(slots, compareChannelSlots)
-	plan := ChannelPlan{Chats: slots, Known: slices.Clone(slots)}
+	plan := ChannelPlan{Chats: slots}
 
 	// lowest holds the first slot of every identity, claimed the slots that
 	// already have their history.
@@ -258,18 +257,15 @@ func PlanChannelMoves(known []ChannelSlot, current ChannelSet, chats []Chat) Cha
 
 // followAliases gives old slots the token of the current channel which they are
 // an alias of, so that it counts as the same channel. Exact matches are paired
-// first, and aliases one to one. Both lists are sorted by index.
+// first, then aliases one to one, those of the same slot before the others. Both
+// lists are sorted by index.
 func followAliases(last, slots []ChannelSlot, aliases map[int][]string) []ChannelSlot {
 	out := slices.Clone(last)
 	claimed := make(map[int]bool, len(slots))
 	paired := make([]bool, len(out))
-	// pair claims a free slot which matches, the one of the old index if it can.
+	// pair claims the first free slot which matches.
 	pair := func(i int, match func(ChannelSlot) bool) bool {
-		free := func(slot ChannelSlot) bool { return !claimed[slot.Index] && match(slot) }
-		found := slices.IndexFunc(slots, func(slot ChannelSlot) bool { return slot.Index == out[i].Index && free(slot) })
-		if found < 0 {
-			found = slices.IndexFunc(slots, free)
-		}
+		found := slices.IndexFunc(slots, func(slot ChannelSlot) bool { return !claimed[slot.Index] && match(slot) })
 		if found < 0 {
 			return false
 		}
@@ -294,9 +290,15 @@ func followAliases(last, slots []ChannelSlot, aliases map[int][]string) []Channe
 		}
 	}
 	renamed := make(map[string]string)
-	for i, old := range out {
-		if !paired[i] && pair(i, func(slot ChannelSlot) bool { return slices.Contains(aliases[slot.Index], old.Token) }) {
-			renamed[old.Token] = out[i].Token
+	// A slot keeps its own history before a lower old slot can take it.
+	for _, sameIndex := range []bool{true, false} {
+		for i, old := range out {
+			match := func(slot ChannelSlot) bool {
+				return (!sameIndex || slot.Index == old.Index) && slices.Contains(aliases[slot.Index], old.Token)
+			}
+			if !paired[i] && pair(i, match) {
+				renamed[old.Token] = out[i].Token
+			}
 		}
 	}
 	// A duplicate which is left over goes where the first one of them went.

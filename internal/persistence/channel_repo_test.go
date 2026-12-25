@@ -252,6 +252,29 @@ func TestChannelRepoReconcileUnknownPreset(t *testing.T) {
 	f.assertState("channel:0 Ops:", "channel:1 LongSlow: a", friends+" Friends: b")
 }
 
+func TestChannelRepoReconcileUnnamedKeepsItsSlot(t *testing.T) {
+	f := newChannelFixture(t)
+	reconcile := func(preset string, configs ...domain.ChannelConfig) {
+		t.Helper()
+		for i := range configs {
+			configs[i].Index, configs[i].Primary = i, i == 0
+		}
+		if _, err := f.repo.Reconcile(context.Background(), domain.NewChannelSet(configs, preset, "LongFast", "LongSlow")); err != nil {
+			t.Fatalf("reconcile %q: %v", preset, err)
+		}
+	}
+	home := domain.ChannelConfig{Name: "Home", Key: []byte{2}}
+	bare := domain.ChannelConfig{Key: []byte{1}}
+	reconcile("LongFast", home, domain.ChannelConfig{Name: "LongSlow", Key: []byte{1}}, bare)
+	f.incoming("channel:1", "slow")
+	f.incoming("channel:2", "own")
+
+	reconcile("", home, domain.ChannelConfig{Name: "Ops", Key: []byte{1}}, bare)
+
+	slow := domain.ChatKeyForRetired(domain.ChannelToken("LongSlow", domain.EffectiveChannelKey([]byte{1}, false, nil)))
+	f.assertState("channel:0 Home:", "channel:1 Ops:", "channel:2 Unknown (channel 2): own", slow+" LongSlow: slow")
+}
+
 func TestChannelRepoReconcileUnknownPresetWithNamedChannels(t *testing.T) {
 	f := newChannelFixture(t)
 	f.reconcile("A", "B")

@@ -49,7 +49,7 @@ func applyChannels(store *ChatStore, known []ChannelSlot, names ...string) []Cha
 	plan := PlanChannelMoves(known, ChannelSet{Slots: testSlots(names...)}, store.ChatListSorted())
 	store.ApplyChannelPlan(plan)
 
-	return plan.Known
+	return plan.Chats
 }
 
 func TestChatStoreApplyChannelPlanSwapAndSnapshot(t *testing.T) {
@@ -157,7 +157,7 @@ func TestChatStoreApplyChannelPlanKeepsHistoryThroughAnUnknownPreset(t *testing.
 	apply := func(preset string) {
 		plan := PlanChannelMoves(known, testList(preset, ChannelConfig{}), store.ChatListSorted())
 		store.ApplyChannelPlan(plan)
-		known = plan.Known
+		known = plan.Chats
 	}
 	apply("LongFast")
 
@@ -203,7 +203,7 @@ func TestChatStoreApplyChannelPlanDoesNotPassHistoryToAnotherChannel(t *testing.
 	store.ApplyChannelPlan(plan)
 	store.AppendMessage(ChatMessage{ChatKey: "channel:1", Body: "for X", At: time.Unix(5, 0)})
 
-	applyChannels(store, plan.Known, "A", "Y")
+	applyChannels(store, plan.Chats, "A", "Y")
 
 	assertChat(t, store, "channel:1", "Y")
 	assertChat(t, store, testRetired("X"), "X", "for X")

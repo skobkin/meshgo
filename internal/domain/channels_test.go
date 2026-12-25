@@ -246,7 +246,7 @@ func TestPlanChannelMoves(t *testing.T) {
 			if !reflect.DeepEqual(plan.Moves, tc.want) {
 				t.Fatalf("moves:\n got %+v\nwant %+v", plan.Moves, tc.want)
 			}
-			if !reflect.DeepEqual(plan.Chats, tc.now) || !reflect.DeepEqual(plan.Known, tc.now) {
+			if !reflect.DeepEqual(plan.Chats, tc.now) {
 				t.Fatalf("unexpected plan: %+v", plan)
 			}
 		})
@@ -347,6 +347,16 @@ func TestPlanChannelMovesUnnamedChannels(t *testing.T) {
 			want: [][2]string{{ch(0), ch(1)}},
 		},
 		{name: "exact match leaves the other to the unnamed", before: testList(fast, bare, namedFast), now: testList(unknown, bare, namedFast)},
+		{
+			name:   "unnamed keeps its slot before a lower old one takes it",
+			before: testList(fast, friends, channel("LongSlow", 1), bare), now: testList(unknown, friends, ops, bare),
+			want: [][2]string{{ch(1), retired(testList(fast, friends, channel("LongSlow", 1)), 1)}},
+		},
+		{
+			name:   "duplicate of an exact match does not follow the unnamed",
+			before: testList(fast, bare, namedFast, namedFast), now: testList(unknown, bare, namedFast, ops),
+			want: [][2]string{{ch(2), ch(1)}},
+		},
 		{name: "named and unnamed of an unknown preset become known", before: testList(unknown, bare, namedFast), now: testList(fast, bare, namedFast)},
 	}
 	for _, tc := range tests {
@@ -360,7 +370,7 @@ func TestPlanChannelMovesUnnamedChannels(t *testing.T) {
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("moves:\n got %q\nwant %q", got, tc.want)
 			}
-			if !reflect.DeepEqual(plan.Chats, tc.now.Slots) || !reflect.DeepEqual(plan.Known, tc.now.Slots) {
+			if !reflect.DeepEqual(plan.Chats, tc.now.Slots) {
 				t.Fatalf("unexpected plan: %+v", plan)
 			}
 		})
@@ -373,10 +383,10 @@ func TestPlanChannelMovesFirstRunUnderUnknownPreset(t *testing.T) {
 
 	plan := PlanChannelMoves(nil, now, chats)
 
-	if len(plan.Moves) != 0 || !reflect.DeepEqual(plan.Known, now.Slots) {
+	if len(plan.Moves) != 0 || !reflect.DeepEqual(plan.Chats, now.Slots) {
 		t.Fatalf("unexpected plan: %+v", plan)
 	}
-	if second := PlanChannelMoves(plan.Known, now, chats); len(second.Moves) != 0 {
+	if second := PlanChannelMoves(plan.Chats, now, chats); len(second.Moves) != 0 {
 		t.Fatalf("second run moves: %+v", second.Moves)
 	}
 }

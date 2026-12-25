@@ -18,7 +18,7 @@ type ChatStore struct {
 	changes  chan struct{}
 	// moves[i] holds the key moves that made revision i+1.
 	moves []map[string]ChatKeyMove
-	// slotByToken has the slots of the current channels, if their identities are known.
+	// slotByToken has the slots of the current channels.
 	slotByToken map[string]int
 }
 

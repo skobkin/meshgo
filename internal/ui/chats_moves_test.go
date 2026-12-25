@@ -59,7 +59,7 @@ func setChannels(store *domain.ChatStore, known []domain.ChannelSlot, channels .
 	plan := domain.PlanChannelMoves(known, domain.NewChannelSet(configs, "LongFast"), store.ChatListSorted())
 	store.ApplyChannelPlan(plan)
 
-	return plan.Known
+	return plan.Chats
 }
 
 func incomingMessage(chatKey, id, body string, at time.Time) domain.ChatMessage {
