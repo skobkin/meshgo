@@ -151,6 +151,7 @@ func TestSettingsTabSaveDisabledBluetoothTestingHidesCheckbox(t *testing.T) {
 		Data: DataDependencies{
 			Config: cfg,
 		},
+		UIHooks: synchronousUIHooks(),
 		Actions: ActionDependencies{
 			OnSave: func(next config.AppConfig) error {
 				saved = next
@@ -199,6 +200,7 @@ func TestSettingsTabCompactCyrillicDefaultSaveAndRevert(t *testing.T) {
 		Data: DataDependencies{
 			Config: cfg,
 		},
+		UIHooks: synchronousUIHooks(),
 		Actions: ActionDependencies{
 			OnSave: func(next config.AppConfig) error {
 				saved = next
@@ -291,6 +293,7 @@ func TestSettingsTabSavePersistsMapDisplaySettingsAndNotifiesMap(t *testing.T) {
 		Data: DataDependencies{
 			Config: cfg,
 		},
+		UIHooks: synchronousUIHooks(),
 		Actions: ActionDependencies{
 			OnSave: func(next config.AppConfig) error {
 				saved = next
@@ -347,6 +350,7 @@ func TestSettingsTabSavePersistsNotificationSettings(t *testing.T) {
 		Data: DataDependencies{
 			Config: cfg,
 		},
+		UIHooks: synchronousUIHooks(),
 		Actions: ActionDependencies{
 			OnSave: func(next config.AppConfig) error {
 				saved = next
@@ -397,6 +401,7 @@ func TestSettingsTabRevertRestoresLastSavedSettings(t *testing.T) {
 		Data: DataDependencies{
 			Config: cfg,
 		},
+		UIHooks: synchronousUIHooks(),
 		Actions: ActionDependencies{
 			OnSave: func(next config.AppConfig) error {
 				return nil
@@ -449,6 +454,7 @@ func TestSettingsTabAutostartWarningDoesNotBlockSave(t *testing.T) {
 		Data: DataDependencies{
 			Config: cfg,
 		},
+		UIHooks: synchronousUIHooks(),
 		Actions: ActionDependencies{
 			OnSave: func(next config.AppConfig) error {
 				saved = next
@@ -500,6 +506,8 @@ func TestSettingsTabAutostartDevBuildSkipShowsInfoAndDoesNotBlockSave(t *testing
 			},
 		},
 		UIHooks: UIHooks{
+			RunOnUI:       synchronousUIHooks().RunOnUI,
+			RunAsync:      synchronousUIHooks().RunAsync,
 			CurrentWindow: func() fyne.Window { return window },
 			ShowInfoDialog: func(title, message string, _ fyne.Window) {
 				infoDialogCalls++

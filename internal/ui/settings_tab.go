@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -158,6 +159,14 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 	if currentWindowFn == nil {
 		currentWindowFn = currentWindow
 	}
+	runOnUI := dep.UIHooks.RunOnUI
+	if runOnUI == nil {
+		runOnUI = fyne.Do
+	}
+	runAsync := dep.UIHooks.RunAsync
+	if runAsync == nil {
+		runAsync = func(fn func()) { go fn() }
+	}
 	showInfoDialogFn := dep.UIHooks.ShowInfoDialog
 	if showInfoDialogFn == nil {
 		showInfoDialogFn = dialog.ShowInformation
@@ -236,12 +245,6 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 
 		return normalized
 	}
-	applySavedConfigState := func(next config.AppConfig, statusText string) {
-		current = next
-		showBluetoothTestingToggle(current.Connection.BluetoothTestingEnabled)
-		status.SetText(statusText)
-	}
-
 	transportSelect.OnChanged = func(value string) {
 		next := transportTypeFromOption(value)
 		next = normalizeTransportForOptions(next, bluetoothAvailable(bluetoothTestingEnabledCheck.Checked))
@@ -331,55 +334,34 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 		status.SetText("")
 	}
 
-	saveButton := widget.NewButton("Save", func() {
+	formTransport := func() config.TransportType {
 		transport := transportTypeFromOption(transportSelect.Selected)
-		transport = normalizeTransportForOptions(transport, bluetoothAvailable(bluetoothTestingEnabledCheck.Checked))
-		settingsLogger.Info(
-			"settings save requested",
-			"transport", transport,
-			"bluetooth_testing_enabled", bluetoothTestingEnabledCheck.Checked,
-			"log_level", strings.TrimSpace(levelSelect.Selected),
-			"log_to_file", logToFile.Checked,
-			"autostart_enabled", autostartEnabled.Checked,
-			"autostart_mode", autostartModeFromOption(autostartModeSelect.Selected),
-			"compact_cyrillic_encoding", compactCyrillicEncoding.Checked,
-			"notify_when_focused", notifyWhenFocused.Checked,
-			"notify_incoming_message", notifyIncomingMessage.Checked,
-			"notify_node_discovered", notifyNodeDiscovered.Checked,
-			"notify_connection_status", notifyConnectionStatus.Checked,
-			"notify_update_available", notifyUpdateAvailable.Checked,
-			"map_show_precision_circles", mapShowPrecisionCircles.Checked,
-			"map_show_precision_circles_only_on_hover", mapShowPrecisionCirclesOnlyOnHover.Checked,
-		)
+
+		return normalizeTransportForOptions(transport, bluetoothAvailable(bluetoothTestingEnabledCheck.Checked))
+	}
+	// formConfig is the saved settings with what the form shows.
+	formConfig := func() (config.AppConfig, error) {
+		transport := formTransport()
 
 		baud := current.Connection.SerialBaud
 		if transport == config.TransportSerial {
 			var err error
 			baud, err = parseSerialBaud(serialBaudSelect.Selected)
 			if err != nil {
-				settingsLogger.Warn("settings save failed: invalid serial baud", "value", strings.TrimSpace(serialBaudSelect.Selected), "error", err)
-				status.SetText("Save failed: " + err.Error())
-
-				return
+				return config.AppConfig{}, err
 			}
 		}
 		positionHistoryLimit, err := parseHistoryLimitLabel(historyPositionLimitSelect.Selected)
 		if err != nil {
-			status.SetText("Save failed: " + err.Error())
-
-			return
+			return config.AppConfig{}, err
 		}
 		telemetryHistoryLimit, err := parseHistoryLimitLabel(historyTelemetryLimitSelect.Selected)
 		if err != nil {
-			status.SetText("Save failed: " + err.Error())
-
-			return
+			return config.AppConfig{}, err
 		}
 		identityHistoryLimit, err := parseHistoryLimitLabel(historyIdentityLimitSelect.Selected)
 		if err != nil {
-			status.SetText("Save failed: " + err.Error())
-
-			return
+			return config.AppConfig{}, err
 		}
 
 		cfg := current
@@ -406,6 +388,111 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 		cfg.Persistence.HistoryLimits.Telemetry = intPtr(telemetryHistoryLimit)
 		cfg.Persistence.HistoryLimits.Identity = intPtr(identityHistoryLimit)
 
+		return cfg, nil
+	}
+	applySavedConfigState := func(next config.AppConfig, statusText string) {
+		current = next
+		// The form may have been edited while the settings were being saved.
+		showBluetoothTestingToggle(current.Connection.BluetoothTestingEnabled || bluetoothTestingEnabledCheck.Checked)
+		if shown, err := formConfig(); err != nil || !reflect.DeepEqual(shown, current) {
+			statusText += ". Later changes are not saved yet."
+		}
+		status.SetText(statusText)
+	}
+	showSaveResult := func(cfg config.AppConfig, err error) {
+		if err != nil {
+			var devWarning *app.AutostartDevBuildSkipWarning
+			if errors.As(err, &devWarning) {
+				settingsLogger.Info("settings saved with dev-build autostart skip", "autostart_enabled", devWarning.Enabled)
+				applySavedConfigState(cfg, "Saved")
+				if dep.Actions.OnMapDisplayConfigChanged != nil {
+					dep.Actions.OnMapDisplayConfigChanged(cfg.UI.MapDisplay)
+				}
+
+				if devWarning.Enabled {
+					window := currentWindowFn()
+					if window == nil {
+						settingsLogger.Warn("autostart dev-build info dialog skipped: active window unavailable")
+					} else {
+						showInfoDialogFn(
+							"Autostart in dev build",
+							"Autostart entry was not rewritten because dev builds do not support autorun sync. Other settings were saved.",
+							window,
+						)
+					}
+				}
+
+				return
+			}
+
+			var warning *app.AutostartSyncWarning
+			if errors.As(err, &warning) {
+				settingsLogger.Info("settings saved with warning", "warning", warning.Error())
+				applySavedConfigState(cfg, "Saved with warning: "+warning.Error())
+				if dep.Actions.OnMapDisplayConfigChanged != nil {
+					dep.Actions.OnMapDisplayConfigChanged(cfg.UI.MapDisplay)
+				}
+
+				return
+			}
+			settingsLogger.Warn("settings save failed", "error", err)
+			status.SetText("Save failed: " + err.Error())
+
+			return
+		}
+		settingsLogger.Info("settings saved successfully", "transport", cfg.Connection.Transport)
+		applySavedConfigState(cfg, "Saved")
+		if dep.Actions.OnMapDisplayConfigChanged != nil {
+			dep.Actions.OnMapDisplayConfigChanged(cfg.UI.MapDisplay)
+		}
+	}
+
+	var saveButton, revertButton, clearDBButton *widget.Button
+	// setSaving locks what must not run next to a save.
+	setSaving := func(saving bool) {
+		if saving {
+			saveButton.Disable()
+			revertButton.Disable()
+			clearDBButton.Disable()
+			status.SetText("Saving…")
+
+			return
+		}
+		saveButton.Enable()
+		revertButton.Enable()
+		if dep.Actions.OnClearDB != nil {
+			clearDBButton.Enable()
+		}
+	}
+
+	saveButton = widget.NewButton("Save", func() {
+		transport := formTransport()
+		settingsLogger.Info(
+			"settings save requested",
+			"transport", transport,
+			"bluetooth_testing_enabled", bluetoothTestingEnabledCheck.Checked,
+			"log_level", strings.TrimSpace(levelSelect.Selected),
+			"log_to_file", logToFile.Checked,
+			"autostart_enabled", autostartEnabled.Checked,
+			"autostart_mode", autostartModeFromOption(autostartModeSelect.Selected),
+			"compact_cyrillic_encoding", compactCyrillicEncoding.Checked,
+			"notify_when_focused", notifyWhenFocused.Checked,
+			"notify_incoming_message", notifyIncomingMessage.Checked,
+			"notify_node_discovered", notifyNodeDiscovered.Checked,
+			"notify_connection_status", notifyConnectionStatus.Checked,
+			"notify_update_available", notifyUpdateAvailable.Checked,
+			"map_show_precision_circles", mapShowPrecisionCircles.Checked,
+			"map_show_precision_circles_only_on_hover", mapShowPrecisionCirclesOnlyOnHover.Checked,
+		)
+
+		cfg, err := formConfig()
+		if err != nil {
+			settingsLogger.Warn("settings save failed: invalid value", "error", err)
+			status.SetText("Save failed: " + err.Error())
+
+			return
+		}
+
 		if transport == config.TransportBluetooth && cfg.Connection.BluetoothAddress == "" {
 			status.SetText("Save failed: choose a Bluetooth node first")
 
@@ -414,66 +501,33 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 
 		saveConfig := func(clearDatabase bool) {
 			settingsLogger.Info("applying settings", "clear_database", clearDatabase, "transport", cfg.Connection.Transport)
-			if clearDatabase {
-				if dep.Actions.OnClearDB == nil {
-					settingsLogger.Warn("settings save failed: database clear action unavailable")
-					status.SetText("Save failed: database clear is not available")
-
-					return
-				}
-				if err := dep.Actions.OnClearDB(); err != nil {
-					settingsLogger.Warn("settings save failed: database clear failed", "error", err)
-					status.SetText("Save failed: database clear failed: " + err.Error())
-
-					return
-				}
-				settingsLogger.Info("database cleared before transport switch")
-			}
-			if err := dep.Actions.OnSave(cfg); err != nil {
-				var devWarning *app.AutostartDevBuildSkipWarning
-				if errors.As(err, &devWarning) {
-					settingsLogger.Info("settings saved with dev-build autostart skip", "autostart_enabled", devWarning.Enabled)
-					applySavedConfigState(cfg, "Saved")
-					if dep.Actions.OnMapDisplayConfigChanged != nil {
-						dep.Actions.OnMapDisplayConfigChanged(cfg.UI.MapDisplay)
-					}
-
-					if devWarning.Enabled {
-						window := currentWindowFn()
-						if window == nil {
-							settingsLogger.Warn("autostart dev-build info dialog skipped: active window unavailable")
-						} else {
-							showInfoDialogFn(
-								"Autostart in dev build",
-								"Autostart entry was not rewritten because dev builds do not support autorun sync. Other settings were saved.",
-								window,
-							)
-						}
-					}
-
-					return
-				}
-
-				var warning *app.AutostartSyncWarning
-				if errors.As(err, &warning) {
-					settingsLogger.Info("settings saved with warning", "warning", warning.Error())
-					applySavedConfigState(cfg, "Saved with warning: "+warning.Error())
-					if dep.Actions.OnMapDisplayConfigChanged != nil {
-						dep.Actions.OnMapDisplayConfigChanged(cfg.UI.MapDisplay)
-					}
-
-					return
-				}
-				settingsLogger.Warn("settings save failed", "error", err)
-				status.SetText("Save failed: " + err.Error())
+			if clearDatabase && dep.Actions.OnClearDB == nil {
+				settingsLogger.Warn("settings save failed: database clear action unavailable")
+				status.SetText("Save failed: database clear is not available")
 
 				return
 			}
-			settingsLogger.Info("settings saved successfully", "transport", cfg.Connection.Transport)
-			applySavedConfigState(cfg, "Saved")
-			if dep.Actions.OnMapDisplayConfigChanged != nil {
-				dep.Actions.OnMapDisplayConfigChanged(cfg.UI.MapDisplay)
-			}
+			setSaving(true)
+			// Closing the previous connection can take seconds.
+			runAsync(func() {
+				if clearDatabase {
+					if err := dep.Actions.OnClearDB(); err != nil {
+						settingsLogger.Warn("settings save failed: database clear failed", "error", err)
+						runOnUI(func() {
+							setSaving(false)
+							status.SetText("Save failed: database clear failed: " + err.Error())
+						})
+
+						return
+					}
+					settingsLogger.Info("database cleared before transport switch")
+				}
+				err := dep.Actions.OnSave(cfg)
+				runOnUI(func() {
+					setSaving(false)
+					showSaveResult(cfg, err)
+				})
+			})
 		}
 
 		if transport != current.Connection.Transport {
@@ -482,7 +536,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 				"from", current.Connection.Transport,
 				"to", transport,
 			)
-			window := currentWindow()
+			window := currentWindowFn()
 			if window == nil {
 				settingsLogger.Warn("settings save failed: active window unavailable for transport confirmation")
 				status.SetText("Save failed: active window is unavailable")
@@ -512,13 +566,13 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 	})
 	saveButton.Importance = widget.HighImportance
 
-	revertButton := widget.NewButton("Revert", func() {
+	revertButton = widget.NewButton("Revert", func() {
 		settingsLogger.Info("settings revert requested")
 		applyConfigToForm(current)
 		status.SetText("Unsaved changes reverted")
 	})
 
-	clearDBButton := widget.NewButton("Clear database", func() {
+	clearDBButton = widget.NewButton("Clear database", func() {
 		settingsLogger.Info("clear database requested from settings UI")
 		if dep.Actions.OnClearDB == nil {
 			settingsLogger.Warn("clear database unavailable: action is not configured")
