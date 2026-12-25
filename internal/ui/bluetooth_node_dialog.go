@@ -73,7 +73,9 @@ type bluetoothNodeDialog struct {
 	status    *widget.Label
 	showAll   *widget.Check
 	scanAgain *widget.Button
-	choose    *widget.Button
+	// openSettings is offered only when Bluetooth is turned off.
+	openSettings *widget.Button
+	choose       *widget.Button
 }
 
 // showBluetoothNodeDialog starts scanning and calls onChoose if the user chooses
@@ -82,6 +84,7 @@ func showBluetoothNodeDialog(
 	window fyne.Window,
 	scan func(ctx context.Context, onDevice func(DiscoveredBluetoothDevice)) error,
 	runAsync, runOnUI func(func()),
+	onOpenSettings func(),
 	onChoose func(DiscoveredBluetoothDevice),
 ) *bluetoothNodeDialog {
 	d := &bluetoothNodeDialog{scan: scan, runAsync: runAsync, runOnUI: runOnUI}
@@ -106,6 +109,7 @@ func showBluetoothNodeDialog(
 	d.status.Wrapping = fyne.TextWrapWord
 	d.showAll = widget.NewCheck("Show all devices", func(bool) { d.refresh() })
 	d.scanAgain = widget.NewButton("Scan again", d.start)
+	d.openSettings = widget.NewButton(openBluetoothSettingsText, onOpenSettings)
 	d.choose = widget.NewButton("Choose", func() {
 		device, ok := d.selectedDevice()
 		if !ok {
@@ -119,7 +123,7 @@ func showBluetoothNodeDialog(
 
 	d.dialog = dialog.NewCustomWithoutButtons("Choose a node", container.NewBorder(
 		nil,
-		container.NewBorder(nil, nil, nil, container.NewHBox(d.scanAgain, d.showAll), d.status),
+		container.NewBorder(nil, nil, nil, container.NewHBox(d.openSettings, d.scanAgain, d.showAll), d.status),
 		nil, nil,
 		d.list,
 	), window)
@@ -135,6 +139,7 @@ func showBluetoothNodeDialog(
 // start scans until the time is over or the dialog is closed.
 func (d *bluetoothNodeDialog) start() {
 	d.scanAgain.Hide()
+	d.openSettings.Hide()
 	d.status.SetText(bluetoothNodeScanningStatus)
 	ctx, cancel := context.WithTimeout(d.ctx, bluetoothNodeScanDuration)
 	d.runAsync(func() {
@@ -164,6 +169,7 @@ func (d *bluetoothNodeDialog) finish(err error) {
 	}
 	d.refresh()
 	d.scanAgain.Show()
+	setVisible(errors.Is(err, errBluetoothOff), d.openSettings)
 	switch {
 	case err != nil && !errors.Is(err, context.Canceled):
 		settingsLogger.Warn("Bluetooth scan failed", "error", err)

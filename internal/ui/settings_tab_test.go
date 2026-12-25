@@ -888,3 +888,54 @@ func waitForCondition(t *testing.T, check func() bool) {
 	}
 	t.Fatalf("condition was not met before timeout")
 }
+
+func TestSettingsTabBluetoothEnabled(t *testing.T) {
+	cfg := config.Default()
+	cfg.Connection.Transport = config.TransportBluetooth
+	cfg.Connection.BluetoothAddress = "AA:BB:CC:DD:EE:FF"
+	for _, enabled := range []bool{false, true} {
+		dep := bluetoothFormDependencies(nil)
+		dep.Data.Config = cfg
+		dep.Platform.BluetoothEnabled = enabled
+		tab := newSettingsTab(dep, widget.NewLabel(""))
+		_ = fynetest.NewTempWindow(t, tab)
+		mustSelectAppTabByText(t, tab, "Connection")
+
+		if got := mustFindTransportSelect(t, tab).Selected; got != transportOptionBluetooth {
+			t.Fatalf("enabled %t: unexpected transport %q", enabled, got)
+		}
+		if check := mustFindCheckByText(t, tab, "Enable Bluetooth LE testing transport"); check.Visible() == enabled {
+			t.Fatalf("enabled %t: testing checkbox visible %t", enabled, check.Visible())
+		}
+		manualPairing := 0
+		walkCanvasObjects(tab, func(object fyne.CanvasObject) bool {
+			switch object := object.(type) {
+			case *widget.Button:
+				if object.Text == openBluetoothSettingsText {
+					manualPairing++
+				}
+			case *widget.Label:
+				if object.Text == bluetoothPairingHint {
+					manualPairing++
+				}
+			}
+
+			return false
+		})
+		if (manualPairing == 0) != enabled {
+			t.Fatalf("enabled %t: found %d hints to pair in the system settings", enabled, manualPairing)
+		}
+	}
+}
+
+func TestSettingsTabBluetoothEnabledOffersTransportByDefault(t *testing.T) {
+	dep := bluetoothFormDependencies(nil)
+	dep.Data.Config = config.Default()
+	dep.Platform.BluetoothEnabled = true
+	tab := newSettingsTab(dep, widget.NewLabel(""))
+	_ = fynetest.NewTempWindow(t, tab)
+	mustSelectAppTabByText(t, tab, "Connection")
+	if transportSelect := mustFindTransportSelect(t, tab); !hasOption(transportSelect.Options, transportOptionBluetooth) {
+		t.Fatalf("Bluetooth is missing in %v", transportSelect.Options)
+	}
+}

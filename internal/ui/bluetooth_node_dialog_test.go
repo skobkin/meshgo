@@ -45,7 +45,7 @@ func (s *fakeBluetoothScan) scan(ctx context.Context, onDevice func(DiscoveredBl
 
 func (s *fakeBluetoothScan) show(t *testing.T, window fyne.Window, onChoose func(DiscoveredBluetoothDevice)) *bluetoothNodeDialog {
 	t.Helper()
-	d := showBluetoothNodeDialog(window, s.scan, func(fn func()) { go fn() }, func(fn func()) { s.ui <- fn }, onChoose)
+	d := showBluetoothNodeDialog(window, s.scan, func(fn func()) { go fn() }, func(fn func()) { s.ui <- fn }, func() {}, onChoose)
 	t.Cleanup(d.close)
 	<-s.started
 
@@ -138,6 +138,17 @@ func TestBluetoothNodeDialogEndOfScan(t *testing.T) {
 	scan.end(t, d, errors.New("adapter is broken"))
 	if d.status.Text != "Adapter is broken." {
 		t.Fatalf("unexpected status: %q", d.status.Text)
+	}
+
+	if d.openSettings.Visible() {
+		t.Fatal("offered to open the Bluetooth settings for no reason")
+	}
+
+	fynetest.Tap(d.scanAgain)
+	<-scan.started
+	scan.end(t, d, errBluetoothOff)
+	if d.status.Text != "Bluetooth is turned off." || !d.openSettings.Visible() {
+		t.Fatalf("unexpected status with Bluetooth turned off: %q", d.status.Text)
 	}
 
 	fynetest.Tap(d.scanAgain)

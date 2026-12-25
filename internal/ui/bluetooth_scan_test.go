@@ -47,6 +47,11 @@ func TestScanUntilDone(t *testing.T) {
 		{name: "canceled", scans: []func(context.Context) error{waitForEnd}, cancel: true, want: context.Canceled},
 		{name: "failure", scans: []func(context.Context) error{func(context.Context) error { return broken }}, want: broken},
 		{
+			name:  "adapter turned off",
+			scans: []func(context.Context) error{func(context.Context) error { return errors.New("bluetooth: adaptor is not powered") }},
+			want:  errBluetoothOff,
+		},
+		{
 			name: "interrupted scan is repeated",
 			scans: []func(context.Context) error{
 				func(context.Context) error { return interrupted },

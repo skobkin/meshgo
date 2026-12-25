@@ -4,9 +4,12 @@ package ui
 
 import (
 	"context"
+	"errors"
 
 	"github.com/skobkin/meshgo/internal/bluez"
 )
+
+const bluetoothEnabled = true
 
 var listBluetoothAdapters = func(ctx context.Context) ([]BluetoothAdapter, error) {
 	client, err := bluez.Open(ctx)
@@ -36,6 +39,9 @@ func resolveBluetoothAdapterID(ctx context.Context, id string) (string, error) {
 	defer client.Close()
 
 	adapter, err := client.Adapter(ctx, id)
+	if errors.Is(err, bluez.ErrAdapterOff) {
+		return "", errBluetoothOff
+	}
 	if err != nil {
 		return "", err
 	}

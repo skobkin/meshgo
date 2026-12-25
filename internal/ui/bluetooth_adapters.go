@@ -1,6 +1,11 @@
 package ui
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
+
+var errBluetoothOff = errors.New("Bluetooth is turned off") //nolint:staticcheck // Bluetooth is a proper name.
 
 // BluetoothAdapter is a Bluetooth adapter of this computer.
 type BluetoothAdapter struct {

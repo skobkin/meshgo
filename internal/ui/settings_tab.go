@@ -23,11 +23,9 @@ import (
 const (
 	transportOptionIP        = "IP"
 	transportOptionSerial    = "Serial"
-	transportOptionBluetooth = "Bluetooth LE (unstable)"
+	transportOptionBluetooth = "Bluetooth LE"
 	autostartOptionNormal    = "Normal window"
 	autostartOptionTray      = "Background tray"
-
-	bluetoothPairingHint = "Pair the node in OS Bluetooth settings before connecting."
 )
 
 var defaultSerialBaudOptions = []string{"9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600"}
@@ -54,13 +52,18 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 		"map_show_precision_circles_only_on_hover", current.UI.MapDisplay.ShowPrecisionCirclesOnlyOnHover,
 	)
 
-	// Temporary feature gate until BLE transport is stable (or removed):
-	// keep Bluetooth transport hidden for regular users.
-	showBluetoothTestingToggle := current.Connection.BluetoothTestingEnabled
-	transportSelect := widget.NewSelect(transportOptionsForBluetoothTesting(current.Connection.BluetoothTestingEnabled), nil)
+	// Where Bluetooth isn't ready for everyone, it is hidden behind a testing flag.
+	bluetoothAvailable := func(testingEnabled bool) bool {
+		return dep.Platform.BluetoothEnabled || testingEnabled
+	}
+	bluetoothStatusText := bluetoothPairingHint
+	if dep.Platform.BluetoothEnabled {
+		bluetoothStatusText = ""
+	}
+	transportSelect := widget.NewSelect(transportOptions(bluetoothAvailable(current.Connection.BluetoothTestingEnabled)), nil)
 	transportSelect.SetSelected(transportOptionFromType(normalizeTransportForOptions(
 		current.Connection.Transport,
-		current.Connection.BluetoothTestingEnabled,
+		bluetoothAvailable(current.Connection.BluetoothTestingEnabled),
 	)))
 
 	hostEntry := widget.NewEntry()
@@ -217,39 +220,38 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 	setTransportFields := func(transport config.TransportType, bluetoothTestingEnabled bool) {
 		showIP := transport == config.TransportIP
 		showSerial := transport == config.TransportSerial
-		showBluetooth := bluetoothTestingEnabled && transport == config.TransportBluetooth
+		showBluetooth := bluetoothAvailable(bluetoothTestingEnabled) && transport == config.TransportBluetooth
 
 		setVisible(showIP, ipHostLabel, hostEntry)
 		setVisible(showSerial, serialPortLabel, serialPortRow, serialBaudLabel, serialBaudSelect)
 		bluetoothForm.setVisible(showBluetooth)
 	}
-	setBluetoothTestingToggleVisible := func(visible bool) {
-		setVisible(visible, bluetoothTestingEnabledLabel, bluetoothTestingEnabledCheck)
+	showBluetoothTestingToggle := func(testingEnabled bool) {
+		setVisible(testingEnabled && !dep.Platform.BluetoothEnabled, bluetoothTestingEnabledLabel, bluetoothTestingEnabledCheck)
 	}
 	selectTransport := func(transport config.TransportType, bluetoothTestingEnabled bool) config.TransportType {
-		transportSelect.SetOptions(transportOptionsForBluetoothTesting(bluetoothTestingEnabled))
-		normalized := normalizeTransportForOptions(transport, bluetoothTestingEnabled)
+		transportSelect.SetOptions(transportOptions(bluetoothAvailable(bluetoothTestingEnabled)))
+		normalized := normalizeTransportForOptions(transport, bluetoothAvailable(bluetoothTestingEnabled))
 		transportSelect.SetSelected(transportOptionFromType(normalized))
 
 		return normalized
 	}
 	applySavedConfigState := func(next config.AppConfig, statusText string) {
 		current = next
-		showBluetoothTestingToggle = current.Connection.BluetoothTestingEnabled
-		setBluetoothTestingToggleVisible(showBluetoothTestingToggle)
+		showBluetoothTestingToggle(current.Connection.BluetoothTestingEnabled)
 		status.SetText(statusText)
 	}
 
 	transportSelect.OnChanged = func(value string) {
 		next := transportTypeFromOption(value)
-		next = normalizeTransportForOptions(next, bluetoothTestingEnabledCheck.Checked)
+		next = normalizeTransportForOptions(next, bluetoothAvailable(bluetoothTestingEnabledCheck.Checked))
 		settingsLogger.Debug("transport changed", "selected", strings.TrimSpace(value), "transport", next)
 		setTransportFields(next, bluetoothTestingEnabledCheck.Checked)
 		if next == config.TransportSerial {
 			refreshPorts()
 		}
 		if next == config.TransportBluetooth {
-			status.SetText(bluetoothPairingHint)
+			status.SetText(bluetoothStatusText)
 
 			return
 		}
@@ -264,14 +266,14 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 			refreshPorts()
 		}
 		if selected == config.TransportBluetooth {
-			status.SetText(bluetoothPairingHint)
+			status.SetText(bluetoothStatusText)
 
 			return
 		}
 		status.SetText("")
 	}
 
-	setBluetoothTestingToggleVisible(showBluetoothTestingToggle)
+	showBluetoothTestingToggle(current.Connection.BluetoothTestingEnabled)
 	selectedTransport := selectTransport(current.Connection.Transport, current.Connection.BluetoothTestingEnabled)
 	setTransportFields(selectedTransport, current.Connection.BluetoothTestingEnabled)
 	if selectedTransport == config.TransportSerial {
@@ -281,8 +283,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 	applyConfigToForm := func(next config.AppConfig) {
 		next.FillMissingDefaults()
 
-		showBluetoothTestingToggle = next.Connection.BluetoothTestingEnabled
-		setBluetoothTestingToggleVisible(showBluetoothTestingToggle)
+		showBluetoothTestingToggle(next.Connection.BluetoothTestingEnabled)
 		bluetoothTestingEnabledCheck.SetChecked(next.Connection.BluetoothTestingEnabled)
 		selected := selectTransport(next.Connection.Transport, next.Connection.BluetoothTestingEnabled)
 		hostEntry.SetText(next.Connection.Host)
@@ -323,7 +324,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 			refreshPorts()
 		}
 		if selected == config.TransportBluetooth {
-			status.SetText(bluetoothPairingHint)
+			status.SetText(bluetoothStatusText)
 
 			return
 		}
@@ -332,7 +333,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 
 	saveButton := widget.NewButton("Save", func() {
 		transport := transportTypeFromOption(transportSelect.Selected)
-		transport = normalizeTransportForOptions(transport, bluetoothTestingEnabledCheck.Checked)
+		transport = normalizeTransportForOptions(transport, bluetoothAvailable(bluetoothTestingEnabledCheck.Checked))
 		settingsLogger.Info(
 			"settings save requested",
 			"transport", transport,
@@ -753,24 +754,24 @@ func currentWindow() fyne.Window {
 	return windows[0]
 }
 
-func transportOptionsForBluetoothTesting(bluetoothTestingEnabled bool) []string {
+func transportOptions(bluetoothAvailable bool) []string {
 	options := []string{
 		transportOptionIP,
 		transportOptionSerial,
 	}
-	if bluetoothTestingEnabled {
+	if bluetoothAvailable {
 		options = append(options, transportOptionBluetooth)
 	}
 
 	return options
 }
 
-func normalizeTransportForOptions(transport config.TransportType, bluetoothTestingEnabled bool) config.TransportType {
+func normalizeTransportForOptions(transport config.TransportType, bluetoothAvailable bool) config.TransportType {
 	switch transport {
 	case config.TransportIP, config.TransportSerial:
 		return transport
 	case config.TransportBluetooth:
-		if bluetoothTestingEnabled {
+		if bluetoothAvailable {
 			return transport
 		}
 	}

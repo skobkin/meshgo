@@ -133,6 +133,9 @@ type ActionDependencies struct {
 
 // PlatformDependencies contains OS-specific helpers used by UI actions.
 type PlatformDependencies struct {
+	// BluetoothEnabled offers Bluetooth to every user. Elsewhere it is hidden behind
+	// a setting for testing.
+	BluetoothEnabled bool
 	BluetoothScanner BluetoothScanner
 	// ListBluetoothAdapters is nil where the system has no choice of adapters.
 	ListBluetoothAdapters func(ctx context.Context) ([]BluetoothAdapter, error)

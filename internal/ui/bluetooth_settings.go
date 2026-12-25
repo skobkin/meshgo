@@ -17,6 +17,8 @@ import (
 
 const (
 	noBluetoothNodeText         = "Not chosen"
+	openBluetoothSettingsText   = "Open Bluetooth Settings"
+	bluetoothPairingHint        = "Pair the node in OS Bluetooth settings before connecting."
 	bluetoothAdapterListTimeout = 5 * time.Second
 )
 
@@ -72,6 +74,14 @@ func newBluetoothSettingsForm(dep RuntimeDependencies, setStatus func(string)) *
 		f.adapter = newBluetoothAdapterEntry()
 	}
 
+	openSettings := func() {
+		if err := openBluetoothSettings(dep); err != nil {
+			setStatus("Failed to open Bluetooth settings: " + err.Error())
+
+			return
+		}
+		setStatus("")
+	}
 	chooseButton := widget.NewButton("Choose node...", func() {
 		window := currentRuntimeWindow(dep)
 		if window == nil {
@@ -84,31 +94,28 @@ func newBluetoothSettingsForm(dep RuntimeDependencies, setStatus func(string)) *
 		scan := func(ctx context.Context, onDevice func(DiscoveredBluetoothDevice)) error {
 			return scanner.Scan(ctx, adapterID, onDevice)
 		}
-		showBluetoothNodeDialog(window, scan, runAsync, runOnUI, func(device DiscoveredBluetoothDevice) {
+		showBluetoothNodeDialog(window, scan, runAsync, runOnUI, openSettings, func(device DiscoveredBluetoothDevice) {
 			settingsLogger.Info("Bluetooth node chosen", "address", device.Address, "name", device.Name)
 			f.setNode(device.Name, device.Address)
 			setStatus("Save the settings to connect to the node.")
 		})
 	})
-	openSettingsButton := widget.NewButton("Open Bluetooth Settings", func() {
-		if err := openBluetoothSettings(dep); err != nil {
-			setStatus("Failed to open Bluetooth settings: " + err.Error())
-
-			return
-		}
-		setStatus("")
-	})
-	hint := widget.NewLabel(bluetoothPairingHint)
-	hint.Wrapping = fyne.TextWrapWord
+	buttons := container.NewHBox(chooseButton)
 	advanced := widget.NewAccordion(widget.NewAccordionItem("Advanced", container.New(layout.NewFormLayout(),
 		widget.NewLabel("Address"), f.address,
 		widget.NewLabel("Adapter"), f.adapter.object(),
 	)))
 
 	f.rows = []fyne.CanvasObject{
-		widget.NewLabel("Node"), container.NewVBox(f.nameText, container.NewHBox(chooseButton, openSettingsButton)),
+		widget.NewLabel("Node"), container.NewVBox(f.nameText, buttons),
 		widget.NewLabel(""), advanced,
-		widget.NewLabel(""), hint,
+	}
+	if !dep.Platform.BluetoothEnabled {
+		// The user has to pair the node outside of the app.
+		buttons.Add(widget.NewButton(openBluetoothSettingsText, openSettings))
+		hint := widget.NewLabel(bluetoothPairingHint)
+		hint.Wrapping = fyne.TextWrapWord
+		f.rows = append(f.rows, widget.NewLabel(""), hint)
 	}
 
 	return f

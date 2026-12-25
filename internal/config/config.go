@@ -53,8 +53,8 @@ type ConnectionConfig struct {
 	// BluetoothName is only shown to the user. Empty if the address was entered by hand.
 	BluetoothName    string `json:"bluetooth_name,omitempty"`
 	BluetoothAdapter string `json:"bluetooth_adapter"`
-	// Temporary feature gate: keep unfinished BLE transport hidden in UI by default
-	// until Bluetooth support is stabilized (or removed).
+	// BluetoothTestingEnabled shows Bluetooth in the UI on systems where it isn't
+	// ready for everyone. It has no effect on Linux.
 	BluetoothTestingEnabled bool `json:"bluetooth_testing_enabled"`
 }
 

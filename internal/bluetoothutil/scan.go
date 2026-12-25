@@ -28,3 +28,9 @@ func NormalizeScanError(err error) error {
 func IsScanInterruptedError(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "scan was stopped unexpectedly")
 }
+
+// IsAdapterOffError recognizes another error that tinygo.org/x/bluetooth doesn't
+// export.
+func IsAdapterOffError(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "adaptor is not powered")
+}

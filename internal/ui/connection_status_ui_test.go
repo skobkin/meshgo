@@ -45,7 +45,7 @@ func TestTransportDisplayName(t *testing.T) {
 	}{
 		{name: "ip", in: "ip", want: "IP"},
 		{name: "serial", in: "serial", want: "Serial"},
-		{name: "bluetooth", in: "bluetooth", want: "Bluetooth LE (unstable)"},
+		{name: "bluetooth", in: "bluetooth", want: "Bluetooth LE"},
 		{name: "fallback", in: "custom", want: "custom"},
 		{name: "empty", in: " ", want: ""},
 	}

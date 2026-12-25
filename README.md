@@ -20,6 +20,17 @@ also use `libwayland-cursor`, `libwayland-egl` and `libxkbcommon`. Desktop distr
 > Releases are hosted on my private [Forgejo](https://en.wikipedia.org/wiki/Forgejo) instance,
 > Github is used only to mirror the source code for better availability.
 
+## Bluetooth
+
+Bluetooth works on Linux only and needs BlueZ, which desktop distributions normally include.
+
+1. Turn on Bluetooth on the node and in the system. Disconnect the node from the phone, as it accepts one connection.
+2. In **App** > **Connection** set **Transport** to **Bluetooth LE**, press **Choose node...** and pick the node.
+3. Press **Save**. If the node uses a PIN, MeshGo asks for it once.
+
+Do not pair a node that uses a PIN in the system settings: such a pairing may skip the PIN, and the node then refuses
+to work. If MeshGo finds one, it offers to forget it and to pair again.
+
 ## Updates
 
 Release builds check [Releases](https://git.skobk.in/skobkin/meshgo/releases) for a new version at start and every

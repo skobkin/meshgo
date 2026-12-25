@@ -77,6 +77,9 @@ func scanUntilDone(ctx context.Context, scan func(context.Context) error) error 
 
 			return ctx.Err()
 		}
+		if bluetoothutil.IsAdapterOffError(err) {
+			return errBluetoothOff
+		}
 		if err != nil && !bluetoothutil.IsScanInterruptedError(err) && !bluetoothutil.IsScanAlreadyInProgressError(err) {
 			return fmt.Errorf("scan bluetooth devices: %w", err)
 		}

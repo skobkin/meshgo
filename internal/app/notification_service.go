@@ -368,7 +368,7 @@ func notificationTransportName(name string) string {
 	case "serial":
 		return "Serial"
 	case "bluetooth":
-		return "Bluetooth LE (unstable)"
+		return "Bluetooth LE"
 	default:
 		return strings.TrimSpace(name)
 	}
