@@ -26,6 +26,8 @@ type downloadState struct {
 	id     uint32
 	epoch  uint64
 	number uint64
+	// requests counts the requests recorded.
+	requests uint64
 }
 
 // reset forgets everything, because the connection is new.
@@ -47,6 +49,14 @@ func (d *downloadState) requested(id uint32, epoch uint64) {
 	d.id = id
 	d.epoch = epoch
 	d.number++
+	d.requests++
+}
+
+func (d *downloadState) requestCount() uint64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return d.requests
 }
 
 // expect marks that data has to be asked for, and starts the waits over.

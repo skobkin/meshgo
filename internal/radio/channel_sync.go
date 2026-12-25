@@ -7,7 +7,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/skobkin/meshgo/internal/domain"
 )
@@ -48,6 +50,28 @@ func WithChannelSync(sync ChannelSync) ServiceOption {
 	}
 }
 
+// maxUnansweredWrites bounds the memory of set_channel messages whose status is
+// still to come. It is a few times what one save sends.
+const maxUnansweredWrites = 32
+
+// channelWrite is a set_channel which the node has not reported on yet.
+type channelWrite struct {
+	id string
+	// requests is the number of want_config sent before it.
+	requests uint64
+}
+
+// unsyncedList is a list which the hook has failed to apply.
+type unsyncedList struct {
+	download *ChannelDownload
+	number   uint64 // of the request it answers
+	epoch    uint64
+	retryAt  time.Time
+}
+
+// syncRetryWait spaces the retries of a failed sync which incoming messages ask for.
+const syncRetryWait = 10 * time.Second
+
 // chanLock is a lock whose waiting can be given up. Unlike a sync.Mutex it also
 // lets synctest tell that a goroutine which waits for it is blocked.
 type chanLock chan struct{}
@@ -82,6 +106,40 @@ type channelState struct {
 	// Guarded by lock: the last synced list and the epoch it was asked for in.
 	synced      *ChannelDownload
 	syncedEpoch uint64
+
+	// unsynced is used by the reader only.
+	unsynced *unsyncedList
+
+	writesMu sync.Mutex
+	writes   []channelWrite
+}
+
+func (c *channelState) rememberWrite(write channelWrite) {
+	c.writesMu.Lock()
+	defer c.writesMu.Unlock()
+	if len(c.writes) == maxUnansweredWrites {
+		c.writes = c.writes[1:]
+	}
+	c.writes = append(c.writes, write)
+}
+
+func (c *channelState) takeWrite(id string) (channelWrite, bool) {
+	c.writesMu.Lock()
+	defer c.writesMu.Unlock()
+	index := slices.IndexFunc(c.writes, func(write channelWrite) bool { return write.id == id })
+	if index < 0 {
+		return channelWrite{}, false
+	}
+	write := c.writes[index]
+	c.writes = slices.Delete(c.writes, index, index+1)
+
+	return write, true
+}
+
+func (c *channelState) forgetWrites() {
+	c.writesMu.Lock()
+	defer c.writesMu.Unlock()
+	c.writes = nil
 }
 
 // newEpoch makes the slots unknown until a list asked for from now on is synced.
@@ -118,6 +176,40 @@ func (s *Service) syncDownload(ctx context.Context, download *ChannelDownload, e
 	state.syncedEpoch = epoch
 
 	return true
+}
+
+// confirmWrite handles the node's report on a set_channel. A list asked for
+// before it may predate the change: the node queues set_channel, but answers
+// want_config at once.
+func (s *Service) confirmWrite(ctx context.Context, id string) {
+	write, ok := s.channels.takeWrite(id)
+	if !ok {
+		return
+	}
+	s.newEpoch()
+	s.download.requireFull()
+	// Without a request since the write, whoever saves will make one.
+	if s.download.requestCount() > write.requests {
+		s.logger.Info("channels were asked for before the node changed them, asking again")
+		s.requestConfig(ctx)
+	}
+}
+
+// retrySync tries a failed sync again, so that the message which is about to be
+// published finds the chats in step. It does not do so for every message while
+// the database stays broken.
+func (s *Service) retrySync(ctx context.Context) {
+	unsynced := s.channels.unsynced
+	if unsynced == nil || unsynced.epoch != s.channels.epoch.Load() || time.Now().Before(unsynced.retryAt) {
+		return
+	}
+	if !s.syncDownload(ctx, unsynced.download, unsynced.epoch) {
+		unsynced.retryAt = time.Now().Add(syncRetryWait)
+
+		return
+	}
+	s.channels.unsynced = nil
+	s.download.completed(unsynced.number)
 }
 
 func (d *ChannelDownload) equal(other *ChannelDownload) bool {

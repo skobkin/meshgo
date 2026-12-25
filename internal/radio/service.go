@@ -25,6 +25,8 @@ const (
 	maxRetryDelay     = 15 * time.Second
 
 	readTimeout = 30 * time.Second
+	// sendTimeout bounds writing a message, and waiting to be allowed to.
+	sendTimeout = 8 * time.Second
 	// A healthy node can be silent for a long time, so it is asked for something
 	// before it is given up. Heartbeats don't help: older firmware ignores them.
 	probeAfterIdleReads = 3
@@ -271,6 +273,7 @@ func (s *Service) runTransport(ctx context.Context) {
 		s.fullDownloadDone.Store(false)
 		s.download.reset()
 		s.newEpoch()
+		s.channels.forgetWrites()
 		// Whatever was asked for before is covered by the request below.
 		select {
 		case <-s.refresh:
@@ -393,7 +396,13 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 		s.download.expect()
 		s.requestConfig(ctx)
 	}
+	if decoded.MessageStatus != nil {
+		s.confirmWrite(ctx, decoded.MessageStatus.DeviceMessageID)
+	}
 	if decoded.TextMessage != nil {
+		if !domain.IsDMKey(decoded.TextMessage.ChatKey) {
+			s.retrySync(ctx)
+		}
 		decoded.TextMessage.ChatRevision = s.channels.revision.Load()
 	}
 	s.bus.Publish(bus.TopicRadioFrom, decoded)
@@ -437,16 +446,18 @@ func (s *Service) finishDownload(ctx context.Context, decoded DecodedFrame) {
 	}
 	if s.channels.sync != nil {
 		if decoded.ChannelDownload == nil {
-			s.logger.Warn("download has no channels or no LoRa config, asking again later")
+			s.logger.Warn("download has no complete channel list or no LoRa config, asking again later")
 			s.download.failed()
 
 			return
 		}
 		if !s.syncDownload(ctx, decoded.ChannelDownload, epoch) {
+			s.channels.unsynced = &unsyncedList{download: decoded.ChannelDownload, number: number, epoch: epoch}
 			s.download.failed()
 
 			return
 		}
+		s.channels.unsynced = nil
 	}
 	s.download.completed(number)
 }
@@ -496,8 +507,16 @@ func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
 	revision := s.channels.revision.Load()
 	// DM keys never move, so only channel messages depend on the channel list.
 	if s.channels.sync != nil && !domain.IsDMKey(req.chatKey) {
-		if !s.channels.lock.lock(ctx) {
-			return SendResult{Err: ctx.Err()}
+		// Other messages wait in line behind this one, so it can't wait for ever.
+		lockCtx, cancel := context.WithTimeout(ctx, sendTimeout)
+		locked := s.channels.lock.lock(lockCtx)
+		cancel()
+		if !locked {
+			if err := ctx.Err(); err != nil {
+				return SendResult{Err: err}
+			}
+
+			return SendResult{Err: ErrChannelsUnknown}
 		}
 		// Held until the message is published.
 		defer s.channels.lock.unlock()
@@ -510,7 +529,7 @@ func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
 	if err != nil {
 		return SendResult{Err: fmt.Errorf("encode outgoing message: %w", err)}
 	}
-	writeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	writeCtx, cancel := context.WithTimeout(ctx, sendTimeout)
 	err = s.transport.WriteFrame(writeCtx, encoded.Payload)
 	cancel()
 	if err != nil {
@@ -597,7 +616,7 @@ func (s *Service) SendAdmin(to uint32, channel uint32, wantResponse bool, payloa
 			return "", fmt.Errorf("send admin frame: %w", writeCtx.Err())
 		}
 		defer s.requestLock.unlock()
-		if err := s.invalidateChannels(writeCtx); err != nil {
+		if err := s.invalidateChannels(writeCtx, encoded.DeviceMessageID); err != nil {
 			return "", fmt.Errorf("send admin frame: %w", err)
 		}
 	}
@@ -611,7 +630,7 @@ func (s *Service) SendAdmin(to uint32, channel uint32, wantResponse bool, payloa
 
 // invalidateChannels makes the slots unknown because they are about to change.
 // It waits for a channel message which is going out, to keep it before the change.
-func (s *Service) invalidateChannels(ctx context.Context) error {
+func (s *Service) invalidateChannels(ctx context.Context, writeID string) error {
 	if !s.channels.lock.lock(ctx) {
 		return fmt.Errorf("wait for the channel list: %w", ctx.Err())
 	}
@@ -619,6 +638,7 @@ func (s *Service) invalidateChannels(ctx context.Context) error {
 	s.newEpoch()
 	// Should nobody ask for the new list, the request is repeated.
 	s.download.requireFull()
+	s.channels.rememberWrite(channelWrite{id: writeID, requests: s.download.requestCount()})
 
 	return nil
 }
