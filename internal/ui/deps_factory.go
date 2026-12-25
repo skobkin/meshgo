@@ -25,7 +25,7 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 	}
 
 	dep.Data = DataDependencies{
-		Config:            rt.Core.Config,
+		Config:            rt.CurrentConfig(),
 		Paths:             rt.Core.Paths,
 		ChatStore:         rt.Domain.ChatStore,
 		NodeStore:         rt.Domain.NodeStore,

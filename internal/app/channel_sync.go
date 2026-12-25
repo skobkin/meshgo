@@ -18,8 +18,6 @@ type ChannelSync struct {
 	store  *domain.ChatStore
 	// selected, if set, has the selected chat follow its channel.
 	selected *Runtime
-	// revision is the chat revision of the last synced list.
-	revision uint64
 }
 
 // NewChannelSync makes a hook which writes through queue, so that no message
@@ -31,11 +29,10 @@ func NewChannelSync(
 	store *domain.ChatStore,
 ) *ChannelSync {
 	return &ChannelSync{
-		logger:   logger,
-		queue:    queue,
-		repo:     repo,
-		store:    store,
-		revision: store.Snapshot(0).Revision,
+		logger: logger,
+		queue:  queue,
+		repo:   repo,
+		store:  store,
 	}
 }
 
@@ -72,14 +69,13 @@ func (c *ChannelSync) SyncChannels(ctx context.Context, set domain.ChannelSet) (
 	if err != nil {
 		return 0, fmt.Errorf("sync channels: %w", err)
 	}
-	c.revision = revision
 
 	return revision, nil
 }
 
-// Revision is the chat revision of the last synced list.
+// Revision is the current chat revision.
 func (c *ChannelSync) Revision() uint64 {
-	return c.revision
+	return c.store.Revision()
 }
 
 // ChatTitle is the title of an existing chat, or an empty string.

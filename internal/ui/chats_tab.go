@@ -250,8 +250,8 @@ func newChatsTab(
 		keepNoChatOpen = false
 		markChatRead(shown, readIncomingUpToByKey, selectedKey)
 		unreadByKey = chatUnreadByKey(shown, chats, readIncomingUpToByKey)
-		// Whoever moves the channels moves the saved selection too, so saving a
-		// followed chat here could move it twice.
+		// Only a choice of the user is saved, and a redraw is none. Whoever moves
+		// the channels moves the saved selection too.
 		keepSaved := reselectingOpenChat || (openingByItself && savedChatMissing)
 		if !keepSaved {
 			savedChatMissing = false
