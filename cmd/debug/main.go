@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	initialConfigWaitTimeout = 45 * time.Second
+	initialConfigWaitTimeout = 2 * time.Minute
 	maxHexPreviewLen         = 64
 )
 
