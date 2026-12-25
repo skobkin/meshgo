@@ -3,6 +3,7 @@ package ui
 import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	updates "github.com/skobkin/go4updates"
@@ -11,24 +12,54 @@ import (
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 	"github.com/skobkin/meshgo/internal/resources"
+	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
 type mainView struct {
+	root                fyne.CanvasObject
+	header              *windowHeader
 	left                *fyne.Container
-	right               *fyne.Container // rightStack above the progress strip
 	rightStack          *fyne.Container
 	sidebar             sidebarLayout
 	applyMapTheme       func(fyne.ThemeVariant)
 	updateIndicator     *updateIndicator
 	connStatusPresenter *connectionStatusPresenter
 	connectionPause     *connectionPauseNotice
-	connectionProgress  *connectionProgressStrip
 	sendGate            *channelSendGate
 }
 
-// content returns the root object of the main window.
-func (v mainView) content() fyne.CanvasObject {
-	return container.NewBorder(nil, nil, v.left, nil, v.right)
+// mount puts the view into the window. The window's own padding is off, so that
+// the header and the sidebar reach its edges.
+func (v mainView) mount(window fyne.Window) {
+	window.SetPadded(false)
+	window.SetContent(v.root)
+}
+
+// windowLayout puts the header above the sidebar and the tabs, in this order,
+// without the gaps of a border layout. The tabs keep the padding which the
+// window had.
+type windowLayout struct{}
+
+func (windowLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
+	header, sidebar, tabs := objects[0].MinSize(), objects[1].MinSize(), objects[2].MinSize()
+	pad := 2 * theme.Padding()
+
+	return fyne.NewSize(
+		max(header.Width, sidebar.Width+tabs.Width+pad),
+		header.Height+max(sidebar.Height, tabs.Height+pad),
+	)
+}
+
+func (windowLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	header, sidebar, tabs := objects[0], objects[1], objects[2]
+	top, left, pad := header.MinSize().Height, sidebar.MinSize().Width, theme.Padding()
+
+	header.Resize(fyne.NewSize(size.Width, top))
+	header.Move(fyne.NewPos(0, 0))
+	sidebar.Resize(fyne.NewSize(left, size.Height-top))
+	sidebar.Move(fyne.NewPos(0, top))
+	tabs.Resize(fyne.NewSize(size.Width-left-2*pad, size.Height-top-2*pad))
+	tabs.Move(fyne.NewPos(left+pad, top+pad))
 }
 
 func buildMainView(
@@ -141,22 +172,12 @@ func buildMainView(
 			showUpdateDialog(window, snapshot, selfUpdate)
 		},
 	)
-	connStatusPresenter := newConnectionStatusPresenter(
-		window,
-		settingsConnStatus,
-		initialStatus,
-		initialVariant,
-		func() string {
-			return localNodeDisplayName(dep.Data.LocalNodeSnapshot)
-		},
-	)
 	sidebar := buildSidebarLayout(
 		initialVariant,
 		tabContent,
 		order,
 		tabIcons,
 		updateIndicator.Button(),
-		connStatusPresenter.SidebarIcon(),
 	)
 	switchToChats = func() {
 		sidebar.SwitchTab("Chats")
@@ -164,28 +185,57 @@ func buildMainView(
 	openNodeSettings = func() {
 		selectNodeOverviewTab(nodeSettingsTab)
 		sidebar.SwitchTab("Node")
-		// The hidden Nodes list would keep taking keys.
+		// The Node tab may have been open already: then only its inner tab has
+		// changed, and what is hidden there would keep taking keys.
 		window.Canvas().Unfocus()
 	}
 
-	connectionProgress := newConnectionProgressStrip()
-	right := container.NewBorder(nil, connectionProgress.object, nil, nil, sidebar.rightStack)
-	connectionProgress.onVisibilityChange = right.Refresh
-	download := currentDownloadStatus(dep)
-	connStatusPresenter.SetDownload(download, initialVariant)
-	connectionProgress.SetConnection(initialStatus)
-	connectionProgress.SetDownload(download)
+	tooltipLayer := container.NewWithoutLayout()
+	tooltips := widgets.NewHoverTooltipManager(tooltipLayer)
+	sidebar.SetTooltips(tooltips)
+	header := newWindowHeader(window, tooltips, windowHeaderActions{
+		OpenLocalNode: func(nodeID string, onClose func()) {
+			openLocalNodeOverview(window, dep, nodeNav(), nodeID, onClose)
+		},
+		Retry: connectionPause.retry,
+	})
+	connStatusPresenter := newConnectionStatusPresenter(dep, window, settingsConnStatus, header)
+	connStatusPresenter.SetConnection(initialStatus)
 
 	return mainView{
+		root: container.NewStack(
+			// The order of these is the order of the focus.
+			container.New(windowLayout{}, header, sidebar.left, sidebar.rightStack),
+			tooltipLayer,
+		),
+		header:              header,
 		left:                sidebar.left,
-		right:               right,
 		rightStack:          sidebar.rightStack,
 		sidebar:             sidebar,
 		applyMapTheme:       applyMapTheme,
 		updateIndicator:     updateIndicator,
 		connStatusPresenter: connStatusPresenter,
 		connectionPause:     connectionPause,
-		connectionProgress:  connectionProgress,
 		sendGate:            sendGate,
 	}
+}
+
+// openLocalNodeOverview is the Node info action on the connected node. onClose
+// runs when the overview is closed, or at once if there is none to open.
+func openLocalNodeOverview(
+	window fyne.Window,
+	dep RuntimeDependencies,
+	nav nodeNavigation,
+	nodeID string,
+	onClose func(),
+) {
+	// The header can be behind: another node may be connected by now.
+	node, ok := nodeActionTarget(dep, nodeID, NodeActionInfo)
+	if !ok || nodeLocalityOf(node.NodeID, currentLocalNodeID(dep)) != nodeLocal {
+		appLogger.Debug("local node overview ignored: not available", "node_id", nodeID)
+		onClose()
+
+		return
+	}
+	showNodeOverviewModal(window, dep, node.NodeID, nav, onClose)
 }

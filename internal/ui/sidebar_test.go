@@ -34,7 +34,6 @@ func TestBuildSidebarLayoutSwitchesTabsAndCallsOnShow(t *testing.T) {
 	chatsTab := widget.NewLabel("Chats")
 	nodesTab := &onShowCanvasObject{CanvasObject: widget.NewLabel("Nodes")}
 	updateButton := widgets.NewIconNavButton(nil, nil)
-	connIcon := widget.NewIcon(nil)
 
 	tabContent := map[string]fyne.CanvasObject{
 		"Chats": chatsTab,
@@ -52,7 +51,6 @@ func TestBuildSidebarLayoutSwitchesTabsAndCallsOnShow(t *testing.T) {
 		order,
 		tabIcons,
 		updateButton,
-		connIcon,
 	)
 
 	if layout.left == nil || layout.rightStack == nil {
@@ -87,7 +85,6 @@ func TestSidebarLayoutSwitchTab_SwitchesProgrammatically(t *testing.T) {
 	chatsTab := widget.NewLabel("Chats")
 	nodesTab := &onShowCanvasObject{CanvasObject: widget.NewLabel("Nodes")}
 	updateButton := widgets.NewIconNavButton(nil, nil)
-	connIcon := widget.NewIcon(nil)
 
 	layout := buildSidebarLayout(
 		theme.VariantLight,
@@ -101,7 +98,6 @@ func TestSidebarLayoutSwitchTab_SwitchesProgrammatically(t *testing.T) {
 			"Nodes": resources.UIIconNodes,
 		},
 		updateButton,
-		connIcon,
 	)
 
 	layout.SwitchTab("Nodes")
@@ -166,7 +162,7 @@ func newSidebarFixture(t *testing.T) sidebarFixture {
 		content[name] = f.tabs[name]
 	}
 	f.layout = buildSidebarLayout(
-		theme.VariantDark, content, sidebarTabs, sidebarIcons, f.update.Button(), widget.NewIcon(nil),
+		theme.VariantDark, content, sidebarTabs, sidebarIcons, f.update.Button(),
 	)
 	f.window = fynetest.NewTempWindow(t, container.NewStack(
 		container.NewBorder(f.outside, nil, f.layout.left, nil, f.layout.rightStack),
@@ -211,7 +207,7 @@ func TestSidebarAccessibleNamesAndSelectedIcons(t *testing.T) {
 	}
 	layout := buildSidebarLayout(
 		theme.VariantDark, content, sidebarTabs, sidebarIcons,
-		widgets.NewIconNavButton(nil, nil), widget.NewIcon(nil),
+		widgets.NewIconNavButton(nil, nil),
 	)
 
 	names := map[string]string{
@@ -322,7 +318,7 @@ func TestSidebarCallsOnShowOncePerSwitch(t *testing.T) {
 		map[string]fyne.CanvasObject{"Chats": widget.NewLabel("Chats"), "Nodes": nodes},
 		[]string{"Chats", "Nodes"},
 		sidebarIcons,
-		widgets.NewIconNavButton(nil, nil), widget.NewIcon(nil),
+		widgets.NewIconNavButton(nil, nil),
 	)
 
 	layout.nav["Nodes"].Tapped(nil)
@@ -429,8 +425,7 @@ func TestSidebarUpdateButtonKeepsWidth(t *testing.T) {
 		t.Fatalf("expected room for the button only while shown: %v, %v", hidden, shown)
 	}
 	button := f.update.Button()
-	// The connection icon below it takes 32 units and a gap.
-	want := fyne.NewPos(7, f.layout.left.Size().Height-14-32-5-46)
+	want := fyne.NewPos(7, f.layout.left.Size().Height-14-46)
 	if button.Position() != want || button.Size() != fyne.NewSquareSize(46) {
 		t.Fatalf("unexpected update button geometry %v %v, want %v", button.Position(), button.Size(), want)
 	}

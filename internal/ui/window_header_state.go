@@ -13,6 +13,14 @@ import (
 	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
+type progressBarKind int
+
+const (
+	progressBarNone progressBarKind = iota
+	progressBarAnimated
+	progressBarValue
+)
+
 type windowHeaderInput struct {
 	Conn         busmsg.ConnectionStatus
 	Download     busmsg.DownloadStatus
@@ -75,6 +83,8 @@ func describeWindowHeader(in windowHeaderInput) windowHeaderState {
 	case conn.State == busmsg.ConnectionStateConnecting:
 		show(resources.UIIconConnecting, widgets.WindowColorWarn, "Connecting")
 		state.errorLine = flattenLine(conn.Err)
+		// Attempts after a failure can go on for hours, so they are not
+		// animated: that would repaint the window all this time.
 		if !in.FailedBefore {
 			state.bar = progressBarAnimated
 		}

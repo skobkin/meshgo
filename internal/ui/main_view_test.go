@@ -50,7 +50,7 @@ func TestBuildMainViewBuildsSidebarAndPresentationComponents(t *testing.T) {
 		fyneupdate.SelfUpdate{},
 	)
 
-	if view.left == nil || view.rightStack == nil {
+	if view.root == nil || view.header == nil || view.left == nil || view.rightStack == nil {
 		t.Fatalf("expected main view containers to be initialized")
 	}
 	if view.updateIndicator == nil {
@@ -66,12 +66,12 @@ func TestBuildMainViewBuildsSidebarAndPresentationComponents(t *testing.T) {
 	view.applyMapTheme(app.Settings().ThemeVariant())
 }
 
-func TestMainViewShowsProgressStripUnderTabs(t *testing.T) {
+func TestMainViewKeepsTabBoundsWhileLoading(t *testing.T) {
 	app := fynetest.NewApp()
 	t.Cleanup(app.Quit)
 
 	connected := busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}
-	download := busmsg.DownloadStatus{Stage: busmsg.DownloadStageConfig}
+	download := busmsg.DownloadStatus{ChannelsReady: true}
 	window := app.NewWindow("main")
 	view := buildMainView(
 		RuntimeDependencies{Data: DataDependencies{
@@ -87,35 +87,40 @@ func TestMainViewShowsProgressStripUnderTabs(t *testing.T) {
 		connected,
 		fyneupdate.SelfUpdate{},
 	)
-	window.SetContent(view.content())
+	view.mount(window)
 	window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
 
-	strip := view.connectionProgress
-	if !strip.object.Visible() || strip.label.Text != "Loading settings…" {
-		t.Fatalf("expected the initial download status in the strip, got %q", strip.label.Text)
-	}
-	loadingIcon := resources.UIIconResource(resources.UIIconConnecting, app.Settings().ThemeVariant())
-	if view.connStatusPresenter.SidebarIcon().Resource != loadingIcon {
-		t.Fatalf("expected the loading icon")
-	}
-	withStrip := view.rightStack.Size().Height
+	bounds := func() []fyne.Position {
+		var all []fyne.Position
+		for _, object := range append([]fyne.CanvasObject{view.rightStack}, view.rightStack.Objects...) {
+			size := object.Size()
+			all = append(all, object.Position(), fyne.NewPos(size.Width, size.Height))
+		}
 
-	strip.SetDownload(busmsg.DownloadStatus{ChannelsReady: true})
-	withoutStrip := view.rightStack.Size().Height
-	if withoutStrip <= withStrip {
-		t.Fatalf("expected the tabs to take the strip's place: %v, then %v", withStrip, withoutStrip)
+		return all
 	}
-
-	strip.SetDownload(download)
-	if got := view.rightStack.Size().Height; got != withStrip {
-		t.Fatalf("expected the tabs to make room again: %v, got %v", withStrip, got)
+	ready := bounds()
+	for _, next := range []busmsg.DownloadStatus{
+		{Stage: busmsg.DownloadStageConfig},
+		{Stage: busmsg.DownloadStageNodes, NodesReceived: 1, NodesTotal: 4},
+		{Stage: busmsg.DownloadStageRetry},
+		{ChannelsReady: true},
+	} {
+		download = next
+		view.connStatusPresenter.Refresh()
+		if got := view.header.State().stage == ""; got != next.ChannelsReady {
+			t.Fatalf("%+v: expected the header to follow the download", next)
+		}
+		if got := bounds(); !slices.Equal(got, ready) {
+			t.Fatalf("%+v: expected the tabs to stay at %v, got %v", next, ready, got)
+		}
 	}
 }
 
-// newLongChatView builds the main view, without the progress strip, with a chat
-// of many messages open. It returns the view, the chat's message list and the
-// window of the view, which belongs to the current app.
-func newLongChatView(t *testing.T) (mainView, *escList, fyne.Window) {
+// newLongChatView builds the main view with a chat of many messages open. It
+// returns the view, the chat's message list and the window of the view, which
+// belongs to the current app.
+func newLongChatView(t *testing.T, configure ...func(*RuntimeDependencies)) (mainView, *escList, fyne.Window) {
 	t.Helper()
 
 	app := fyne.CurrentApp()
@@ -138,20 +143,24 @@ func newLongChatView(t *testing.T) (mainView, *escList, fyne.Window) {
 	)
 
 	window := app.NewWindow("main")
+	dep := RuntimeDependencies{Data: DataDependencies{
+		Config:      config.Default(),
+		Paths:       meshapp.Paths{MapTilesDir: t.TempDir()},
+		ChatStore:   chatStore,
+		NodeStore:   domain.NewNodeStore(),
+		LocalNodeID: func() string { return "" },
+	}}
+	for _, change := range configure {
+		change(&dep)
+	}
 	view := buildMainView(
-		RuntimeDependencies{Data: DataDependencies{
-			Config:      config.Default(),
-			Paths:       meshapp.Paths{MapTilesDir: t.TempDir()},
-			ChatStore:   chatStore,
-			NodeStore:   domain.NewNodeStore(),
-			LocalNodeID: func() string { return "" },
-		}},
+		dep,
 		window,
 		app.Settings().ThemeVariant(),
 		busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected},
 		fyneupdate.SelfUpdate{},
 	)
-	window.SetContent(view.content())
+	view.mount(window)
 	window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
 
 	var list *escList
@@ -175,6 +184,9 @@ func atEndOfList(list *escList) bool {
 	return list.GetScrollOffset() == offset
 }
 
+// shorterWindow takes room from the tabs, as a taller window frame would.
+const shorterWindow = defaultWindowHeight - 40
+
 func TestMainViewKeepsMessageListAtEndWhenShrinking(t *testing.T) {
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
@@ -182,21 +194,19 @@ func TestMainViewKeepsMessageListAtEndWhenShrinking(t *testing.T) {
 
 	app := fynetest.NewApp()
 	t.Cleanup(app.Quit)
-	view, list, window := newLongChatView(t)
-	loading := busmsg.DownloadStatus{Stage: busmsg.DownloadStageConfig}
-	ready := busmsg.DownloadStatus{ChannelsReady: true}
+	_, list, window := newLongChatView(t)
 	scrollMessageListToEnd(&list.List, list.Length())
 	height := list.Size().Height
 
-	view.connectionProgress.SetDownload(loading)
+	window.Resize(fyne.NewSize(defaultWindowWidth, shorterWindow))
 	if list.Size().Height >= height {
-		t.Fatalf("expected the strip to take room from the messages")
+		t.Fatalf("expected the messages to lose room")
 	}
 	if !atEndOfList(list) {
-		t.Fatalf("expected to stay at the end when the strip appears")
+		t.Fatalf("expected to stay at the end of a shorter window")
 	}
 
-	view.connectionProgress.SetDownload(ready)
+	window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
 	if list.Size().Height != height || !atEndOfList(list) {
 		t.Fatalf("expected to be at the end of a list as high as before")
 	}
@@ -217,7 +227,7 @@ func TestMainViewKeepsMessageListAtEndAfterNarrowingTheWindow(t *testing.T) {
 
 	app := fynetest.NewApp()
 	t.Cleanup(app.Quit)
-	view, list, window := newLongChatView(t)
+	_, list, window := newLongChatView(t)
 
 	for _, width := range []float32{900, 800, 700, 600} {
 		window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
@@ -225,51 +235,51 @@ func TestMainViewKeepsMessageListAtEndAfterNarrowingTheWindow(t *testing.T) {
 		scrollMessageListToEnd(&list.List, list.Length())
 		window.Resize(fyne.NewSize(width, defaultWindowHeight))
 
-		view.connectionProgress.SetDownload(busmsg.DownloadStatus{Stage: busmsg.DownloadStageConfig})
+		window.Resize(fyne.NewSize(width, shorterWindow))
 		offset := list.GetScrollOffset()
 		list.Refresh()
 		if !atEndOfList(list) {
 			t.Fatalf("width %v: expected the end, at %v of %v", width, offset, list.GetScrollOffset())
 		}
-		view.connectionProgress.SetDownload(busmsg.DownloadStatus{ChannelsReady: true})
+		window.Resize(fyne.NewSize(width, defaultWindowHeight))
 	}
 }
 
-func TestMainViewKeepsScrolledUpMessagePositionWhenStripAppears(t *testing.T) {
+func TestMainViewKeepsScrolledUpMessagePositionWhenShrinking(t *testing.T) {
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 
 	app := fynetest.NewApp()
 	t.Cleanup(app.Quit)
-	view, list, _ := newLongChatView(t)
+	_, list, window := newLongChatView(t)
 	scrollMessageListToEnd(&list.List, list.Length())
 	offsets := []float32{0, list.GetScrollOffset() / 2, list.GetScrollOffset() - 10}
 
 	for _, offset := range offsets {
 		list.ScrollToOffset(offset)
-		view.connectionProgress.SetDownload(busmsg.DownloadStatus{Stage: busmsg.DownloadStageConfig})
+		window.Resize(fyne.NewSize(defaultWindowWidth, shorterWindow))
 		if got := list.GetScrollOffset(); got != offset {
-			t.Fatalf("expected %v to stay when the strip appears, got %v", offset, got)
+			t.Fatalf("expected %v to stay in a shorter window, got %v", offset, got)
 		}
-		view.connectionProgress.SetDownload(busmsg.DownloadStatus{ChannelsReady: true})
+		window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
 		// Near the end there is no room below to keep the position.
 		if got := list.GetScrollOffset(); got != offset && (got > offset || !atEndOfList(list)) {
-			t.Fatalf("expected %v to stay when the strip hides, got %v", offset, got)
+			t.Fatalf("expected %v to stay in a taller window, got %v", offset, got)
 		}
 	}
 }
 
 // A row under the pointer has to stay the same one, because its MouseOut forgets
 // the message which the reply shortcut would take.
-func TestMainViewReplyShortcutAfterStripAppearsOverScrolledUpList(t *testing.T) {
+func TestMainViewReplyShortcutAfterShrinkingOverScrolledUpList(t *testing.T) {
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 
 	ui := useQueuedUI(t)
 	record := recordCanvas()
-	view, list, _ := newLongChatView(t)
+	view, list, window := newLongChatView(t)
 	// Registers the shortcut, now that the entry is in the window.
 	ui.run()
 	scrollMessageListToEnd(&list.List, list.Length())
@@ -288,7 +298,7 @@ func TestMainViewReplyShortcutAfterStripAppearsOverScrolledUpList(t *testing.T) 
 	hovered := shown[1]
 
 	hovered.MouseIn(&desktop.MouseEvent{})
-	view.connectionProgress.SetDownload(busmsg.DownloadStatus{Stage: busmsg.DownloadStageConfig})
+	window.Resize(fyne.NewSize(defaultWindowWidth, shorterWindow))
 	hovered.MouseOut()
 	record.shortcuts.TypedShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyR, Modifier: fyne.KeyModifierControl})
 
@@ -406,17 +416,20 @@ func TestMainViewTabsFitDefaultWindow(t *testing.T) {
 	app.Settings().SetTheme(theme.DefaultTheme())
 
 	window := app.NewWindow("main")
+	long := strings.Repeat("Very long name ", 20)
+	download := busmsg.DownloadStatus{ChannelsReady: true}
 	dep := RuntimeDependencies{
 		Data: DataDependencies{
-			Config:    config.Default(),
-			Paths:     meshapp.Paths{MapTilesDir: t.TempDir()},
-			ChatStore: domain.NewChatStore(),
-			NodeStore: domain.NewNodeStore(),
-			LocalNodeID: func() string {
-				return ""
-			},
+			Config:                config.Default(),
+			Paths:                 meshapp.Paths{MapTilesDir: t.TempDir()},
+			ChatStore:             domain.NewChatStore(),
+			NodeStore:             domain.NewNodeStore(),
+			LocalNodeID:           func() string { return "!0000002a" },
+			CurrentDownloadStatus: func() busmsg.DownloadStatus { return download },
 		},
+		Actions: ActionDependencies{OnRetryConnection: func() {}},
 	}
+	dep.Data.NodeStore.Upsert(domain.Node{NodeID: "!0000002a", LongName: long})
 	view := buildMainView(
 		dep,
 		window,
@@ -433,20 +446,54 @@ func TestMainViewTabsFitDefaultWindow(t *testing.T) {
 			mapTab.loadingEnabled = false
 		}
 	}
-	content := view.content()
-	window.SetContent(content)
+	view.mount(window)
+	window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
 
-	windowPadding := 2 * theme.Padding()
-	limit := fyne.NewSize(defaultWindowWidth-windowPadding, defaultWindowHeight-windowPadding)
-	for _, name := range []string{"Chats", "Nodes", "Map", "Node", "App"} {
-		t.Run(name, func(t *testing.T) {
+	show := func(status busmsg.ConnectionStatus) {
+		view.connStatusPresenter.SetConnection(status)
+		view.connectionPause.Update(status)
+	}
+	connected := busmsg.ConnectionStatus{
+		State: busmsg.ConnectionStateConnected, TransportName: "serial", Target: "/dev/serial/by-id/" + long,
+	}
+	paused := connected
+	paused.State, paused.Paused, paused.Err = busmsg.ConnectionStateDisconnected, busmsg.ConnectionPauseCanceled, long
+	steps := []struct {
+		name  string
+		apply func()
+	}{
+		{name: "connecting", apply: func() {}},
+		{name: "loading", apply: func() {
+			download = busmsg.DownloadStatus{Stage: busmsg.DownloadStageNodes, NodesReceived: 45, NodesTotal: 120}
+			show(connected)
+		}},
+		{name: "paused", apply: func() { show(paused) }},
+		{name: "update available", apply: func() {
+			view.updateIndicator.ApplySnapshot(availableUpdate("v10.20.30-rc.1+build.20261226"))
+			view.left.Refresh()
+		}},
+		{name: "theme switch", apply: func() {
+			app.Settings().SetTheme(tracerouteTestTheme{
+				Theme: theme.DefaultTheme(), variant: theme.VariantLight, textScale: 1,
+			})
+			view.sidebar.applyTheme(theme.VariantLight)
+			view.header.ApplyTheme()
+		}},
+	}
+	limit := fyne.NewSize(defaultWindowWidth, defaultWindowHeight)
+	for _, step := range steps {
+		step.apply()
+		for _, name := range []string{"Chats", "Nodes", "Map", "Node", "App"} {
 			view.sidebar.SwitchTab(name)
 
-			minSize := content.MinSize()
+			minSize := window.Content().MinSize()
 			if minSize.Width > limit.Width || minSize.Height > limit.Height {
-				t.Fatalf("expected tab to fit into %v, but its minimum size is %v", limit, minSize)
+				t.Errorf("%s: expected %s to fit into %v, but its minimum size is %v", step.name, name, limit, minSize)
 			}
-		})
+			if size := window.Canvas().Size(); size != limit {
+				t.Errorf("%s: expected %s to keep the window at %v, got %v", step.name, name, limit, size)
+			}
+		}
 	}
 }
 
@@ -458,6 +505,23 @@ func TestMainViewNodeSettingsFromNodesShowsFirstSettingsTab(t *testing.T) {
 		"row menu": func(t *testing.T, window fyne.Window, row *nodeRowItem) {
 			row.TappedSecondary(&fyne.PointEvent{})
 			nodeMenuTestTap(t, window, "Node settings")
+		},
+		// The Node tab stays open, with the focus on its second inner tab.
+		"header over the Node tab": func(t *testing.T, window fyne.Window, _ *nodeRowItem) {
+			var header *windowHeader
+			walkRenderedObjects(window.Content(), func(object fyne.CanvasObject) {
+				if found, ok := object.(*windowHeader); ok {
+					header = found
+				}
+			})
+			header.nodeArea.MouseDown(&desktop.MouseEvent{})
+			window.Canvas().Unfocus()
+			fynetest.Tap(header.nodeArea)
+			button := overviewButtonNamed(window.Canvas().Overlays().Top(), "Node settings")
+			if button == nil {
+				t.Fatal("the overview has no Node settings button")
+			}
+			fynetest.Tap(button)
 		},
 		"overview dialog": func(t *testing.T, window fyne.Window, row *nodeRowItem) {
 			fynetest.Tap(row)
@@ -488,10 +552,10 @@ func TestMainViewNodeSettingsFromNodesShowsFirstSettingsTab(t *testing.T) {
 				},
 				window,
 				app.Settings().ThemeVariant(),
-				busmsg.ConnectionStatus{},
+				busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected},
 				fyneupdate.SelfUpdate{},
 			)
-			window.SetContent(view.content())
+			view.mount(window)
 			window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
 			nodeSettings, ok := view.rightStack.Objects[3].(*container.AppTabs)
 			if !ok {
@@ -499,7 +563,10 @@ func TestMainViewNodeSettingsFromNodesShowsFirstSettingsTab(t *testing.T) {
 			}
 			view.sidebar.SwitchTab("Node")
 			nodeSettings.SelectIndex(1)
-			view.sidebar.SwitchTab("Nodes")
+			stays := name == "header over the Node tab"
+			if !stays {
+				view.sidebar.SwitchTab("Nodes")
+			}
 
 			var row *nodeRowItem
 			walkRenderedObjects(view.rightStack, func(object fyne.CanvasObject) {
@@ -513,10 +580,21 @@ func TestMainViewNodeSettingsFromNodesShowsFirstSettingsTab(t *testing.T) {
 					list = found
 				}
 			})
-			if row == nil || list == nil {
-				t.Fatal("the Nodes tab shows no node")
+			if !stays {
+				if row == nil || list == nil {
+					t.Fatal("the Nodes tab shows no node")
+				}
+				window.Canvas().Focus(list)
+			} else {
+				walkRenderedObjects(nodeSettings.Items[1].Content, func(object fyne.CanvasObject) {
+					if focusable, ok := object.(fyne.Focusable); ok && window.Canvas().Focused() == nil {
+						window.Canvas().Focus(focusable)
+					}
+				})
+				if window.Canvas().Focused() == nil {
+					t.Fatal("nothing on the second inner tab takes the focus")
+				}
 			}
-			window.Canvas().Focus(list)
 			open(t, window, row)
 
 			if !nodeSettings.Visible() || nodeSettings.SelectedIndex() != 0 {
@@ -545,8 +623,8 @@ func TestMainViewChatFromNodeOverviewShowsChatsTab(t *testing.T) {
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
-	app := fynetest.NewApp()
-	t.Cleanup(app.Quit)
+	ui := useQueuedUI(t)
+	app := fyne.CurrentApp()
 
 	window := app.NewWindow("main")
 	nodeStore := domain.NewNodeStore()
@@ -568,10 +646,13 @@ func TestMainViewChatFromNodeOverviewShowsChatsTab(t *testing.T) {
 		busmsg.ConnectionStatus{},
 		fyneupdate.SelfUpdate{},
 	)
-	window.SetContent(view.content())
+	view.mount(window)
 	window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
 	view.sidebar.SwitchTab("Nodes")
 	chatsTab := view.rightStack.Objects[0]
+	// Counts the switches, which the sidebar makes to the tabs it has.
+	shown := &onShowCanvasObject{CanvasObject: chatsTab}
+	view.sidebar.tabs["Chats"] = shown
 
 	var row *nodeRowItem
 	walkRenderedObjects(view.rightStack, func(object fyne.CanvasObject) {
@@ -582,6 +663,11 @@ func TestMainViewChatFromNodeOverviewShowsChatsTab(t *testing.T) {
 	if row == nil {
 		t.Fatal("the Nodes tab shows no node")
 	}
+	walkRenderedObjects(view.rightStack, func(object fyne.CanvasObject) {
+		if list, ok := object.(*nodesList); ok {
+			window.Canvas().Focus(list)
+		}
+	})
 	row.TappedSecondary(&fyne.PointEvent{})
 
 	nodeMenuTestTap(t, window, "Node info")
@@ -600,6 +686,19 @@ func TestMainViewChatFromNodeOverviewShowsChatsTab(t *testing.T) {
 	}
 	if got := len(window.Canvas().Overlays().List()); got != 0 {
 		t.Errorf("%d overlays left over the chat", got)
+	}
+	composer := mustFindEscEntry(t, chatsTab)
+	ui.waitFor(t, func() bool { return window.Canvas().Focused() == composer })
+	if shown.showCalls != 1 {
+		t.Errorf("expected one OnShow, got %d", shown.showCalls)
+	}
+	for name, icon := range sidebarIcons {
+		if name == "Chats" {
+			icon += "_selected"
+		}
+		if got, want := view.sidebar.nav[name].Icon(), resources.UIIconResource(icon, app.Settings().ThemeVariant()); got != want {
+			t.Errorf("%s: expected the icon %s, got %s", name, want.Name(), got.Name())
+		}
 	}
 }
 
@@ -629,7 +728,7 @@ func TestMainViewNodeRowOpensOverviewAndReturnsFocus(t *testing.T) {
 		busmsg.ConnectionStatus{},
 		fyneupdate.SelfUpdate{},
 	)
-	window.SetContent(view.content())
+	view.mount(window)
 	window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
 	view.sidebar.SwitchTab("Nodes")
 
@@ -717,7 +816,7 @@ func TestMainViewDoubleClickOnANodeOnlyOpensItsOverview(t *testing.T) {
 		busmsg.ConnectionStatus{},
 		fyneupdate.SelfUpdate{},
 	)
-	window.SetContent(view.content())
+	view.mount(window)
 	window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
 	view.sidebar.SwitchTab("Nodes")
 	chatsTab := view.rightStack.Objects[0]

@@ -4,9 +4,8 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
-
-	"fyne.io/fyne/v2/theme"
 
 	meshapp "github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/radio"
@@ -27,10 +26,9 @@ func TestMainViewAgreesWithTheServiceAfterEveryChange(t *testing.T) {
 	node.Hold()
 	app := startMainViewApp(t, ui, node)
 
-	strip := app.view.connectionProgress
+	header := app.view.header
 	chats := app.view.rightStack.Objects[0]
 	send := mustFindButtonByText(t, chats, "Send")
-	green := resources.UIIconResource(resources.UIIconConnected, theme.VariantDark)
 
 	check := func(step string, open bool) {
 		t.Helper()
@@ -40,26 +38,27 @@ func TestMainViewAgreesWithTheServiceAfterEveryChange(t *testing.T) {
 		if accepted := result.Err == nil; accepted != open {
 			t.Fatalf("%s: expected the service to accept: %t, got %v", step, open, result.Err)
 		}
-		if got := app.view.connStatusPresenter.SidebarIcon().Resource == green; got != open {
-			t.Fatalf("%s: expected a green icon: %t", step, open)
+		state := header.State()
+		if got := state.glyph == resources.UIIconConnected; got != open {
+			t.Fatalf("%s: expected a green check: %t", step, open)
 		}
 		if got := !send.Disabled(); got != open {
 			t.Fatalf("%s: expected Send to be enabled: %t", step, open)
 		}
-		if got := !strip.object.Visible(); got != open {
-			t.Fatalf("%s: expected the strip to be hidden: %t, it says %q", step, open, strip.label.Text)
+		if got := state.stage == "" && state.text == "Connected"; got != open {
+			t.Fatalf("%s: expected no progress: %t, the header says %q", step, open, state.fullText())
 		}
 	}
-	awaitStrip := func(text string) {
+	awaitHeader := func(text string) {
 		t.Helper()
-		ui.waitFor(t, func() bool { return strip.label.Text == text })
+		ui.waitFor(t, func() bool { return strings.Contains(header.State().fullText(), text) })
 	}
 	finishDownload := func(step string) {
 		t.Helper()
-		awaitStrip("Loading nodes: 3 of 5")
+		awaitHeader("Connected\nLoading nodes · 3 / 5")
 		check(step+", loading", false)
 		node.Release()
-		ui.waitFor(t, func() bool { return !strip.object.Visible() })
+		ui.waitFor(t, func() bool { return header.State().glyph == resources.UIIconConnected })
 		check(step+", ready", true)
 	}
 
@@ -67,7 +66,8 @@ func TestMainViewAgreesWithTheServiceAfterEveryChange(t *testing.T) {
 
 	node.Hold()
 	node.Drop()
-	awaitStrip("Reconnecting to test-node: connection dropped")
+	awaitHeader("Reconnecting")
+	awaitHeader("Error: connection dropped")
 	check("dropped", false)
 	finishDownload("reconnect")
 

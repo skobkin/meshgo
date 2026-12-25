@@ -31,17 +31,20 @@ type connectionPauseNotice struct {
 }
 
 func newConnectionPauseNotice(dep RuntimeDependencies) *connectionPauseNotice {
-	button := widget.NewButton(connectAgainText, func() {
-		if dep.Actions.OnRetryConnection != nil {
-			dep.Actions.OnRetryConnection()
-		}
-	})
-	button.Hide()
-
-	return &connectionPauseNotice{
-		button:  button,
+	n := &connectionPauseNotice{
 		window:  func() fyne.Window { return currentRuntimeWindow(dep) },
 		onRetry: dep.Actions.OnRetryConnection,
+	}
+	n.button = widget.NewButton(connectAgainText, n.retry)
+	n.button.Hide()
+
+	return n
+}
+
+// retry goes on after a pause, whichever control asked for it.
+func (n *connectionPauseNotice) retry() {
+	if n.onRetry != nil {
+		n.onRetry()
 	}
 }
 
@@ -80,7 +83,7 @@ func (n *connectionPauseNotice) Update(status busmsg.ConnectionStatus) {
 	message.Wrapping = fyne.TextWrapWord
 	n.current = dialog.NewCustomConfirm(title, connectAgainText, "Close", message, func(retry bool) {
 		if retry {
-			n.onRetry()
+			n.retry()
 		}
 	}, window)
 	n.current.Resize(fyne.NewSize(pairingDialogWidth, 0))

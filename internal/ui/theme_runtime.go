@@ -7,12 +7,12 @@ import (
 )
 
 type themeRuntime struct {
-	fyApp               fyne.App
-	sidebar             sidebarLayout
-	updateIndicator     *updateIndicator
-	applyMapTheme       func(fyne.ThemeVariant)
-	connStatusPresenter *connectionStatusPresenter
-	setTrayIcon         func(fyne.ThemeVariant)
+	fyApp           fyne.App
+	sidebar         sidebarLayout
+	updateIndicator *updateIndicator
+	applyMapTheme   func(fyne.ThemeVariant)
+	header          *windowHeader
+	setTrayIcon     func(fyne.ThemeVariant)
 }
 
 func newThemeRuntime(
@@ -20,19 +20,19 @@ func newThemeRuntime(
 	sidebar sidebarLayout,
 	updateIndicator *updateIndicator,
 	applyMapTheme func(fyne.ThemeVariant),
-	connStatusPresenter *connectionStatusPresenter,
+	header *windowHeader,
 ) *themeRuntime {
 	if applyMapTheme == nil {
 		applyMapTheme = func(fyne.ThemeVariant) {}
 	}
 
 	return &themeRuntime{
-		fyApp:               fyApp,
-		sidebar:             sidebar,
-		updateIndicator:     updateIndicator,
-		applyMapTheme:       applyMapTheme,
-		connStatusPresenter: connStatusPresenter,
-		setTrayIcon:         func(fyne.ThemeVariant) {},
+		fyApp:           fyApp,
+		sidebar:         sidebar,
+		updateIndicator: updateIndicator,
+		applyMapTheme:   applyMapTheme,
+		header:          header,
+		setTrayIcon:     func(fyne.ThemeVariant) {},
 	}
 }
 
@@ -61,7 +61,7 @@ func (r *themeRuntime) Apply(variant fyne.ThemeVariant) {
 		r.updateIndicator.ApplyTheme(variant)
 	}
 	r.applyMapTheme(variant)
-	if r.connStatusPresenter != nil {
-		r.connStatusPresenter.ApplyTheme(variant)
+	if r.header != nil {
+		r.header.ApplyTheme()
 	}
 }

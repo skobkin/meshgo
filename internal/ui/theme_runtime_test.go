@@ -6,8 +6,8 @@ import (
 	"fyne.io/fyne/v2"
 	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
-	"fyne.io/fyne/v2/widget"
 
+	"github.com/skobkin/meshgo/internal/resources"
 	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
@@ -19,7 +19,9 @@ func TestThemeRuntimeApplyInvokesThemeTargets(t *testing.T) {
 	var mapCalls int
 	var trayCalls int
 	indicator := &updateIndicator{button: widgets.NewIconNavButton(nil, nil)}
-	presenter := &connectionStatusPresenter{sidebarIcon: widget.NewIcon(nil)}
+	header := newWindowHeader(nil, nil, windowHeaderActions{})
+	header.SetState(windowHeaderState{glyph: resources.UIIconConnected, tone: widgets.WindowColorGood})
+	header.glyph.Resource = nil
 
 	runtime := newThemeRuntime(
 		app,
@@ -32,7 +34,7 @@ func TestThemeRuntimeApplyInvokesThemeTargets(t *testing.T) {
 		func(fyne.ThemeVariant) {
 			mapCalls++
 		},
-		presenter,
+		header,
 	)
 	runtime.SetTrayIconSetter(func(fyne.ThemeVariant) {
 		trayCalls++
@@ -52,8 +54,8 @@ func TestThemeRuntimeApplyInvokesThemeTargets(t *testing.T) {
 	if indicator.button == nil {
 		t.Fatalf("expected update indicator button to be initialized")
 	}
-	if presenter.sidebarIcon.Resource == nil {
-		t.Fatalf("expected connection status icon to be applied")
+	if header.glyph.Resource == nil {
+		t.Fatalf("expected the header to redraw its glyph")
 	}
 }
 

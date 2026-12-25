@@ -59,17 +59,15 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err erro
 		update.selfUpdate,
 	)
 
-	themeRuntime := newThemeRuntime(fyApp, view.sidebar, view.updateIndicator, view.applyMapTheme, view.connStatusPresenter)
+	themeRuntime := newThemeRuntime(fyApp, view.sidebar, view.updateIndicator, view.applyMapTheme, view.header)
 	themeRuntime.BindSettings()
 
 	stopNotifications := startNotificationService(dep, fyApp, dep.Launch.StartHidden)
 
 	stopUIListeners, stopUpdateSnapshots := bindPresentationListeners(
 		dep,
-		fyApp,
 		view.connStatusPresenter,
 		view.connectionPause,
-		view.connectionProgress,
 		view.sendGate,
 		view.updateIndicator,
 		view.left.Refresh,
@@ -91,7 +89,7 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err erro
 		go cleanUpThen(startupCtx, selfUpdateLogger, update.cleanup, startChecks)
 	})
 
-	window.SetContent(view.content())
+	view.mount(window)
 
 	runtime = newUIRuntime(
 		fyApp,

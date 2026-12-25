@@ -236,10 +236,10 @@ func startMainViewApp(t *testing.T, ui *uiQueue, node *radiotest.Node) mainViewA
 
 	window := fynetest.NewTempWindow(t, widget.NewLabel(""))
 	view := buildMainView(dep, window, theme.VariantDark, resolveInitialConnStatus(dep), fyneupdate.SelfUpdate{Disabled: true})
-	window.SetContent(view.content())
+	view.mount(window)
 	window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
-	stopUI, stopUpdates := bindPresentationListeners(dep, fyne.CurrentApp(), view.connStatusPresenter,
-		view.connectionPause, view.connectionProgress, view.sendGate, view.updateIndicator, nil)
+	stopUI, stopUpdates := bindPresentationListeners(dep, view.connStatusPresenter,
+		view.connectionPause, view.sendGate, view.updateIndicator, nil)
 	t.Cleanup(func() {
 		stopUI()
 		stopUpdates()

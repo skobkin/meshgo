@@ -1001,6 +1001,43 @@ func TestWindowHeaderWithoutAnimations(t *testing.T) {
 	}
 }
 
+type animationSpy struct {
+	fyne.Driver
+	running map[*fyne.Animation]bool
+	started int
+	stopped int
+}
+
+func (s *animationSpy) StartAnimation(animation *fyne.Animation) {
+	s.started++
+	s.running[animation] = true
+}
+
+func (s *animationSpy) StopAnimation(animation *fyne.Animation) {
+	s.stopped++
+	delete(s.running, animation)
+}
+
+type animationSpyApp struct {
+	fyne.App
+	driver *animationSpy
+}
+
+func (a animationSpyApp) Driver() fyne.Driver {
+	return a.driver
+}
+
+func useAnimationSpy(t *testing.T) *animationSpy {
+	t.Helper()
+	previous := fyne.CurrentApp()
+	base := fynetest.NewApp()
+	spy := &animationSpy{Driver: base.Driver(), running: map[*fyne.Animation]bool{}}
+	fyne.SetCurrentApp(animationSpyApp{App: base, driver: spy})
+	t.Cleanup(func() { fyne.SetCurrentApp(previous) })
+
+	return spy
+}
+
 func TestWindowHeaderShowsErrorInRegularWeight(t *testing.T) {
 	app := fynetest.NewApp()
 	t.Cleanup(app.Quit)

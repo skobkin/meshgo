@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
-	fynetest "fyne.io/fyne/v2/test"
-	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	updates "github.com/skobkin/go4updates"
@@ -116,16 +114,11 @@ func TestPresentationCallbackGateSchedulerPanicDoesNotBlockStop(t *testing.T) {
 }
 
 func TestBindPresentationListenersAppliesInitialAndLiveUpdates(t *testing.T) {
-	app := fynetest.NewApp()
-	t.Cleanup(app.Quit)
+	ui := useQueuedUI(t)
+	app := fyne.CurrentApp()
 
 	window := app.NewWindow("bindings")
-	statusLabel := widget.NewLabel("")
-	initialStatus := busmsg.ConnectionStatus{
-		State:         busmsg.ConnectionStateDisconnected,
-		TransportName: "ip",
-	}
-	presenter := newConnectionStatusPresenter(window, statusLabel, initialStatus, app.Settings().ThemeVariant(), nil)
+	header := newWindowHeader(nil, nil, windowHeaderActions{})
 	indicator := newUpdateIndicator(app.Settings().ThemeVariant(), false, nil)
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -145,7 +138,8 @@ func TestBindPresentationListenersAppliesInitialAndLiveUpdates(t *testing.T) {
 		},
 	}
 
-	stopUI, stopUpdates := bindPresentationListeners(dep, app, presenter, nil, nil, nil, indicator, func() {
+	presenter := newConnectionStatusPresenter(dep, window, widget.NewLabel(""), header)
+	stopUI, stopUpdates := bindPresentationListeners(dep, presenter, nil, nil, indicator, func() {
 		refreshCalls.Add(1)
 	})
 	defer func() {
@@ -160,8 +154,8 @@ func TestBindPresentationListenersAppliesInitialAndLiveUpdates(t *testing.T) {
 		Latest:         &updates.Release{Version: "0.7.0"},
 	})
 
-	waitForCondition(t, func() bool {
-		status := presenter.CurrentStatus()
+	ui.waitFor(t, func() bool {
+		status := presenter.conn
 		snapshot, known := indicator.Snapshot()
 
 		return status.State == busmsg.ConnectionStateConnected &&
@@ -185,8 +179,8 @@ func TestBindPresentationListenersAppliesInitialAndLiveUpdates(t *testing.T) {
 		Latest:         &updates.Release{Version: "0.7.0"},
 	})
 
-	waitForCondition(t, func() bool {
-		status := presenter.CurrentStatus()
+	ui.waitFor(t, func() bool {
+		status := presenter.conn
 		snapshot, known := indicator.Snapshot()
 
 		return status.State == busmsg.ConnectionStateDisconnected &&
@@ -219,20 +213,16 @@ func TestBindPresentationListenersFollowsDownloadStatus(t *testing.T) {
 			return *current.Load()
 		},
 	}}
-	presenter := newConnectionStatusPresenter(nil, nil, connected, theme.VariantDark, nil)
-	strip := newConnectionProgressStrip()
+	header := newWindowHeader(nil, nil, windowHeaderActions{})
+	presenter := newConnectionStatusPresenter(dep, app.NewWindow(""), widget.NewLabel(""), header)
 
-	stopUI, stopUpdates := bindPresentationListeners(dep, app, presenter, nil, strip, nil, nil, nil)
+	stopUI, stopUpdates := bindPresentationListeners(dep, presenter, nil, nil, nil, nil)
 	defer stopUpdates()
 	defer stopUI()
 
 	// The snapshot is applied without any event.
-	if strip.label.Text != "Loading settings…" {
-		t.Fatalf("expected the initial download status, got %q", strip.label.Text)
-	}
-	loadingIcon := resources.UIIconResource(resources.UIIconConnecting, app.Settings().ThemeVariant())
-	if presenter.SidebarIcon().Resource != loadingIcon {
-		t.Fatalf("expected the loading icon, got %q", presenter.SidebarIcon().Resource.Name())
+	if got := header.State(); got.stage != "Loading settings…" || got.glyph != resources.UIIconConnecting {
+		t.Fatalf("expected the initial download status, got %q with %q", got.stage, got.glyph)
 	}
 
 	// A burst while the UI is busy ends on the latest value. Publishing past the
@@ -246,14 +236,14 @@ func TestBindPresentationListenersFollowsDownloadStatus(t *testing.T) {
 		})
 		messageBus.Publish(bus.TopicDownloadStatus, busmsg.DownloadStatusChanged{})
 	}
-	ui.waitFor(t, func() bool { return strip.label.Text == "Loading nodes: 200 of 200" })
+	ui.waitFor(t, func() bool { return header.State().stage == "Loading nodes · 200 / 200" })
 	if got := reads.Load() - before; got >= 100 {
 		t.Fatalf("expected the burst to be merged, got %d reads", got)
 	}
 
 	current.Store(&busmsg.DownloadStatus{ChannelsReady: true})
 	messageBus.Publish(bus.TopicDownloadStatus, busmsg.DownloadStatusChanged{})
-	ui.waitFor(t, func() bool { return !strip.object.Visible() })
+	ui.waitFor(t, func() bool { return header.State().stage == "" })
 
 	stopUI()
 	before = reads.Load()
@@ -267,7 +257,6 @@ func TestBindPresentationListenersFollowsDownloadStatus(t *testing.T) {
 
 func TestBindPresentationListenersFeedsTheSendGate(t *testing.T) {
 	ui := useQueuedUI(t)
-	app := fyne.CurrentApp()
 	messageBus := newListenerTestBus()
 	defer messageBus.Close()
 
@@ -285,7 +274,7 @@ func TestBindPresentationListenersFeedsTheSendGate(t *testing.T) {
 	ready.Store(true)
 	gate := newChannelSendGate(dep, busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnecting})
 	ready.Store(false)
-	stopUI, stopUpdates := bindPresentationListeners(dep, app, nil, nil, nil, gate, nil, nil)
+	stopUI, stopUpdates := bindPresentationListeners(dep, nil, nil, gate, nil, nil)
 	defer stopUpdates()
 	defer stopUI()
 

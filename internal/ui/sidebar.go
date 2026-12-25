@@ -13,12 +13,11 @@ import (
 )
 
 const (
-	sidebarWidth        float32 = 61 // with the divider
-	sidebarDivider      float32 = 1
-	sidebarTop          float32 = 11
-	sidebarBottom       float32 = 14
-	sidebarGap          float32 = 5
-	sidebarConnIconSize float32 = 32
+	sidebarWidth   float32 = 61 // with the divider
+	sidebarDivider float32 = 1
+	sidebarTop     float32 = 11
+	sidebarBottom  float32 = 14
+	sidebarGap     float32 = 5
 )
 
 var sidebarTabLabels = map[string]string{
@@ -31,8 +30,10 @@ type sidebarLayout struct {
 	rightStack *fyne.Container
 	applyTheme func(fyne.ThemeVariant)
 	switchTab  func(name string)
-	nav        map[string]*widgets.IconNavButton
-	update     *widgets.IconNavButton
+	// tabs is read on each switch.
+	tabs   map[string]fyne.CanvasObject
+	nav    map[string]*widgets.IconNavButton
+	update *widgets.IconNavButton
 }
 
 func buildSidebarLayout(
@@ -41,7 +42,6 @@ func buildSidebarLayout(
 	order []string,
 	tabIcons map[string]resources.UIIcon,
 	updateButton *widgets.IconNavButton,
-	sidebarConnIcon *widget.Icon,
 ) sidebarLayout {
 	rightStack := container.NewStack()
 	for _, key := range order {
@@ -101,9 +101,8 @@ func buildSidebarLayout(
 	}
 
 	column := &sidebarColumn{
-		surface:  newSidebarSurface(),
-		update:   updateButton,
-		connIcon: sidebarConnIcon,
+		surface: newSidebarSurface(),
+		update:  updateButton,
 	}
 	objects := []fyne.CanvasObject{column.surface}
 	for _, name := range order {
@@ -121,7 +120,7 @@ func buildSidebarLayout(
 		objects = append(objects, button)
 	}
 	updateNavSelection()
-	left := container.New(column, append(objects, updateButton, sidebarConnIcon)...)
+	left := container.New(column, append(objects, updateButton)...)
 
 	applyTheme := func(next fyne.ThemeVariant) {
 		variant = next
@@ -138,6 +137,7 @@ func buildSidebarLayout(
 		rightStack: rightStack,
 		applyTheme: applyTheme,
 		switchTab:  switchTab,
+		tabs:       tabContent,
 		nav:        navButtons,
 		update:     updateButton,
 	}
@@ -179,17 +179,16 @@ func (s sidebarLayout) SwitchTab(name string) {
 	}
 }
 
-// sidebarColumn puts the tab buttons at the top and the update button and
-// connection icon at the bottom.
+// sidebarColumn puts the tab buttons at the top and the update button at the
+// bottom.
 type sidebarColumn struct {
-	surface  fyne.CanvasObject
-	buttons  []*widgets.IconNavButton
-	update   *widgets.IconNavButton
-	connIcon fyne.CanvasObject
+	surface fyne.CanvasObject
+	buttons []*widgets.IconNavButton
+	update  *widgets.IconNavButton
 }
 
 func (c *sidebarColumn) MinSize(_ []fyne.CanvasObject) fyne.Size {
-	height := sidebarTop + sidebarConnIconSize + sidebarBottom
+	height := sidebarTop + sidebarBottom
 	for _, button := range c.buttons {
 		height += button.MinSize().Height + sidebarGap
 	}
@@ -211,12 +210,9 @@ func (c *sidebarColumn) Layout(_ []fyne.CanvasObject, size fyne.Size) {
 		y += button.MinSize().Height + sidebarGap
 	}
 
-	y = size.Height - sidebarBottom - sidebarConnIconSize
-	c.connIcon.Resize(fyne.NewSquareSize(sidebarConnIconSize))
-	c.connIcon.Move(fyne.NewPos((sidebarWidth-sidebarDivider-sidebarConnIconSize)/2, y))
 	// Placed even while hidden: showing it doesn't lay out its parent again.
 	c.update.Resize(c.update.MinSize())
-	c.update.Move(fyne.NewPos(widgets.NavButtonInset, y-sidebarGap-c.update.MinSize().Height))
+	c.update.Move(fyne.NewPos(widgets.NavButtonInset, size.Height-sidebarBottom-c.update.MinSize().Height))
 }
 
 // sidebarSurface is the sidebar background with the divider on its right.

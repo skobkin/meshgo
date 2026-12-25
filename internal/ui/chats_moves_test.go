@@ -1090,7 +1090,6 @@ func (h *movesTestTab) useDefaultWindow(t *testing.T) {
 		[]string{"Chats"},
 		map[string]resources.UIIcon{"Chats": resources.UIIconChats},
 		newUpdateIndicator(theme.VariantDark, false, nil).Button(),
-		widget.NewIcon(nil),
 	)
 	h.window.SetContent(container.NewBorder(nil, nil, sidebar.left, nil, sidebar.rightStack))
 	h.window.Resize(fyne.NewSize(1000, 700))

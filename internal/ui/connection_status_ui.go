@@ -1,103 +1,91 @@
 package ui
 
 import (
-	"fmt"
 	"strings"
-	"sync"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/widget"
 
 	meshapp "github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/config"
-	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
-	"github.com/skobkin/meshgo/internal/resources"
 )
 
+// connectionStatusPresenter shows the connection in the header, the window's
+// title and the settings. Use it only on the UI thread.
 type connectionStatusPresenter struct {
-	window         fyne.Window
-	statusLabel    *widget.Label
-	sidebarIcon    *widget.Icon
-	localShortName func() string
+	dep         RuntimeDependencies
+	window      fyne.Window
+	statusLabel *widget.Label
+	header      *windowHeader
 
-	mu       sync.RWMutex
-	current  busmsg.ConnectionStatus
-	download busmsg.DownloadStatus
+	conn         busmsg.ConnectionStatus
+	failures     connectionFailures
+	failedBefore bool
+	// knowsLocalNode is set once the node of this connection has told about
+	// itself. Until then the radio can still report the ID of the previous one.
+	knowsLocalNode bool
 }
 
 func newConnectionStatusPresenter(
+	dep RuntimeDependencies,
 	window fyne.Window,
 	statusLabel *widget.Label,
-	initialStatus busmsg.ConnectionStatus,
-	initialVariant fyne.ThemeVariant,
-	localShortName func() string,
+	header *windowHeader,
 ) *connectionStatusPresenter {
-	ready := busmsg.DownloadStatus{ChannelsReady: true}
-	presenter := &connectionStatusPresenter{
-		window:         window,
-		statusLabel:    statusLabel,
-		sidebarIcon:    widget.NewIcon(resources.UIIconResource(sidebarStatusIcon(initialStatus, ready), initialVariant)),
-		localShortName: localShortName,
-		current:        initialStatus,
-		download:       ready,
+	return &connectionStatusPresenter{dep: dep, window: window, statusLabel: statusLabel, header: header}
+}
+
+// SetConnection shows a new connection status.
+func (p *connectionStatusPresenter) SetConnection(status busmsg.ConnectionStatus) {
+	p.conn = status
+	p.failedBefore = p.failures.update(status)
+	p.Refresh()
+}
+
+// Refresh reads the download status and the local node anew, after either of
+// them may have changed.
+func (p *connectionStatusPresenter) Refresh() {
+	// Read before the ID, so that a download which proves the node is never newer
+	// than the ID.
+	download := currentDownloadStatus(p.dep)
+	p.knowsLocalNode = p.conn.State == busmsg.ConnectionStateConnected &&
+		(p.knowsLocalNode || download.ChannelsReady || download.NodesTotal > 0)
+	var local meshapp.LocalNodeSnapshot
+	if p.knowsLocalNode {
+		local = localNodeSnapshot(p.dep)
 	}
-	presenter.applyUI(initialStatus, initialVariant)
 
-	return presenter
-}
-
-func (p *connectionStatusPresenter) SidebarIcon() *widget.Icon {
-	return p.sidebarIcon
-}
-
-func (p *connectionStatusPresenter) Set(status busmsg.ConnectionStatus, variant fyne.ThemeVariant) {
-	p.mu.Lock()
-	p.current = status
-	p.mu.Unlock()
-	p.applyUI(status, variant)
-}
-
-// SetDownload updates the icon, the only thing here which depends on the download.
-func (p *connectionStatusPresenter) SetDownload(download busmsg.DownloadStatus, variant fyne.ThemeVariant) {
-	p.mu.Lock()
-	p.download = download
-	p.mu.Unlock()
-	p.ApplyTheme(variant)
-}
-
-func (p *connectionStatusPresenter) Refresh(variant fyne.ThemeVariant) {
-	p.mu.RLock()
-	status := p.current
-	p.mu.RUnlock()
-	p.applyUI(status, variant)
-}
-
-func (p *connectionStatusPresenter) ApplyTheme(variant fyne.ThemeVariant) {
-	p.mu.RLock()
-	status, download := p.current, p.download
-	p.mu.RUnlock()
-	if p.sidebarIcon != nil {
-		setConnStatusIcon(p.sidebarIcon, status, download, variant)
+	state := describeWindowHeader(windowHeaderInput{
+		Conn:         p.conn,
+		Download:     download,
+		FailedBefore: p.failedBefore,
+		LocalNode:    local,
+		CanRetry:     p.dep.Actions.OnRetryConnection != nil,
+	})
+	p.header.SetState(state)
+	if title := state.windowTitle(); title != p.window.Title() {
+		p.window.SetTitle(title)
+	}
+	// Set only when it changes: progress must leave the settings alone.
+	if text := formatConnStatus(p.conn, state.nodeName); text != p.statusLabel.Text {
+		p.statusLabel.SetText(text)
 	}
 }
 
-func (p *connectionStatusPresenter) CurrentStatus() busmsg.ConnectionStatus {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-
-	return p.current
+// stop ends what the header animates.
+func (p *connectionStatusPresenter) stop() {
+	p.header.stop()
 }
 
-func (p *connectionStatusPresenter) applyUI(status busmsg.ConnectionStatus, variant fyne.ThemeVariant) {
-	localShortName := ""
-	if p.localShortName != nil {
-		localShortName = p.localShortName()
+// currentDownloadStatus returns the radio service's download status. Without a
+// radio service there is nothing to wait for.
+func currentDownloadStatus(dep RuntimeDependencies) busmsg.DownloadStatus {
+	if dep.Data.CurrentDownloadStatus == nil {
+		return busmsg.DownloadStatus{ChannelsReady: true}
 	}
-	p.mu.RLock()
-	download := p.download
-	p.mu.RUnlock()
-	applyConnStatusUI(p.window, p.statusLabel, p.sidebarIcon, status, download, variant, localShortName)
+
+	return dep.Data.CurrentDownloadStatus()
 }
 
 func formatConnStatus(status busmsg.ConnectionStatus, localShortName string) string {
@@ -132,39 +120,6 @@ func transportDisplayName(name string) string {
 	}
 }
 
-func formatWindowTitle(status busmsg.ConnectionStatus, localShortName string) string {
-	return fmt.Sprintf("MeshGo %s - %s", meshapp.BuildVersion(), formatConnStatus(status, localShortName))
-}
-
-func applyConnStatusUI(
-	window fyne.Window,
-	statusLabel *widget.Label,
-	sidebarIcon *widget.Icon,
-	status busmsg.ConnectionStatus,
-	download busmsg.DownloadStatus,
-	variant fyne.ThemeVariant,
-	localShortName string,
-) {
-	if window != nil {
-		window.SetTitle(formatWindowTitle(status, localShortName))
-	}
-	if statusLabel != nil {
-		statusLabel.SetText(formatConnStatus(status, localShortName))
-	}
-	if sidebarIcon != nil {
-		setConnStatusIcon(sidebarIcon, status, download, variant)
-	}
-}
-
-func setConnStatusIcon(
-	sidebarIcon *widget.Icon,
-	status busmsg.ConnectionStatus,
-	download busmsg.DownloadStatus,
-	variant fyne.ThemeVariant,
-) {
-	sidebarIcon.SetResource(resources.UIIconResource(sidebarStatusIcon(status, download), variant))
-}
-
 // nothingConfigured reports an attempt which has nowhere to connect to. The
 // service makes such attempts all the same while no connection is set up.
 func nothingConfigured(status busmsg.ConnectionStatus) bool {
@@ -174,36 +129,4 @@ func nothingConfigured(status busmsg.ConnectionStatus) bool {
 	default:
 		return false
 	}
-}
-
-// sidebarStatusIcon is green only when channel messages can be sent.
-func sidebarStatusIcon(status busmsg.ConnectionStatus, download busmsg.DownloadStatus) resources.UIIcon {
-	if nothingConfigured(status) {
-		return resources.UIIconDisconnected
-	}
-	switch status.State {
-	case busmsg.ConnectionStateConnected:
-		if download.ChannelsReady {
-			return resources.UIIconConnected
-		}
-
-		return resources.UIIconConnecting
-	case busmsg.ConnectionStateConnecting, busmsg.ConnectionStateReconnecting:
-		return resources.UIIconConnecting
-	default:
-		return resources.UIIconDisconnected
-	}
-}
-
-func localNodeDisplayName(localNodeSnapshot func() meshapp.LocalNodeSnapshot) string {
-	if localNodeSnapshot == nil {
-		return ""
-	}
-	snapshot := localNodeSnapshot()
-	nodeID := strings.TrimSpace(snapshot.ID)
-	if nodeID == "" {
-		return ""
-	}
-
-	return domain.NodeDisplayName(snapshot.Node)
 }

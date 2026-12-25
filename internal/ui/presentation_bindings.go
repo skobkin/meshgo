@@ -67,10 +67,8 @@ func (g *presentationCallbackGate) Stop() {
 
 func bindPresentationListeners(
 	dep RuntimeDependencies,
-	fyApp fyne.App,
 	connStatusPresenter *connectionStatusPresenter,
 	connectionPause *connectionPauseNotice,
-	connectionProgress *connectionProgressStrip,
 	sendGate *channelSendGate,
 	updateIndicator *updateIndicator,
 	refreshSidebar func(),
@@ -79,26 +77,22 @@ func bindPresentationListeners(
 
 	setStatus := func(status busmsg.ConnectionStatus) {
 		if connStatusPresenter != nil {
-			connStatusPresenter.Set(status, fyApp.Settings().ThemeVariant())
+			connStatusPresenter.SetConnection(status)
 		}
 		if connectionPause != nil {
 			connectionPause.Update(status)
 		}
-		if connectionProgress != nil {
-			connectionProgress.SetConnection(status)
-		}
 		sendGate.SetConnection(status)
+	}
+	refreshPresenter := func() {
+		if connStatusPresenter != nil {
+			connStatusPresenter.Refresh()
+		}
 	}
 	// Events only tell that the download status has changed, so it is read here.
 	refreshDownloadStatus := func() {
-		download := currentDownloadStatus(dep)
-		if connStatusPresenter != nil {
-			connStatusPresenter.SetDownload(download, fyApp.Settings().ThemeVariant())
-		}
-		if connectionProgress != nil {
-			connectionProgress.SetDownload(download)
-		}
-		sendGate.SetDownload(download)
+		refreshPresenter()
+		sendGate.SetDownload(currentDownloadStatus(dep))
 	}
 
 	appLogger.Debug("starting UI event listeners")
@@ -108,11 +102,7 @@ func bindPresentationListeners(
 			callbackGate.Do(func() { setStatus(status) })
 		},
 		func() {
-			callbackGate.Do(func() {
-				if connStatusPresenter != nil {
-					connStatusPresenter.Refresh(fyApp.Settings().ThemeVariant())
-				}
-			})
+			callbackGate.Do(refreshPresenter)
 		},
 		func() {
 			callbackGate.Do(refreshDownloadStatus)
@@ -139,6 +129,9 @@ func bindPresentationListeners(
 	return func() {
 			callbackGate.Stop()
 			stopUIListeners()
+			if connStatusPresenter != nil {
+				connStatusPresenter.stop()
+			}
 		}, func() {
 			callbackGate.Stop()
 			stopUpdateSnapshots()

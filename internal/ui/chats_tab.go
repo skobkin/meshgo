@@ -540,7 +540,7 @@ func newChatsTab(
 		},
 	)
 
-	// For example the progress strip below the tabs takes room from the messages.
+	// For example a shorter window or the reply line takes room from the messages.
 	messageList.keepEnd = true
 
 	entry = newEscEntry()

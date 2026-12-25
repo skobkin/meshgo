@@ -9,8 +9,10 @@ const (
 
 // Geometry of the header at the default text size.
 const (
-	headerHeight   float32 = 32
-	headerMinWidth float32 = 360
+	progressBarWidth  float32 = 160
+	progressBarHeight float32 = 6
+	headerHeight      float32 = 32
+	headerMinWidth    float32 = 360
 
 	headerGlyphX        float32 = 21
 	headerGlyphSize     float32 = 18

@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -260,7 +261,7 @@ func TestRunShowsConnectionProgress(t *testing.T) {
 	}
 
 	stubSelfUpdate(t, updatableSetup(noCleanup))
-	var strip *connectionProgressStrip
+	var header *windowHeader
 	previous := newMainView
 	newMainView = func(
 		dep RuntimeDependencies,
@@ -270,7 +271,7 @@ func TestRunShowsConnectionProgress(t *testing.T) {
 		selfUpdate fyneupdate.SelfUpdate,
 	) mainView {
 		view := previous(dep, window, variant, status, selfUpdate)
-		strip = view.connectionProgress
+		header = view.header
 
 		return view
 	}
@@ -289,7 +290,7 @@ func TestRunShowsConnectionProgress(t *testing.T) {
 			Err:    "refused",
 		})
 		ui.waitFor(t, func() bool {
-			return strip.object.Visible() && strip.label.Text == "Reconnecting to node: refused"
+			return header.State().text == "Reconnecting" && header.State().errorLine == "refused"
 		})
 	})
 	ui = useQueuedUI(t)
@@ -331,6 +332,59 @@ func TestRunKeepsTheSendGateInformed(t *testing.T) {
 	fyApp := newScriptedRunApp(t, &lifecycleSpy{}, func() {
 		messageBus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected})
 		ui.waitFor(t, func() bool { return gate.Reason("channel:0") == gateLoadingReason })
+	})
+	ui = useQueuedUI(t)
+
+	if _, err := runWithApp(dep, fyApp); err != nil {
+		t.Fatalf("run returned error: %v", err)
+	}
+}
+
+func TestRunStartedHiddenShowsAnUpToDateWindow(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+
+	stubSelfUpdate(t, updatableSetup(noCleanup))
+	var view mainView
+	var window fyne.Window
+	previous := newMainView
+	newMainView = func(
+		dep RuntimeDependencies,
+		w fyne.Window,
+		variant fyne.ThemeVariant,
+		status busmsg.ConnectionStatus,
+		selfUpdate fyneupdate.SelfUpdate,
+	) mainView {
+		window = w
+		view = previous(dep, w, variant, status, selfUpdate)
+
+		return view
+	}
+	t.Cleanup(func() { newMainView = previous })
+
+	messageBus := newListenerTestBus()
+	t.Cleanup(messageBus.Close)
+	dep := bootstrapDeps(t)
+	dep.Data.Bus = messageBus
+	dep.Launch.StartHidden = true
+
+	var ui *uiQueue
+	fyApp := newScriptedRunApp(t, &lifecycleSpy{}, func() {
+		messageBus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{
+			State: busmsg.ConnectionStateConnected, Target: "node",
+		})
+		ui.waitFor(t, func() bool { return view.header.State().text == "Connected" })
+		window.Show()
+		if window.Padded() {
+			t.Error("expected the window without its own padding")
+		}
+		if got := view.header.Size(); got != fyne.NewSize(defaultWindowWidth, headerHeight) {
+			t.Errorf("expected the header across the window, got %v", got)
+		}
+		if !strings.HasSuffix(window.Title(), "— Connected") {
+			t.Errorf("unexpected title %q", window.Title())
+		}
 	})
 	ui = useQueuedUI(t)
 

@@ -309,10 +309,14 @@ func TestWindowHeaderStateFullText(t *testing.T) {
 	}
 }
 
+func connStatusOf(state busmsg.ConnectionState, err string) busmsg.ConnectionStatus {
+	return busmsg.ConnectionStatus{State: state, Target: "node", Err: err}
+}
+
 func TestConnectionFailuresRememberFailure(t *testing.T) {
 	var failures connectionFailures
-	connecting := connStatusOf(busmsg.ConnectionStateConnecting, "node", "")
-	reconnecting := connStatusOf(busmsg.ConnectionStateReconnecting, "node", "refused")
+	connecting := connStatusOf(busmsg.ConnectionStateConnecting, "")
+	reconnecting := connStatusOf(busmsg.ConnectionStateReconnecting, "refused")
 	expect := func(step string, status busmsg.ConnectionStatus, want bool) {
 		t.Helper()
 		if got := failures.update(status); got != want {
@@ -323,10 +327,10 @@ func TestConnectionFailuresRememberFailure(t *testing.T) {
 	expect("first attempt", connecting, false)
 	expect("failure", reconnecting, true)
 	expect("second attempt", connecting, true)
-	expect("disconnect", connStatusOf(busmsg.ConnectionStateDisconnected, "node", ""), false)
+	expect("disconnect", connStatusOf(busmsg.ConnectionStateDisconnected, ""), false)
 	expect("attempt after a disconnect", connecting, false)
 	expect("failure", reconnecting, true)
-	expect("connection", connStatusOf(busmsg.ConnectionStateConnected, "node", ""), false)
+	expect("connection", connStatusOf(busmsg.ConnectionStateConnected, ""), false)
 	expect("attempt after a connection", connecting, false)
 }
 
