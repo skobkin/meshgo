@@ -9,78 +9,108 @@ import (
 	"github.com/skobkin/meshgo/internal/domain"
 )
 
-// NodeAction identifies a node-level action available from context menu.
+// NodeAction identifies a node-level action.
 type NodeAction string
 
 const (
-	NodeActionDirectMessage NodeAction = "direct_message"
-	NodeActionShare         NodeAction = "share"
-	NodeActionFavorite      NodeAction = "favorite"
-	NodeActionTraceroute    NodeAction = "traceroute"
-	NodeActionInfo          NodeAction = "info"
+	NodeActionDirectMessage        NodeAction = "direct_message"
+	NodeActionShare                NodeAction = "share"
+	NodeActionFavorite             NodeAction = "favorite"
+	NodeActionUnfavorite           NodeAction = "unfavorite"
+	NodeActionTraceroute           NodeAction = "traceroute"
+	NodeActionInfo                 NodeAction = "info"
+	NodeActionSettings             NodeAction = "settings"
+	NodeActionTelemetryLog         NodeAction = "telemetry_log"
+	NodeActionPositionLog          NodeAction = "position_log"
+	NodeActionIdentityLog          NodeAction = "identity_log"
+	NodeActionRequestUserInfo      NodeAction = "request_user_info"
+	NodeActionRequestDeviceMetrics NodeAction = "request_device_metrics"
+	NodeActionRequestPower         NodeAction = "request_power"
+	NodeActionRequestEnvironment   NodeAction = "request_environment"
+	NodeActionRequestAirQuality    NodeAction = "request_air_quality"
 )
 
 // NodeActionHandler handles selected node action menu item.
-type NodeActionHandler func(node domain.Node, action NodeAction)
+type NodeActionHandler func(nodeID string, action NodeAction)
 
-func newNodeContextMenu(node domain.Node, isLocal bool, onAction NodeActionHandler) *fyne.Menu {
+func newNodeContextMenu(node domain.Node, localID string, onAction NodeActionHandler) *fyne.Menu {
 	menuTitle := strings.TrimSpace(nodeDisplayName(node))
 	if menuTitle == "" {
 		menuTitle = "Node"
 	}
 
-	items := []*fyne.MenuItem{
-		fyne.NewMenuItem("Direct message", func() {
-			if onAction != nil {
-				onAction(node, NodeActionDirectMessage)
-			}
-		}),
-		fyne.NewMenuItem("Share", func() {
-			if onAction != nil {
-				onAction(node, NodeActionShare)
-			}
-		}),
+	locality := nodeLocalityOf(node.NodeID, localID)
+	actions := []NodeAction{
+		NodeActionDirectMessage, NodeActionShare, nodeFavoriteAction(node), NodeActionTraceroute, NodeActionInfo,
 	}
-	if !isLocal {
-		items = append(items, fyne.NewMenuItem(nodeFavoriteMenuLabel(node), func() {
+	if locality == nodeLocal {
+		actions = []NodeAction{NodeActionInfo, NodeActionSettings, NodeActionShare}
+	}
+
+	items := make([]*fyne.MenuItem, 0, len(actions))
+	for _, action := range actions {
+		if !nodeActionAllowed(action, locality) {
+			continue
+		}
+		items = append(items, fyne.NewMenuItem(nodeActionMenuLabel(action), func() {
 			if onAction != nil {
-				onAction(node, NodeActionFavorite)
+				onAction(node.NodeID, action)
 			}
 		}))
 	}
-	items = append(items,
-		fyne.NewMenuItem("Traceroute", func() {
-			if onAction != nil {
-				onAction(node, NodeActionTraceroute)
-			}
-		}),
-		fyne.NewMenuItem("Node info", func() {
-			if onAction != nil {
-				onAction(node, NodeActionInfo)
-			}
-		}),
-	)
 
 	return fyne.NewMenu(menuTitle, items...)
 }
 
+// showNodeContextMenu opens the menu of a stored node at a canvas position.
 func showNodeContextMenu(
-	canvas fyne.Canvas,
+	window fyne.Window,
+	dep RuntimeDependencies,
+	nav nodeNavigation,
+	nodeID string,
 	position fyne.Position,
-	node domain.Node,
-	isLocal bool,
-	onAction NodeActionHandler,
 ) {
-	if canvas == nil {
+	if window == nil {
 		return
 	}
-	widget.ShowPopUpMenuAtPosition(newNodeContextMenu(node, isLocal, onAction), canvas, position)
+	node, ok := nodeActionRecord(dep, nodeID)
+	if !ok {
+		appLogger.Debug("node menu ignored: node is unknown", "node_id", nodeID)
+
+		return
+	}
+	menu := newNodeContextMenu(node, currentLocalNodeID(dep), func(targetID string, action NodeAction) {
+		dispatchNodeAction(window, dep, nav, targetID, action)
+	})
+	widget.ShowPopUpMenuAtPosition(menu, window.Canvas(), position)
 }
 
-func nodeFavoriteMenuLabel(node domain.Node) string {
-	if node.IsFavorite != nil && *node.IsFavorite {
+func nodeActionMenuLabel(action NodeAction) string {
+	switch action {
+	case NodeActionDirectMessage:
+		return "Direct message"
+	case NodeActionShare:
+		return "Share"
+	case NodeActionFavorite:
+		return "Favorite"
+	case NodeActionUnfavorite:
 		return "Unfavorite"
+	case NodeActionTraceroute:
+		return "Traceroute"
+	case NodeActionInfo:
+		return "Node info"
+	case NodeActionSettings:
+		return "Node settings"
+	default:
+		return string(action)
+	}
+}
+
+// nodeFavoriteAction is the favorite action which changes the node's state.
+func nodeFavoriteAction(node domain.Node) NodeAction {
+	if node.IsFavorite != nil && *node.IsFavorite {
+		return NodeActionUnfavorite
 	}
 
-	return "Favorite"
+	return NodeActionFavorite
 }

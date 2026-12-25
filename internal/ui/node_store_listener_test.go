@@ -174,7 +174,7 @@ func TestNodeStoreChangeReachesEveryScreen(t *testing.T) {
 		LocalNodeID: func() string { return nodeID },
 	}}
 
-	nodesTab := newNodesTabWithActions(store, messageBus, nil, DefaultNodeRowRenderer(), NodesTabActions{})
+	nodesTab := newNodesTabWithActions(store, messageBus, nil, NodesTabActions{})
 	mapTab := newMapTab(store, messageBus, nil, meshapp.Paths{}, config.MapViewportConfig{}, config.MapDisplayConfig{}, theme.VariantDark, nil).(*mapTabWidget)
 	chatsTab := newChatsTab(nil, chatStore, nil, resolveNodeDisplayName(store), nil, nil, messageBus, "", 0, nil, nil, nil, nil, nil, nil)
 	userPage := newNodeUserSettingsPage(dep, nil)
@@ -187,7 +187,7 @@ func TestNodeStoreChangeReachesEveryScreen(t *testing.T) {
 	messageBus.Publish(bus.TopicNodeCore, domain.NodeCoreUpdate{Core: domain.NodeCore{NodeID: nodeID, LongName: "Bravo"}})
 
 	ui.waitFor(t, func() bool {
-		return hasLabelText(nodesTab, "Nodes (1)") &&
+		return nodesTestCount(nodesTab) == "1" &&
 			len(mapTab.nodes) == 1 &&
 			hasLabelText(chatsTab, "Bravo") &&
 			hasEntryText(userPage, "Bravo") &&

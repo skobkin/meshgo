@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+  <g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+    <!-- antenna -->
+    <path fill="none" d="M8 2l2 2"/>
+    <path fill="none" d="M10 4l-2 2"/>
+    <!-- radio body -->
+    <rect fill="none" x="6" y="5" width="12" height="17" rx="3"/>
+    <!-- speaker -->
+    <path fill="none" d="M9 9h6"/>
+    <path fill="none" d="M9 12h4"/>
+    <!-- screen -->
+    <rect fill="none" x="8.2" y="13.2" width="7.6" height="7.6" rx="1.7"/>
+    <!-- gear (bigger) -->
+    <circle fill="none" cx="12" cy="17" r="1.9"/>
+    <path fill="none" d="M12 14.3v-0.2"/>
+    <path fill="none" d="M12 19.7v0.2"/>
+    <path fill="none" d="M9.3 17h-0.2"/>
+    <path fill="none" d="M14.7 17h0.2"/>
+    <path fill="none" d="M10.1 15.1l-0.2-0.2"/>
+    <path fill="none" d="M13.9 18.9l0.2 0.2"/>
+    <path fill="none" d="M13.9 15.1l0.2-0.2"/>
+    <path fill="none" d="M10.1 18.9l-0.2 0.2"/>
+  </g>
+</svg>

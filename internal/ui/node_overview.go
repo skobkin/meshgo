@@ -26,6 +26,7 @@ type nodeOverviewOptions struct {
 	NodeID             func() string
 	OnDirectMessage    func(domain.Node)
 	OnTraceroute       func(domain.Node)
+	OnNodeSettings     func()
 	OnRequestUserInfo  func(domain.Node)
 	OnRequestTelemetry func(domain.Node, radio.TelemetryRequestKind)
 	OnTelemetryLog     func(domain.Node)
@@ -36,6 +37,8 @@ type nodeOverviewOptions struct {
 	OnClose            func()
 	ShowActions        bool
 	ModeLocalNode      bool
+	// Allowed is asked on every render; nil allows everything.
+	Allowed func(NodeAction) bool
 }
 
 type overviewMetric struct {
@@ -150,6 +153,10 @@ func newNodeOverviewContent(opts nodeOverviewOptions) (fyne.CanvasObject, func()
 		container.NewGridWithColumns(2, chatButton, tracerouteButton),
 		container.NewGridWithColumns(4, telemetryLogButton, positionLogButton, identityLogButton, tracerouteLogButton),
 	)
+	// Offered for the local node only, so it takes no place for the others.
+	settingsButton := widget.NewButton("Node settings", opts.OnNodeSettings)
+	settingsButton.Hide()
+	actionsContent.Add(settingsButton)
 	actionsCard := overviewCard("Actions", actionsContent)
 	if !opts.ShowActions {
 		actionsCard.Hide()
@@ -195,6 +202,10 @@ func newNodeOverviewContent(opts nodeOverviewOptions) (fyne.CanvasObject, func()
 		return opts.NodeStore.Get(nodeID)
 	}
 
+	allowed := func(action NodeAction) bool {
+		return opts.Allowed == nil || opts.Allowed(action)
+	}
+
 	render := func() {
 		node, ok := resolveNode()
 		if !ok {
@@ -235,6 +246,7 @@ func newNodeOverviewContent(opts nodeOverviewOptions) (fyne.CanvasObject, func()
 			telemetryLogButton.Disable()
 			positionLogButton.Disable()
 			identityLogButton.Disable()
+			settingsButton.Hide()
 			setBodyCards([]fyne.CanvasObject{
 				identityCard,
 				adminCard,
@@ -268,56 +280,65 @@ func newNodeOverviewContent(opts nodeOverviewOptions) (fyne.CanvasObject, func()
 			publicKeyCopyButton.Enable()
 		}
 
-		if opts.OnDirectMessage != nil && !opts.ModeLocalNode {
+		if opts.OnDirectMessage != nil && !opts.ModeLocalNode && allowed(NodeActionDirectMessage) {
 			chatButton.Enable()
 			chatButton.OnTapped = func() { opts.OnDirectMessage(node) }
 		} else {
 			chatButton.Disable()
 		}
-		if opts.OnTraceroute != nil && !opts.ModeLocalNode {
+		if opts.OnNodeSettings != nil && allowed(NodeActionSettings) {
+			settingsButton.Show()
+		} else {
+			settingsButton.Hide()
+		}
+		if opts.OnTraceroute != nil && !opts.ModeLocalNode && allowed(NodeActionTraceroute) {
 			tracerouteButton.Enable()
 			tracerouteButton.OnTapped = func() { opts.OnTraceroute(node) }
 		} else {
 			tracerouteButton.Disable()
 		}
-		if opts.OnTelemetryLog != nil {
+		if opts.OnTelemetryLog != nil && allowed(NodeActionTelemetryLog) {
 			telemetryLogButton.Enable()
 			telemetryLogButton.OnTapped = func() { opts.OnTelemetryLog(node) }
 		} else {
 			telemetryLogButton.Disable()
 		}
-		if opts.OnPositionLog != nil {
+		if opts.OnPositionLog != nil && allowed(NodeActionPositionLog) {
 			positionLogButton.Enable()
 			positionLogButton.OnTapped = func() { opts.OnPositionLog(node) }
 		} else {
 			positionLogButton.Disable()
 		}
-		if opts.OnIdentityLog != nil {
+		if opts.OnIdentityLog != nil && allowed(NodeActionIdentityLog) {
 			identityLogButton.Enable()
 			identityLogButton.OnTapped = func() { opts.OnIdentityLog(node) }
 		} else {
 			identityLogButton.Disable()
 		}
-		if requestIdentityButton != nil && opts.OnRequestUserInfo != nil {
+		if requestIdentityButton != nil && opts.OnRequestUserInfo != nil && allowed(NodeActionRequestUserInfo) {
 			requestIdentityButton.Enable()
 			requestIdentityButton.OnTapped = func() { opts.OnRequestUserInfo(node) }
 		} else if requestIdentityButton != nil {
 			requestIdentityButton.Disable()
 		}
-		if requestPowerButton != nil && requestEnvironmentButton != nil && requestAirQualityButton != nil && requestOtherButton != nil && opts.OnRequestTelemetry != nil {
-			requestPowerButton.Enable()
-			requestPowerButton.OnTapped = func() { opts.OnRequestTelemetry(node, radio.TelemetryRequestPower) }
-			requestEnvironmentButton.Enable()
-			requestEnvironmentButton.OnTapped = func() { opts.OnRequestTelemetry(node, radio.TelemetryRequestEnvironment) }
-			requestAirQualityButton.Enable()
-			requestAirQualityButton.OnTapped = func() { opts.OnRequestTelemetry(node, radio.TelemetryRequestAirQuality) }
-			requestOtherButton.Enable()
-			requestOtherButton.OnTapped = func() { opts.OnRequestTelemetry(node, radio.TelemetryRequestDevice) }
-		} else if requestPowerButton != nil && requestEnvironmentButton != nil && requestAirQualityButton != nil && requestOtherButton != nil {
-			requestPowerButton.Disable()
-			requestEnvironmentButton.Disable()
-			requestAirQualityButton.Disable()
-			requestOtherButton.Disable()
+		for _, request := range []struct {
+			button *widget.Button
+			action NodeAction
+			kind   radio.TelemetryRequestKind
+		}{
+			{requestPowerButton, NodeActionRequestPower, radio.TelemetryRequestPower},
+			{requestEnvironmentButton, NodeActionRequestEnvironment, radio.TelemetryRequestEnvironment},
+			{requestAirQualityButton, NodeActionRequestAirQuality, radio.TelemetryRequestAirQuality},
+			{requestOtherButton, NodeActionRequestDeviceMetrics, radio.TelemetryRequestDevice},
+		} {
+			switch {
+			case request.button == nil:
+			case opts.OnRequestTelemetry != nil && allowed(request.action):
+				request.button.Enable()
+				request.button.OnTapped = func() { opts.OnRequestTelemetry(node, request.kind) }
+			default:
+				request.button.Disable()
+			}
 		}
 
 		powerMetrics := overviewPowerTelemetryMetrics(node)
@@ -688,78 +709,81 @@ func overviewMetricLines(metrics []overviewMetric) string {
 	return strings.Join(lines, "\n")
 }
 
-// overviewOverTrace links a Node Overview to the trace it was opened over.
-type overviewOverTrace struct {
-	// closeTrace closes that trace, once a new one replaces it.
-	closeTrace func()
-	onClose    func()
+func overviewRequestAction(kind radio.TelemetryRequestKind) NodeAction {
+	switch kind {
+	case radio.TelemetryRequestDevice:
+		return NodeActionRequestDeviceMetrics
+	case radio.TelemetryRequestPower:
+		return NodeActionRequestPower
+	case radio.TelemetryRequestEnvironment:
+		return NodeActionRequestEnvironment
+	case radio.TelemetryRequestAirQuality:
+		return NodeActionRequestAirQuality
+	default:
+		return ""
+	}
 }
 
-// showNodeOverviewModal takes a nil trace when it isn't opened over one.
+// showNodeOverviewModal shows a node in a dialog on top of nav's ones. onClose
+// may be nil; it runs once, however the dialog is closed.
 func showNodeOverviewModal(
 	window fyne.Window,
 	dep RuntimeDependencies,
-	node domain.Node,
+	nodeID string,
 	nav nodeNavigation,
-	trace *overviewOverTrace,
+	onClose func(),
 ) {
 	if window == nil {
 		return
 	}
-	nodeID := strings.TrimSpace(node.NodeID)
+	nodeID = strings.TrimSpace(nodeID)
 	if nodeID == "" {
 		return
 	}
+	title := nodeID
+	if node, ok := nodeActionRecord(dep, nodeID); ok {
+		title = nodeDisplayName(node)
+	}
+
 	var modal *widget.PopUp
 	var stop func()
+	closed := false
 	closeOverview := func() {
-		if stop != nil {
-			stop()
+		if closed {
+			return
 		}
-		if modal != nil {
-			modal.Hide()
-		}
-		if trace != nil {
-			trace.onClose()
+		closed = true
+		stop()
+		modal.Hide()
+		if onClose != nil {
+			onClose()
 		}
 	}
+	nav = nav.withDialog(closeOverview)
+	dispatch := func(action NodeAction) {
+		dispatchNodeAction(window, dep, nav, nodeID, action)
+	}
 	opts := nodeOverviewOptions{
-		Title:           nodeDisplayName(node),
+		Title:           title,
 		NodeStore:       dep.Data.NodeStore,
 		Bus:             dep.Data.Bus,
 		NodeID:          func() string { return nodeID },
 		ShowCloseButton: true,
 		ShowActions:     true,
 		OnClose:         closeOverview,
-		ModeLocalNode:   trace != nil && isLocalNode(node, localNodeIDValue(dep.Data.LocalNodeID)),
-		OnDirectMessage: func(target domain.Node) {
-			handleNodeDirectMessageAction(dep, nav.switchToChats, nav.openDMChat, target)
+		Allowed:         func(action NodeAction) bool { return nodeActionAvailable(dep, nodeID, action) },
+		OnDirectMessage: func(domain.Node) { dispatch(NodeActionDirectMessage) },
+		OnTraceroute:    func(domain.Node) { dispatch(NodeActionTraceroute) },
+		OnNodeSettings:  func() { dispatch(NodeActionSettings) },
+		OnRequestUserInfo: func(domain.Node) {
+			dispatch(NodeActionRequestUserInfo)
 		},
-		OnTraceroute: func(target domain.Node) {
-			var onStarted func()
-			if trace != nil {
-				onStarted = func() {
-					closeOverview()
-					trace.closeTrace()
-				}
-			}
-			handleNodeTracerouteAction(window, dep, target, nav, onStarted)
+		OnRequestTelemetry: func(_ domain.Node, kind radio.TelemetryRequestKind) {
+			dispatch(overviewRequestAction(kind))
 		},
-		OnRequestUserInfo: func(target domain.Node) {
-			handleNodeRequestUserInfoAction(dep, target)
-		},
-		OnRequestTelemetry: func(target domain.Node, kind radio.TelemetryRequestKind) {
-			handleNodeRequestTelemetryAction(dep, target, kind)
-		},
-		OnTelemetryLog: func(target domain.Node) {
-			handleNodeTelemetryLogAction(window, dep, target)
-		},
-		OnPositionLog: func(target domain.Node) {
-			handleNodePositionLogAction(window, dep, target)
-		},
-		OnIdentityLog: func(target domain.Node) {
-			handleNodeIdentityLogAction(window, dep, target)
-		},
+		OnTelemetryLog: func(domain.Node) { dispatch(NodeActionTelemetryLog) },
+		OnPositionLog:  func(domain.Node) { dispatch(NodeActionPositionLog) },
+		OnIdentityLog:  func(domain.Node) { dispatch(NodeActionIdentityLog) },
 		PositionMapURL: func(target domain.Node) *url.URL {
 			return overviewNodePositionURL(dep, target)
 		},
@@ -773,24 +797,24 @@ func showNodeOverviewModal(
 }
 
 func newNodeOverviewSettingsPage(dep RuntimeDependencies) fyne.CanvasObject {
+	dispatch := func(target domain.Node, action NodeAction) {
+		dispatchNodeAction(nil, dep, nodeNavigation{}, target.NodeID, action)
+	}
 	content, _ := newNodeOverviewContent(nodeOverviewOptions{
 		Title:     "Node overview",
 		NodeStore: dep.Data.NodeStore,
 		Bus:       dep.Data.Bus,
 		NodeID: func() string {
-			return localNodeSnapshot(dep).ID
+			return currentLocalNodeID(dep)
 		},
 		ShowActions:   true,
 		ModeLocalNode: true,
-		OnTelemetryLog: func(target domain.Node) {
-			handleNodeTelemetryLogAction(currentRuntimeWindow(dep), dep, target)
+		Allowed: func(action NodeAction) bool {
+			return nodeActionAvailable(dep, currentLocalNodeID(dep), action)
 		},
-		OnPositionLog: func(target domain.Node) {
-			handleNodePositionLogAction(currentRuntimeWindow(dep), dep, target)
-		},
-		OnIdentityLog: func(target domain.Node) {
-			handleNodeIdentityLogAction(currentRuntimeWindow(dep), dep, target)
-		},
+		OnTelemetryLog: func(target domain.Node) { dispatch(target, NodeActionTelemetryLog) },
+		OnPositionLog:  func(target domain.Node) { dispatch(target, NodeActionPositionLog) },
+		OnIdentityLog:  func(target domain.Node) { dispatch(target, NodeActionIdentityLog) },
 		PositionMapURL: func(target domain.Node) *url.URL {
 			return overviewNodePositionURL(dep, target)
 		},

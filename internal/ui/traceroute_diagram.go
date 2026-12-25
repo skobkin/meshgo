@@ -97,10 +97,6 @@ func (p traceroutePalette) direction(direction tracerouteDirection) color.Color 
 	return p.outbound
 }
 
-func tracerouteSmallTextSize(textSize float32) float32 {
-	return textSize - 1
-}
-
 func tracerouteEdgeLabel(raw int32) string {
 	if raw == tracerouteUnknownSNR {
 		return "SNR ?"
@@ -244,7 +240,7 @@ func (r *tracerouteDiagramRenderer) Refresh() {
 	th := r.diagram.Theme()
 	variant := fyne.CurrentApp().Settings().ThemeVariant()
 	palette := currentTraceroutePalette(th)
-	textSize := tracerouteSmallTextSize(th.Size(theme.SizeNameText))
+	textSize := smallTextSize(th.Size(theme.SizeNameText))
 	for i, edge := range r.diagram.graph.edges {
 		drawn := r.edges[i]
 		stroke := palette.direction(edge.direction)
@@ -308,7 +304,7 @@ type tracerouteMetrics struct {
 
 func (r *tracerouteDiagramRenderer) metrics() tracerouteMetrics {
 	textSize := r.diagram.Theme().Size(theme.SizeNameText)
-	smallSize := tracerouteSmallTextSize(textSize)
+	smallSize := smallTextSize(textSize)
 	scale := max(1, textSize/tracerouteBaseTextSize)
 	mono := fyne.TextStyle{Monospace: true}
 

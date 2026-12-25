@@ -181,6 +181,17 @@ func (n *tracerouteNavigation) button(label string) *widget.Button {
 	return found
 }
 
+// topTraceBelow is the trace right under the dialog on top.
+func (n *tracerouteNavigation) topTraceBelow() *tracerouteDialog {
+	n.t.Helper()
+	frame, ok := n.content(len(n.window.Canvas().Overlays().List()) - 2).(*tracerouteDialogFrame)
+	if !ok {
+		n.t.Fatal("there is no trace under the top dialog")
+	}
+
+	return frame.dialog
+}
+
 func (n *tracerouteNavigation) card(id string) *tracerouteNodeCard {
 	n.t.Helper()
 	diagram := n.topTrace().diagram
@@ -194,10 +205,29 @@ func (n *tracerouteNavigation) card(id string) *tracerouteNodeCard {
 	return nil
 }
 
+func (n *tracerouteNavigation) hasButton(label string) bool {
+	n.t.Helper()
+	found := false
+	walkRenderedObjects(n.top(), func(object fyne.CanvasObject) {
+		if button, ok := object.(*widget.Button); ok && button.Text == label {
+			found = true
+		}
+	})
+
+	return found
+}
+
+// overviewCloseButton is the button which closes the Node Overview on top.
+func (n *tracerouteNavigation) overviewCloseButton() *widget.Button {
+	n.t.Helper()
+
+	return n.button("X")
+}
+
 // overviewShows reports whether the overview on top is the one of a node.
 func (n *tracerouteNavigation) overviewShows(id string) bool {
 	n.t.Helper()
-	n.button("X")
+	n.overviewCloseButton()
 
 	return slices.Contains(renderedTexts(n.top()), id)
 }
@@ -228,7 +258,7 @@ func (n *tracerouteNavigation) startFromNodeMenu() {
 
 func (n *tracerouteNavigation) openFromNodesTab(id string) {
 	n.t.Helper()
-	showNodeOverviewModal(n.window, n.dep, n.node(id), n.nav, nil)
+	showNodeOverviewModal(n.window, n.dep, id, n.nav, nil)
 }
 
 func TestTracerouteNavigationOpensOverviewOverTheTrace(t *testing.T) {
@@ -255,7 +285,7 @@ func TestTracerouteNavigationOpensOverviewOverTheTrace(t *testing.T) {
 	n.bus.Publish(bus.TopicTracerouteUpdate, update)
 	n.ui.waitFor(t, func() bool { return trace.status.Text == "Complete" })
 
-	fynetest.Tap(n.button("X"))
+	fynetest.Tap(n.overviewCloseButton())
 	n.assertOpen(1, 0)
 	if n.topTrace() != trace || trace.closed {
 		t.Fatal("closing the overview didn't return to the same trace")
@@ -277,7 +307,7 @@ func TestTracerouteNavigationOpensOverviewOverTheTrace(t *testing.T) {
 	if !n.overviewShows(tracerouteFixtureAsolID) {
 		t.Error("a rebuilt card opens the wrong overview")
 	}
-	fynetest.Tap(n.button("X"))
+	fynetest.Tap(n.overviewCloseButton())
 	n.assertOpen(1, 0)
 	if trace.scroll.Offset != wide {
 		t.Errorf("scroll offset %v, want %v", trace.scroll.Offset, wide)
@@ -295,7 +325,7 @@ func TestTracerouteNavigationKeepsOneOverviewPerTrace(t *testing.T) {
 	n.assertOpen(1, 1)
 
 	// Closing it lets the next activation through, from the keyboard too.
-	fynetest.Tap(n.button("X"))
+	fynetest.Tap(n.overviewCloseButton())
 	card.TypedKey(&fyne.KeyEvent{Name: fyne.KeySpace})
 	n.assertOpen(1, 1)
 }
@@ -318,26 +348,50 @@ func TestTracerouteNavigationLocalNodeMode(t *testing.T) {
 	if !n.button("Traceroute").Disabled() || !n.button("Chat").Disabled() {
 		t.Error("the local node's overview offers actions on itself")
 	}
-	fynetest.Tap(n.button("X"))
+	fynetest.Tap(n.overviewCloseButton())
 
 	fynetest.Tap(n.card(tracerouteFixtureKnkrID))
 	if n.button("Traceroute").Disabled() || n.button("Chat").Disabled() {
 		t.Error("another node's overview offers no actions")
 	}
-	// Chat leaves the dialogs where they are.
+	trace := n.topTraceBelow()
 	fynetest.Tap(n.button("Chat"))
-	if len(n.dmChats) != 1 {
-		t.Errorf("opened chats %v", n.dmChats)
+	if len(n.dmChats) != 1 || n.chatSwitches != 1 {
+		t.Errorf("opened chats %v and switched %d times", n.dmChats, n.chatSwitches)
 	}
-	n.assertOpen(1, 1)
+	n.assertOpen(0, 0)
+	n.assertReleased(trace)
 }
 
-func TestTracerouteNavigationNodesTabKeepsLocalNodeActions(t *testing.T) {
+func TestTracerouteNavigationNodesTabLocalNodeHasNoSelfActions(t *testing.T) {
 	n := newTracerouteNavigation(t)
 	n.openFromNodesTab(tracerouteFixtureLocalID)
-	if n.button("Traceroute").Disabled() {
-		t.Error("the overview from the Nodes tab changed")
+	if !n.button("Traceroute").Disabled() || !n.button("Chat").Disabled() {
+		t.Error("the local node's overview offers actions on itself")
 	}
+}
+
+func TestTracerouteNavigationLocalityFollowsTheLocalID(t *testing.T) {
+	n := newTracerouteNavigation(t)
+	localID := tracerouteFixtureLocalID
+	n.dep.Data.LocalNodeID = func() string { return localID }
+	n.openFromNodesTab(tracerouteFixtureKnkrID)
+	chat := n.button("Chat")
+	if chat.Disabled() {
+		t.Fatal("a remote node offers no chat")
+	}
+
+	// Connected to that very node, before the view has heard of it.
+	localID = tracerouteFixtureKnkrID
+	fynetest.Tap(chat)
+	if len(n.dmChats) != 0 {
+		t.Errorf("opened chats with ourselves: %v", n.dmChats)
+	}
+	n.assertOpen(0, 1)
+
+	n.dep.Data.NodeStore.Upsert(n.node(tracerouteFixtureKnkrID))
+	n.bus.Publish(bus.TopicNodeStoreChanged, domain.NodeStoreChanged{})
+	n.ui.waitFor(t, func() bool { return chat.Disabled() })
 }
 
 func TestTracerouteNavigationReplacesTheTrace(t *testing.T) {
@@ -378,12 +432,6 @@ func TestTracerouteNavigationFromNodesTab(t *testing.T) {
 		fynetest.Tap(n.card(tracerouteFixtureKnkrID))
 		n.assertOpen(1, 2)
 
-		chats, switches := len(n.dmChats), n.chatSwitches
-		fynetest.Tap(n.button("Chat"))
-		if len(n.dmChats) != chats+1 || n.chatSwitches != switches+1 {
-			t.Fatalf("Chat in the nested overview opened %v and switched %d times", n.dmChats, n.chatSwitches)
-		}
-
 		fynetest.Tap(n.button("Traceroute"))
 		n.assertOpen(1, 1)
 		n.assertReleased(old)
@@ -394,6 +442,85 @@ func TestTracerouteNavigationFromNodesTab(t *testing.T) {
 
 	fynetest.Tap(n.topTrace().closeButton)
 	n.assertOpen(0, 1)
+}
+
+// openNested stacks an overview, a trace and an overview over it.
+func (n *tracerouteNavigation) openNested() (trace *tracerouteDialog) {
+	n.t.Helper()
+	n.openFromNodesTab(tracerouteFixtureTargetID)
+	fynetest.Tap(n.button("Traceroute"))
+	trace = n.topTrace()
+	fynetest.Tap(n.card(tracerouteFixtureKnkrID))
+	n.assertOpen(1, 2)
+
+	return trace
+}
+
+func TestTracerouteNavigationChatLeavesAllDialogs(t *testing.T) {
+	n := newTracerouteNavigation(t)
+	trace := n.openNested()
+
+	fynetest.Tap(n.button("Chat"))
+
+	if len(n.dmChats) != 1 || n.chatSwitches != 1 {
+		t.Errorf("opened chats %v and switched %d times", n.dmChats, n.chatSwitches)
+	}
+	n.assertOpen(0, 0)
+	n.assertReleased(trace)
+}
+
+func TestTracerouteNavigationChatAfterReplacedTraceLeavesAllDialogs(t *testing.T) {
+	n := newTracerouteNavigation(t)
+	n.openNested()
+	fynetest.Tap(n.button("Traceroute"))
+	trace := n.topTrace()
+	fynetest.Tap(n.card(tracerouteFixtureAsolID))
+	n.assertOpen(1, 2)
+
+	fynetest.Tap(n.button("Chat"))
+
+	n.assertOpen(0, 0)
+	n.assertReleased(trace)
+}
+
+func TestTracerouteNavigationFailedChatClosesNothing(t *testing.T) {
+	n := newTracerouteNavigation(t)
+	n.dep.Data.ChatStore = nil
+	trace := n.openNested()
+
+	fynetest.Tap(n.button("Chat"))
+
+	if len(n.dmChats) != 0 || n.chatSwitches != 0 {
+		t.Errorf("opened chats %v and switched %d times", n.dmChats, n.chatSwitches)
+	}
+	n.assertOpen(1, 2)
+	if trace.closed {
+		t.Error("the trace was closed")
+	}
+}
+
+func TestTracerouteNavigationNodeSettingsFromTheLocalCardLeavesAllDialogs(t *testing.T) {
+	n := newTracerouteNavigation(t)
+	settingsOpened := 0
+	n.nav.openNodeSettings = func() { settingsOpened++ }
+	n.openFromNodesTab(tracerouteFixtureTargetID)
+	fynetest.Tap(n.button("Traceroute"))
+	trace := n.topTrace()
+
+	fynetest.Tap(n.card(tracerouteFixtureKnkrID))
+	if n.hasButton("Node settings") {
+		t.Error("another node's overview offers our settings")
+	}
+	fynetest.Tap(n.overviewCloseButton())
+
+	fynetest.Tap(n.card(tracerouteFixtureLocalID))
+	fynetest.Tap(n.button("Node settings"))
+
+	if settingsOpened != 1 {
+		t.Errorf("opened the settings %d times", settingsOpened)
+	}
+	n.assertOpen(0, 0)
+	n.assertReleased(trace)
 }
 
 func TestTracerouteNavigationStartErrorClosesNothing(t *testing.T) {

@@ -1,18 +1,10 @@
 package ui
 
 import (
-	"image/color"
-
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/theme"
 
 	"github.com/skobkin/meshgo/internal/domain"
-)
-
-var (
-	signalColorGood = color.NRGBA{R: 0x2e, G: 0xcc, B: 0x71, A: 0xff}
-	signalColorFair = color.NRGBA{R: 0xff, G: 0x98, B: 0x00, A: 0xff}
-	signalColorBad  = color.NRGBA{R: 0xe5, G: 0x39, B: 0x35, A: 0xff}
 )
 
 func signalQualityFromMetrics(rssi *int, snr *float64) (domain.SignalQuality, bool) {
@@ -37,19 +29,6 @@ func signalBarsForQuality(quality domain.SignalQuality) string {
 		return "▂  "
 	default:
 		return ""
-	}
-}
-
-func signalColorForQuality(quality domain.SignalQuality) color.Color {
-	switch quality {
-	case domain.SignalGood:
-		return signalColorGood
-	case domain.SignalFair:
-		return signalColorFair
-	case domain.SignalBad:
-		return signalColorBad
-	default:
-		return signalColorBad
 	}
 }
 

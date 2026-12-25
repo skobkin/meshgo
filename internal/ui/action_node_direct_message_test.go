@@ -16,7 +16,7 @@ func TestHandleNodeDirectMessageAction_CreatesDMChatAndRequestsOpen(t *testing.T
 
 	switchCalled := false
 	requestedChatKey := ""
-	handleNodeDirectMessageAction(
+	opened := handleNodeDirectMessageAction(
 		dep,
 		func() {
 			switchCalled = true
@@ -27,6 +27,9 @@ func TestHandleNodeDirectMessageAction_CreatesDMChatAndRequestsOpen(t *testing.T
 		domain.Node{NodeID: "!1234abcd"},
 	)
 
+	if !opened {
+		t.Fatalf("expected the chat to be reported as opened")
+	}
 	if !switchCalled {
 		t.Fatalf("expected chat tab switch callback to be called")
 	}
@@ -55,7 +58,7 @@ func TestHandleNodeDirectMessageAction_InvalidNodeIDSkipsAction(t *testing.T) {
 
 	switchCalled := false
 	requestCalled := false
-	handleNodeDirectMessageAction(
+	opened := handleNodeDirectMessageAction(
 		dep,
 		func() {
 			switchCalled = true
@@ -66,6 +69,9 @@ func TestHandleNodeDirectMessageAction_InvalidNodeIDSkipsAction(t *testing.T) {
 		domain.Node{NodeID: "unknown"},
 	)
 
+	if opened {
+		t.Fatalf("expected no chat to be reported as opened")
+	}
 	if switchCalled {
 		t.Fatalf("chat tab switch callback should not be called for invalid node")
 	}
@@ -82,7 +88,7 @@ func TestHandleNodeDirectMessageAction_NilChatStoreSkipsAction(t *testing.T) {
 
 	switchCalled := false
 	requestCalled := false
-	handleNodeDirectMessageAction(
+	opened := handleNodeDirectMessageAction(
 		dep,
 		func() {
 			switchCalled = true
@@ -93,6 +99,9 @@ func TestHandleNodeDirectMessageAction_NilChatStoreSkipsAction(t *testing.T) {
 		domain.Node{NodeID: "!1234abcd"},
 	)
 
+	if opened {
+		t.Fatalf("expected no chat to be reported as opened")
+	}
 	if switchCalled {
 		t.Fatalf("chat tab switch callback should not be called without chat store")
 	}

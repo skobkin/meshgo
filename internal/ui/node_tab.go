@@ -9,6 +9,14 @@ func newNodeTab(dep RuntimeDependencies) fyne.CanvasObject {
 	return newNodeTabWithOnShow(dep)
 }
 
+// selectNodeOverviewTab brings the node settings back to their first tab. It
+// loads nothing, unlike selecting the configuration tabs.
+func selectNodeOverviewTab(tab fyne.CanvasObject) {
+	if tabs, ok := tab.(*container.AppTabs); ok {
+		tabs.SelectIndex(0)
+	}
+}
+
 func newNodeTabWithOnShow(dep RuntimeDependencies) fyne.CanvasObject {
 	nodeSettingsTabLogger.Info("building node settings tab")
 	saveGate := &nodeSettingsSaveGate{}

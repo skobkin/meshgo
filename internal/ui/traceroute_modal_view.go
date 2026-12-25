@@ -154,11 +154,11 @@ func (l *tracerouteLegendLane) show(direction tracerouteDirection, route []strin
 }
 
 func (l *tracerouteLegendLane) setVisible(fits bool) {
-	setTracerouteVisible(l.name, fits && l.titled)
+	setObjectShown(l.name, fits && l.titled)
 	for _, line := range l.arrow {
-		setTracerouteVisible(line, fits && l.titled)
+		setObjectShown(line, fits && l.titled)
 	}
-	setTracerouteVisible(l.note, fits && l.noted)
+	setObjectShown(l.note, fits && l.noted)
 }
 
 // tracerouteDialogFrame is the dialog's content.
@@ -213,7 +213,7 @@ func (r *tracerouteDialogRenderer) Refresh() {
 	themed := func(name fyne.ThemeColorName) color.Color { return th.Color(name, variant) }
 	foreground, muted := themed(theme.ColorNameForeground), themed(theme.ColorNamePlaceHolder)
 	textSize := th.Size(theme.SizeNameText)
-	smallSize := tracerouteSmallTextSize(textSize)
+	smallSize := smallTextSize(textSize)
 	set := func(text *canvas.Text, size float32, textColor color.Color) {
 		text.TextSize, text.Color = size, textColor
 	}
@@ -412,13 +412,13 @@ func (r *tracerouteDialogRenderer) layoutHeader(width, height float32) {
 		tracerouteMinNameChars*d.name.TextSize,
 	)
 	titled := nameRight-nameLeft >= stub
-	setTracerouteVisible(d.title, titled)
+	setObjectShown(d.title, titled)
 	if titled {
 		place(d.title, tracerouteHeaderLeftInset, d.title.MinSize())
 	} else {
 		nameLeft = tracerouteHeaderLeftInset
 	}
-	d.name.Text = truncateTracerouteText(d.shownTarget, nameRight-nameLeft, d.name.TextSize, d.name.TextStyle)
+	d.name.Text = truncateText(d.shownTarget, nameRight-nameLeft, d.name.TextSize, d.name.TextStyle)
 	place(d.name, nameLeft, d.name.MinSize())
 }
 
@@ -454,7 +454,7 @@ func layoutTracerouteLegendLane(
 	if lane.titled {
 		width = arrowWidth + tracerouteLegendGap + nameSize.Width + tracerouteLegendGap
 	}
-	lane.note.Text = truncateTracerouteText(lane.noteText, maxWidth-width, lane.note.TextSize, lane.note.TextStyle)
+	lane.note.Text = truncateText(lane.noteText, maxWidth-width, lane.note.TextSize, lane.note.TextStyle)
 	noteSize := lane.note.MinSize()
 	// A cut hop count says nothing, unlike the start of a longer note.
 	if lane.titled && lane.note.Text != lane.noteText {
@@ -489,7 +489,7 @@ func layoutTracerouteLegendLane(
 // layoutMessage centers what stands in for the diagram while there is no route.
 func (r *tracerouteDialogRenderer) layoutMessage(width, top, bottom float32) {
 	d := r.frame.dialog
-	d.messageDetail.Text = truncateTracerouteText("Request sent to "+d.shownTarget,
+	d.messageDetail.Text = truncateText("Request sent to "+d.shownTarget,
 		width-2*tracerouteMessageSideRoom, d.messageDetail.TextSize, d.messageDetail.TextStyle)
 
 	height := d.messageTitle.MinSize().Height
@@ -502,7 +502,7 @@ func (r *tracerouteDialogRenderer) layoutMessage(width, top, bottom float32) {
 	if detail {
 		height += detailHeight
 	}
-	setTracerouteVisible(d.messageDetail, detail)
+	setObjectShown(d.messageDetail, detail)
 	y := top + max((bottom-top-height)/2, 0)
 	place := func(object fyne.CanvasObject, size fyne.Size) {
 		object.Move(fyne.NewPos((width-size.Width)/2, y))

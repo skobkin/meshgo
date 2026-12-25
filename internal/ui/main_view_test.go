@@ -449,6 +449,97 @@ func TestMainViewTabsFitDefaultWindow(t *testing.T) {
 	}
 }
 
+func TestMainViewNodeSettingsFromNodesShowsFirstSettingsTab(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	for name, open := range map[string]func(t *testing.T, window fyne.Window, row *nodeRowItem){
+		"row menu": func(t *testing.T, window fyne.Window, row *nodeRowItem) {
+			row.TappedSecondary(&fyne.PointEvent{})
+			nodeMenuTestTap(t, window, "Node settings")
+		},
+		"overview dialog": func(t *testing.T, window fyne.Window, row *nodeRowItem) {
+			fynetest.Tap(row)
+			button := overviewButtonNamed(window.Canvas().Overlays().Top(), "Node settings")
+			if button == nil {
+				t.Fatal("the overview has no Node settings button")
+			}
+			fynetest.Tap(button)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := fynetest.NewApp()
+			t.Cleanup(app.Quit)
+
+			const localID = "!0000002a"
+			window := app.NewWindow("main")
+			nodeStore := domain.NewNodeStore()
+			nodeStore.Upsert(domain.Node{NodeID: localID, LongName: "own"})
+			view := buildMainView(
+				RuntimeDependencies{
+					Data: DataDependencies{
+						Config:      config.Default(),
+						Paths:       meshapp.Paths{MapTilesDir: t.TempDir()},
+						ChatStore:   domain.NewChatStore(),
+						NodeStore:   nodeStore,
+						LocalNodeID: func() string { return localID },
+					},
+				},
+				window,
+				app.Settings().ThemeVariant(),
+				busmsg.ConnectionStatus{},
+				fyneupdate.SelfUpdate{},
+			)
+			window.SetContent(view.content())
+			window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
+			nodeSettings, ok := view.rightStack.Objects[3].(*container.AppTabs)
+			if !ok {
+				t.Fatalf("the Node tab is %T", view.rightStack.Objects[3])
+			}
+			view.sidebar.SwitchTab("Node")
+			nodeSettings.SelectIndex(1)
+			view.sidebar.SwitchTab("Nodes")
+
+			var row *nodeRowItem
+			walkRenderedObjects(view.rightStack, func(object fyne.CanvasObject) {
+				if item, ok := object.(*nodeRowItem); ok {
+					row = item
+				}
+			})
+			var list *nodesList
+			walkRenderedObjects(view.rightStack, func(object fyne.CanvasObject) {
+				if found, ok := object.(*nodesList); ok {
+					list = found
+				}
+			})
+			if row == nil || list == nil {
+				t.Fatal("the Nodes tab shows no node")
+			}
+			window.Canvas().Focus(list)
+			open(t, window, row)
+
+			if !nodeSettings.Visible() || nodeSettings.SelectedIndex() != 0 {
+				t.Errorf("Node tab visible %t, selected tab %d", nodeSettings.Visible(), nodeSettings.SelectedIndex())
+			}
+			if got := len(window.Canvas().Overlays().List()); got != 0 {
+				t.Errorf("%d overlays left over the settings", got)
+			}
+			if focused := window.Canvas().Focused(); focused != nil {
+				t.Errorf("the focus stayed on %T", focused)
+			}
+			// Keys go to whatever has the focus, as in a real window.
+			for _, key := range []fyne.KeyName{fyne.KeyDown, fyne.KeyReturn} {
+				if focused := window.Canvas().Focused(); focused != nil {
+					focused.TypedKey(&fyne.KeyEvent{Name: key})
+				}
+			}
+			if got := len(window.Canvas().Overlays().List()); got != 0 {
+				t.Errorf("keys opened %d overlays over the settings", got)
+			}
+		})
+	}
+}
+
 func TestMainViewChatFromNodeOverviewShowsChatsTab(t *testing.T) {
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
@@ -492,24 +583,9 @@ func TestMainViewChatFromNodeOverviewShowsChatsTab(t *testing.T) {
 	}
 	row.TappedSecondary(&fyne.PointEvent{})
 
-	// The menu item is the innermost tappable with its label.
-	var info fyne.Tappable
-	walkRenderedObjects(window.Canvas().Overlays().Top(), func(object fyne.CanvasObject) {
-		if item, ok := object.(fyne.Tappable); ok && slices.Contains(renderedTexts(object), "Node info") {
-			info = item
-		}
-	})
-	if info == nil {
-		t.Fatal("the node menu has no Node info item")
-	}
-	info.Tapped(&fyne.PointEvent{})
+	nodeMenuTestTap(t, window, "Node info")
 
-	var chat *widget.Button
-	walkRenderedObjects(window.Canvas().Overlays().Top(), func(object fyne.CanvasObject) {
-		if button, ok := object.(*widget.Button); ok && button.Text == "Chat" {
-			chat = button
-		}
-	})
+	chat := overviewButtonNamed(window.Canvas().Overlays().Top(), "Chat")
 	if chat == nil {
 		t.Fatal("the overview has no Chat button")
 	}
@@ -520,5 +596,92 @@ func TestMainViewChatFromNodeOverviewShowsChatsTab(t *testing.T) {
 
 	if !chatsTab.Visible() {
 		t.Error("Chat didn't show the Chats tab")
+	}
+	if got := len(window.Canvas().Overlays().List()); got != 0 {
+		t.Errorf("%d overlays left over the chat", got)
+	}
+}
+
+func TestMainViewNodeRowOpensOverviewAndReturnsFocus(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	app := fynetest.NewApp()
+	t.Cleanup(app.Quit)
+
+	window := app.NewWindow("main")
+	nodeStore := domain.NewNodeStore()
+	nodeStore.Upsert(domain.Node{NodeID: "!00000001", LongName: "first", LastHeardAt: time.Now()})
+	nodeStore.Upsert(domain.Node{NodeID: "!00000002", LongName: "second", LastHeardAt: time.Now().Add(-time.Minute)})
+	view := buildMainView(
+		RuntimeDependencies{
+			Data: DataDependencies{
+				Config:      config.Default(),
+				Paths:       meshapp.Paths{MapTilesDir: t.TempDir()},
+				ChatStore:   domain.NewChatStore(),
+				NodeStore:   nodeStore,
+				LocalNodeID: func() string { return "" },
+			},
+		},
+		window,
+		app.Settings().ThemeVariant(),
+		busmsg.ConnectionStatus{},
+		fyneupdate.SelfUpdate{},
+	)
+	window.SetContent(view.content())
+	window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
+	view.sidebar.SwitchTab("Nodes")
+
+	var row *nodeRowItem
+	var list *nodesList
+	walkRenderedObjects(view.rightStack, func(object fyne.CanvasObject) {
+		switch o := object.(type) {
+		case *nodeRowItem:
+			if o.nodeID == "!00000001" {
+				row = o
+			}
+		case *nodesList:
+			list = o
+		}
+	})
+	if row == nil || list == nil {
+		t.Fatal("the Nodes tab shows no node")
+	}
+	overlays := func() int { return len(window.Canvas().Overlays().List()) }
+	key := func(name fyne.KeyName) {
+		focused := window.Canvas().Focused()
+		if focused != list {
+			t.Fatalf("the focus is on %T, not on the list", focused)
+		}
+		focused.TypedKey(&fyne.KeyEvent{Name: name})
+	}
+	closeOverview := func() {
+		closeButton := overviewButtonNamed(window.Canvas().Overlays().Top(), "X")
+		if closeButton == nil {
+			t.Fatal("the overview has no close button")
+		}
+		fynetest.Tap(closeButton)
+		if got := overlays(); got != 0 {
+			t.Fatalf("%d overlays left after closing", got)
+		}
+	}
+
+	fynetest.Tap(row)
+	if got := overlays(); got != 1 {
+		t.Fatalf("a tap opened %d overlays", got)
+	}
+	closeOverview()
+
+	key(desktop.KeyMenu)
+	if overlays() != 1 {
+		t.Fatal("the Menu key opened no menu")
+	}
+	nodeMenuTestTap(t, window, "Node info")
+	closeOverview()
+
+	key(fyne.KeyDown)
+	key(fyne.KeyReturn)
+	if overlays() != 1 || !slices.Contains(renderedTexts(window.Canvas().Overlays().Top()), "second") {
+		t.Errorf("Down and Enter didn't open the second node: %v", renderedTexts(window.Canvas().Overlays().Top()))
 	}
 }

@@ -788,7 +788,7 @@ func TestTracerouteDiagramFollowsTheme(t *testing.T) {
 		if got := unstored.dashes[0].StrokeColor; got != palette.relayBorder {
 			t.Errorf("variant %d: dash color %v", variant, got)
 		}
-		if got := renderer.edges[0].label.TextSize; got != tracerouteSmallTextSize(th.Size(theme.SizeNameText)) {
+		if got := renderer.edges[0].label.TextSize; got != smallTextSize(th.Size(theme.SizeNameText)) {
 			t.Errorf("variant %d: label text size %v", variant, got)
 		}
 		endpoint := tracerouteCardRendererOf(t, diagram.cards[0])

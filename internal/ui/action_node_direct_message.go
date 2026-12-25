@@ -2,23 +2,24 @@ package ui
 
 import "github.com/skobkin/meshgo/internal/domain"
 
+// handleNodeDirectMessageAction reports whether the chat was opened.
 func handleNodeDirectMessageAction(
 	dep RuntimeDependencies,
 	switchToChats func(),
 	requestOpenChat func(chatKey string),
 	node domain.Node,
-) {
+) bool {
 	if dep.Data.ChatStore == nil {
 		appLogger.Warn("direct message action ignored: chat store is unavailable")
 
-		return
+		return false
 	}
 
 	nodeID := domain.NormalizeNodeID(node.NodeID)
 	if nodeID == "" {
 		appLogger.Warn("direct message action ignored: invalid node id", "node_id", node.NodeID)
 
-		return
+		return false
 	}
 
 	chatKey := domain.ChatKeyForDM(nodeID)
@@ -33,4 +34,6 @@ func handleNodeDirectMessageAction(
 	if requestOpenChat != nil {
 		requestOpenChat(chatKey)
 	}
+
+	return true
 }

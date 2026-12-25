@@ -16,12 +16,6 @@ import (
 var tracerouteShowErrorDialog = dialog.ShowError
 var tracerouteShowModal = showTracerouteModal
 
-// nodeNavigation is how a node's dialogs lead to the rest of the app.
-type nodeNavigation struct {
-	switchToChats func()
-	openDMChat    func(chatKey string)
-}
-
 // handleNodeTracerouteAction starts a trace and shows its dialog. onStarted may
 // be nil; it runs once the request is accepted, before the dialog shows.
 func handleNodeTracerouteAction(
@@ -70,12 +64,9 @@ func handleNodeTracerouteAction(
 			return
 		}
 		overviewOpen = true
-		showNodeOverviewModal(window, dep, target, nav, &overviewOverTrace{
-			closeTrace: closeTrace,
-			onClose:    func() { overviewOpen = false },
-		})
+		showNodeOverviewModal(window, dep, target.NodeID, nav.withTrace(closeTrace), func() { overviewOpen = false })
 	}
 	tracerouteShowModal(
-		window, dep.Data.Bus, dep.Data.NodeStore, localNodeIDValue(dep.Data.LocalNodeID), node, initial, openOverview,
+		window, dep.Data.Bus, dep.Data.NodeStore, currentLocalNodeID(dep), node, initial, openOverview,
 	)
 }

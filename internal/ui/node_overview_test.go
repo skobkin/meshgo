@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/domain"
+	"github.com/skobkin/meshgo/internal/radio"
 )
 
 func TestNewNodeOverviewContent_UnavailableNodeShowsFallback(t *testing.T) {
@@ -226,6 +227,19 @@ func TestNewNodeOverviewContent_PositionSectionTitleIsHyperlink(t *testing.T) {
 	}
 }
 
+func TestOverviewRequestAction(t *testing.T) {
+	for kind, want := range map[radio.TelemetryRequestKind]NodeAction{
+		radio.TelemetryRequestDevice:      NodeActionRequestDeviceMetrics,
+		radio.TelemetryRequestPower:       NodeActionRequestPower,
+		radio.TelemetryRequestEnvironment: NodeActionRequestEnvironment,
+		radio.TelemetryRequestAirQuality:  NodeActionRequestAirQuality,
+	} {
+		if got := overviewRequestAction(kind); got != want {
+			t.Errorf("%v: %q, want %q", kind, got, want)
+		}
+	}
+}
+
 func TestOverviewTelemetryHelpers(t *testing.T) {
 	uptime := uint32(3661)
 	channelUtil := 12.5
@@ -372,4 +386,16 @@ func mustFindOverviewHyperlinkByText(t *testing.T, root fyne.CanvasObject, text 
 	t.Fatalf("hyperlink %q not found", text)
 
 	return nil
+}
+
+// overviewButtonNamed finds a visible overview button by its text.
+func overviewButtonNamed(root fyne.CanvasObject, text string) *widget.Button {
+	var found *widget.Button
+	walkRenderedObjects(root, func(object fyne.CanvasObject) {
+		if button, ok := object.(*widget.Button); ok && button.Text == text {
+			found = button
+		}
+	})
+
+	return found
 }

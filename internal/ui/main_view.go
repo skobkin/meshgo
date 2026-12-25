@@ -43,6 +43,7 @@ func buildMainView(
 	connectionPause := newConnectionPauseNotice(dep)
 	dmOpenRequests := make(chan string, 8)
 	switchToChats := func() {}
+	openNodeSettings := func() {}
 	openDMChat := func(chatKey string) {
 		select {
 		case dmOpenRequests <- chatKey:
@@ -82,31 +83,21 @@ func buildMainView(
 		},
 		sendGate,
 	)
-	nodeActionHandler := func(node domain.Node, action NodeAction) {
-		// Read on each use: switchToChats is only set once the sidebar exists.
-		nav := nodeNavigation{switchToChats: switchToChats, openDMChat: openDMChat}
-		switch action {
-		case NodeActionDirectMessage:
-			handleNodeDirectMessageAction(dep, switchToChats, openDMChat, node)
-		case NodeActionShare:
-			handleNodeShareContactAction(window, dep, node)
-		case NodeActionFavorite:
-			handleNodeFavoriteAction(window, dep, node, node.IsFavorite == nil || !*node.IsFavorite)
-		case NodeActionTraceroute:
-			handleNodeTracerouteAction(window, dep, node, nav, nil)
-		case NodeActionInfo:
-			showNodeOverviewModal(window, dep, node, nav, nil)
+	// Read on each use: the switches are only set once the sidebar exists.
+	nodeNav := func() nodeNavigation {
+		return nodeNavigation{
+			switchToChats:    switchToChats,
+			openDMChat:       openDMChat,
+			openNodeSettings: openNodeSettings,
 		}
 	}
-	nodesTab := newNodesTabWithActions(dep.Data.NodeStore, dep.Data.Bus, dep.Data.LocalNodeID, DefaultNodeRowRenderer(), NodesTabActions{
-		OnNodeSecondaryTapped: func(node domain.Node, position fyne.Position) {
-			showNodeContextMenu(
-				window.Canvas(),
-				position,
-				node,
-				isLocalNode(node, localNodeIDValue(dep.Data.LocalNodeID)),
-				nodeActionHandler,
-			)
+	localNodeID := func() string { return currentLocalNodeID(dep) }
+	nodesTab := newNodesTabWithActions(dep.Data.NodeStore, dep.Data.Bus, localNodeID, NodesTabActions{
+		OnOpen: func(nodeID string) {
+			dispatchNodeAction(window, dep, nodeNav(), nodeID, NodeActionInfo)
+		},
+		OnMenu: func(nodeID string, position fyne.Position) {
+			showNodeContextMenu(window, dep, nodeNav(), nodeID, position)
 		},
 	})
 	mapTab := newMapTab(
@@ -169,6 +160,12 @@ func buildMainView(
 	)
 	switchToChats = func() {
 		sidebar.SwitchTab("Chats")
+	}
+	openNodeSettings = func() {
+		selectNodeOverviewTab(nodeSettingsTab)
+		sidebar.SwitchTab("Node")
+		// The hidden Nodes list would keep taking keys.
+		window.Canvas().Unfocus()
 	}
 
 	connectionProgress := newConnectionProgressStrip()

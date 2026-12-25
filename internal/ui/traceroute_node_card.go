@@ -207,7 +207,7 @@ func (r *tracerouteNodeCardRenderer) Layout(size fyne.Size) {
 
 	width := size.Width - 2*tracerouteCardTextPadding
 	view := r.card.view
-	r.title.Text = truncateTracerouteText(view.title, width, r.title.TextSize, r.title.TextStyle)
+	r.title.Text = truncateText(view.title, width, r.title.TextSize, r.title.TextStyle)
 	r.subtitle.Text = view.subtitle
 	r.subtitle.Hidden = view.subtitle == ""
 
@@ -284,27 +284,10 @@ func (r *tracerouteNodeCardRenderer) Refresh() {
 	}
 	textSize := th.Size(theme.SizeNameText)
 	r.title.Color, r.title.TextSize = titleColor, textSize
-	r.subtitle.Color, r.subtitle.TextSize = th.Color(theme.ColorNamePlaceHolder, variant), tracerouteSmallTextSize(textSize)
+	r.subtitle.Color, r.subtitle.TextSize = th.Color(theme.ColorNamePlaceHolder, variant), smallTextSize(textSize)
 
 	r.Layout(r.card.Size())
 	canvas.Refresh(r.card)
-}
-
-// truncateTracerouteText shortens text with an ellipsis until it fits the width.
-func truncateTracerouteText(text string, width, textSize float32, style fyne.TextStyle) string {
-	if fyne.MeasureText(text, textSize, style).Width <= width {
-		return text
-	}
-	runes := []rune(text)
-	for len(runes) > 0 {
-		runes = runes[:len(runes)-1]
-		short := strings.TrimRight(string(runes), " ") + "…"
-		if fyne.MeasureText(short, textSize, style).Width <= width {
-			return short
-		}
-	}
-
-	return "…"
 }
 
 // roundedTracerouteOutline returns a closed polyline along the card's border.

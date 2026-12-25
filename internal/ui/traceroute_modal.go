@@ -201,7 +201,7 @@ func (d *tracerouteDialog) showState() {
 	d.shownTarget = d.targetName()
 	d.status.Text = tracerouteStatusText(d.update.Status)
 	d.elapsed.Text = tracerouteElapsedText(d.update, d.now())
-	setTracerouteVisible(d.statusIcon, d.update.Status == busmsg.TracerouteStatusCompleted)
+	setObjectShown(d.statusIcon, d.update.Status == busmsg.TracerouteStatusCompleted)
 
 	if finished {
 		d.spinner.Stop()
@@ -210,11 +210,11 @@ func (d *tracerouteDialog) showState() {
 		d.spinner.Start()
 		d.copyButton.Disable()
 	}
-	setTracerouteVisible(d.spinner, !finished)
+	setObjectShown(d.spinner, !finished)
 
 	message := tracerouteErrorText(d.update.Error)
 	d.errorLabel.SetText(message)
-	setTracerouteVisible(d.errorScroll, message != "")
+	setObjectShown(d.errorScroll, message != "")
 
 	for direction := range d.legend {
 		route := d.update.ForwardRoute
@@ -224,9 +224,9 @@ func (d *tracerouteDialog) showState() {
 		d.legend[direction].show(tracerouteDirection(direction), route, hasRoute, finished)
 	}
 
-	setTracerouteVisible(d.scroll, hasRoute)
-	setTracerouteVisible(d.messageTitle, !hasRoute)
-	setTracerouteVisible(d.messageDetail, !hasRoute && !finished)
+	setObjectShown(d.scroll, hasRoute)
+	setObjectShown(d.messageTitle, !hasRoute)
+	setObjectShown(d.messageDetail, !hasRoute && !finished)
 	d.messageTitle.Text = tracerouteWaitingReplyText
 	if finished {
 		d.messageTitle.Text = tracerouteNoRouteText
@@ -292,14 +292,6 @@ func (d *tracerouteDialog) close() {
 	d.spinner.Stop()
 	if d.onClose != nil {
 		d.onClose()
-	}
-}
-
-func setTracerouteVisible(object fyne.CanvasObject, visible bool) {
-	if visible {
-		object.Show()
-	} else {
-		object.Hide()
 	}
 }
 
