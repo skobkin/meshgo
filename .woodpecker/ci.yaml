@@ -13,6 +13,7 @@ clone:
 steps:
   fmt:
     image: golang:1.27-alpine
+    depends_on: []
     commands:
       - |
         export PATH=/usr/local/go/bin:/go/bin:$PATH
@@ -23,23 +24,30 @@ steps:
           exit 1
         fi
 
+  # lint, vet and test don't need cgo: Fyne's `ci` build tag replaces its OpenGL driver
+  # with the software one, so there are no C headers to install and no C code to compile.
+  # The real driver is compiled by `build` and `release`.
   lint:
-    image: golang:1.27-alpine
+    image: golangci/golangci-lint:v2.15.0-alpine
+    depends_on: []
+    environment:
+      CGO_ENABLED: "0"
     commands:
-      - export PATH=/usr/local/go/bin:/go/bin:$PATH
       - export CACHE_ROOT="$PWD/.ci-cache"
       - export GOMODCACHE="$CACHE_ROOT/gomod"
       - export GOCACHE="$CACHE_ROOT/gobuild"
       - export GOPATH="$CACHE_ROOT/gopath"
       - export XDG_CACHE_HOME="$CACHE_ROOT/xdg"
       - mkdir -p "$GOMODCACHE" "$GOCACHE" "$GOPATH/bin" "$XDG_CACHE_HOME"
-      - apk add --no-cache git build-base pkgconf mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev wayland-dev libxkbcommon-dev
-      - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
-      - $GOPATH/bin/golangci-lint run
-      - $GOPATH/bin/golangci-lint run --build-tags no_selfupdate
+      - apk add --no-cache git
+      - golangci-lint run --build-tags ci ./...
+      - golangci-lint run --build-tags ci,no_selfupdate ./...
 
   vet:
     image: golang:1.27-alpine
+    depends_on: []
+    environment:
+      CGO_ENABLED: "0"
     commands:
       - export PATH=/usr/local/go/bin:/go/bin:$PATH
       - export CACHE_ROOT="$PWD/.ci-cache"
@@ -47,12 +55,14 @@ steps:
       - export GOCACHE="$CACHE_ROOT/gobuild"
       - export GOPATH="$CACHE_ROOT/gopath"
       - mkdir -p "$GOMODCACHE" "$GOCACHE" "$GOPATH/bin"
-      - apk add --no-cache build-base pkgconf mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev wayland-dev libxkbcommon-dev
-      - go vet ./...
-      - go vet -tags no_selfupdate ./...
+      - go vet -tags ci ./...
+      - go vet -tags ci,no_selfupdate ./...
 
   test:
     image: golang:1.27-alpine
+    depends_on: []
+    environment:
+      CGO_ENABLED: "0"
     commands:
       - export PATH=/usr/local/go/bin:/go/bin:$PATH
       - export CACHE_ROOT="$PWD/.ci-cache"
@@ -60,12 +70,13 @@ steps:
       - export GOCACHE="$CACHE_ROOT/gobuild"
       - export GOPATH="$CACHE_ROOT/gopath"
       - mkdir -p "$GOMODCACHE" "$GOCACHE" "$GOPATH/bin"
-      - apk add --no-cache build-base pkgconf mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev wayland-dev libxkbcommon-dev dbus
-      - go test ./...
-      - go test -tags no_selfupdate ./internal/ui/...
+      - apk add --no-cache dbus
+      - go test -tags ci ./...
+      - go test -tags ci,no_selfupdate ./internal/ui/...
 
   build:
     image: golang:1.27-alpine
+    depends_on: []
     when:
       - event: push
     commands:
@@ -82,6 +93,7 @@ steps:
 
   release:
     image: goreleaser/goreleaser-cross:v1.27-v2.20.7
+    depends_on: [fmt, lint, vet, test]
     environment:
       GITEA_TOKEN:
         from_secret: GITEA_TOKEN

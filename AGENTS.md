@@ -52,12 +52,14 @@
 ## Completion Checklist
 - Before finishing work and saying it is done, run the same baseline checks as CI:
   - `go fmt ./...` (and ensure changed files are formatted)
-  - `go vet ./...`
-  - `go vet -tags no_selfupdate ./...`
-  - `golangci-lint run ./...`
-  - `golangci-lint run --build-tags no_selfupdate`
-  - `go test ./...`
-  - `go test -tags no_selfupdate ./internal/ui/...`
+  - `CGO_ENABLED=0 go vet -tags ci ./...`
+  - `CGO_ENABLED=0 go vet -tags ci,no_selfupdate ./...`
+  - `CGO_ENABLED=0 golangci-lint run --build-tags ci ./...`
+  - `CGO_ENABLED=0 golangci-lint run --build-tags ci,no_selfupdate ./...`
+  - `CGO_ENABLED=0 go test -tags ci ./...`
+  - `CGO_ENABLED=0 go test -tags ci,no_selfupdate ./internal/ui/...`
+  - `go build ./...` (with CGO and without the `ci` tag, to compile the real GUI driver)
+- Fyne's `ci` build tag replaces its OpenGL driver with the software one, so these checks need no C compiler or graphics headers. `CGO_ENABLED=0` fails without the tag. `go test -race` needs CGO, so run it without `CGO_ENABLED=0`.
 - If `PLAN.md` exists in the repository root and is relevant to the current task, update implementation progress there before finishing:
   - Mark completed items by checking relevant task checkboxes.
   - And/or update the `Current Status` section at the beginning with a short written progress summary.
