@@ -298,3 +298,43 @@ func TestRunShowsConnectionProgress(t *testing.T) {
 		t.Fatalf("run returned error: %v", err)
 	}
 }
+
+func TestRunKeepsTheSendGateInformed(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+
+	stubSelfUpdate(t, updatableSetup(noCleanup))
+	var gate *channelSendGate
+	previous := newMainView
+	newMainView = func(
+		dep RuntimeDependencies,
+		window fyne.Window,
+		variant fyne.ThemeVariant,
+		status busmsg.ConnectionStatus,
+		selfUpdate fyneupdate.SelfUpdate,
+	) mainView {
+		view := previous(dep, window, variant, status, selfUpdate)
+		gate = view.sendGate
+
+		return view
+	}
+	t.Cleanup(func() { newMainView = previous })
+
+	messageBus := newListenerTestBus()
+	t.Cleanup(messageBus.Close)
+	dep := bootstrapDeps(t)
+	dep.Data.Bus = messageBus
+	dep.Data.CurrentDownloadStatus = gateDeps(false).Data.CurrentDownloadStatus
+
+	var ui *uiQueue
+	fyApp := newScriptedRunApp(t, &lifecycleSpy{}, func() {
+		messageBus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected})
+		ui.waitFor(t, func() bool { return gate.Reason("channel:0") == gateLoadingReason })
+	})
+	ui = useQueuedUI(t)
+
+	if _, err := runWithApp(dep, fyApp); err != nil {
+		t.Fatalf("run returned error: %v", err)
+	}
+}

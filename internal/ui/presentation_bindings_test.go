@@ -145,7 +145,7 @@ func TestBindPresentationListenersAppliesInitialAndLiveUpdates(t *testing.T) {
 		},
 	}
 
-	stopUI, stopUpdates := bindPresentationListeners(dep, app, presenter, nil, nil, indicator, func() {
+	stopUI, stopUpdates := bindPresentationListeners(dep, app, presenter, nil, nil, nil, indicator, func() {
 		refreshCalls.Add(1)
 	})
 	defer func() {
@@ -201,10 +201,6 @@ func TestBindPresentationListenersAppliesInitialAndLiveUpdates(t *testing.T) {
 }
 
 func TestBindPresentationListenersFollowsDownloadStatus(t *testing.T) {
-	if raceDetectorEnabled {
-		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
-	}
-
 	ui := useQueuedUI(t)
 	app := fyne.CurrentApp()
 	messageBus := newListenerTestBus()
@@ -226,7 +222,7 @@ func TestBindPresentationListenersFollowsDownloadStatus(t *testing.T) {
 	presenter := newConnectionStatusPresenter(nil, nil, connected, theme.VariantDark, nil)
 	strip := newConnectionProgressStrip()
 
-	stopUI, stopUpdates := bindPresentationListeners(dep, app, presenter, nil, strip, nil, nil)
+	stopUI, stopUpdates := bindPresentationListeners(dep, app, presenter, nil, strip, nil, nil, nil)
 	defer stopUpdates()
 	defer stopUI()
 
@@ -267,4 +263,41 @@ func TestBindPresentationListenersFollowsDownloadStatus(t *testing.T) {
 	if reads.Load() != before {
 		t.Fatalf("expected no reads after stop")
 	}
+}
+
+func TestBindPresentationListenersFeedsTheSendGate(t *testing.T) {
+	ui := useQueuedUI(t)
+	app := fyne.CurrentApp()
+	messageBus := newListenerTestBus()
+	defer messageBus.Close()
+
+	var ready atomic.Bool
+	dep := RuntimeDependencies{Data: DataDependencies{
+		Bus: messageBus,
+		CurrentConnStatus: func() (busmsg.ConnectionStatus, bool) {
+			return busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}, true
+		},
+		CurrentDownloadStatus: func() busmsg.DownloadStatus {
+			return busmsg.DownloadStatus{ChannelsReady: ready.Load()}
+		},
+	}}
+	// Behind what the listeners read once they are subscribed.
+	ready.Store(true)
+	gate := newChannelSendGate(dep, busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnecting})
+	ready.Store(false)
+	stopUI, stopUpdates := bindPresentationListeners(dep, app, nil, nil, nil, gate, nil, nil)
+	defer stopUpdates()
+	defer stopUI()
+
+	// The snapshots are applied without any event.
+	if got := gate.Reason("channel:0"); got != gateLoadingReason {
+		t.Fatalf("expected the initial statuses, got %q", got)
+	}
+
+	ready.Store(true)
+	messageBus.Publish(bus.TopicDownloadStatus, busmsg.DownloadStatusChanged{})
+	ui.waitFor(t, func() bool { return gate.Reason("channel:0") == "" })
+
+	messageBus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{State: busmsg.ConnectionStateReconnecting})
+	ui.waitFor(t, func() bool { return gate.Reason("channel:0") == gateOfflineReason })
 }

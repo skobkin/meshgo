@@ -180,6 +180,7 @@ func newMovesTestTab(t *testing.T, options movesTabOptions) *movesTestTab {
 			h.selectedAt = append(h.selectedAt, revision)
 		},
 		deleteChat, options.share, nil,
+		nil,
 	)
 	h.window.SetContent(h.tab)
 	h.window.Resize(fyne.NewSize(900, 600))
@@ -905,6 +906,7 @@ func TestChatsTabStartsBeforeSavedChatExists(t *testing.T) {
 		nil,
 		func(key string, _ uint64) { h.selected = append(h.selected, key) },
 		nil, nil, nil,
+		nil,
 	)
 	h.window.SetContent(h.tab)
 	h.window.Resize(fyne.NewSize(900, 600))

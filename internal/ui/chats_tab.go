@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image/color"
 	"log/slog"
@@ -67,6 +68,7 @@ func newChatsTab(
 	onDeleteChat func(string) error,
 	onShareChannel func(domain.Chat, uint64),
 	compactCyrillicEncodingEnabled func() bool,
+	sendGate *channelSendGate,
 ) fyne.CanvasObject {
 	// Without a bus the node store cannot report changes, so nothing is tracked.
 	relayNodeNameByLastByte := singleRelayName(relayNodeNames)
@@ -110,6 +112,7 @@ func newChatsTab(
 	var replyIndicator *fyne.Container
 	var sendStatusLabel *widget.Label
 	var refreshReplyIndicator func()
+	var setSendStatus func(text string, cause error)
 	var ensureReplyShortcut func()
 	var applyComposerState func()
 	pendingScrollChatKey := ""
@@ -322,9 +325,7 @@ func newChatsTab(
 	setReplyTarget := func(message *domain.ChatMessage) bool {
 		// A message menu can outlive the channel, so the open chat is checked too.
 		if message == nil || !canReplyToMessage(*message) || domain.IsRetiredKey(selectedKey) {
-			if sendStatusLabel != nil {
-				sendStatusLabel.SetText("Reply unavailable for this message")
-			}
+			setSendStatus("Reply unavailable for this message", nil)
 
 			return false
 		}
@@ -429,12 +430,13 @@ func newChatsTab(
 			message := msg
 			rowItem.onSecondary = func(position fyne.Position) {
 				fyneCanvas := canvasForObject(rowItem)
-				showChatMessageContextMenu(fyneCanvas, position, message, func(message domain.ChatMessage, action ChatAction) {
+				blocked := sendGate.Reason(message.ChatKey) != ""
+				showChatMessageContextMenu(fyneCanvas, position, message, blocked, func(message domain.ChatMessage, action ChatAction) {
 					switch action {
 					case ChatActionReply:
 						_ = setReplyTarget(&message)
 					case ChatActionReact:
-						openReactionPicker(fyneCanvas, rowItem, message, sender, sendStatusLabel, chatsLogger)
+						openReactionPicker(fyneCanvas, rowItem, message, sender, setSendStatus, chatsLogger)
 					}
 				})
 			}
@@ -584,6 +586,28 @@ func newChatsTab(
 	removedNotice.Wrapping = fyne.TextWrapWord
 	removedNotice.Hide()
 
+	// The status line keeps the text set last while it shows why sending is
+	// blocked.
+	sendStatusText := ""
+	var sendStatusCause error
+	renderSendStatus := func() {
+		reason := ""
+		// No chat and a removed channel can't be sent to for reasons of their own.
+		if selectedKey != "" && !domain.IsRetiredKey(selectedKey) {
+			reason = sendGate.Reason(selectedKey)
+		}
+		if reason != "" {
+			sendStatusLabel.SetText(reason)
+
+			return
+		}
+		sendStatusLabel.SetText(sendStatusText)
+	}
+	setSendStatus = func(text string, cause error) {
+		sendStatusText, sendStatusCause = text, cause
+		renderSendStatus()
+	}
+
 	applyComposerState = func() {
 		removed := domain.IsRetiredKey(selectedKey)
 		if removed {
@@ -592,12 +616,27 @@ func newChatsTab(
 			removedNotice.Hide()
 		}
 		canSend := !isSending && selectedKey != "" && !removed && sender != nil
+		// A blocked chat keeps the entry, so that typing and the focus stay.
 		if canSend {
 			entry.Enable()
-			sendButton.Enable()
 		} else {
 			entry.Disable()
+		}
+		if canSend && sendGate.Reason(selectedKey) == "" {
+			sendButton.Enable()
+		} else {
 			sendButton.Disable()
+		}
+		renderSendStatus()
+	}
+	if sendGate != nil {
+		// The tab lives as long as the app, like the gate.
+		sendGate.onChange = func() {
+			// Such a failure is out of date once the channel list is there.
+			if sendGate.channelReason() == "" && errors.Is(sendStatusCause, radio.ErrChannelsUnknown) {
+				sendStatusText, sendStatusCause = "", nil
+			}
+			applyComposerState()
 		}
 	}
 
@@ -611,6 +650,12 @@ func newChatsTab(
 		prepared := prepareOutgoingText(entry.Text, compactCyrillic)
 		if selectedKey == "" {
 			chatsLogger.Debug("send ignored: no selected chat")
+
+			return
+		}
+		// Enter sends too, so the disabled button is not enough.
+		if reason := sendGate.Reason(selectedKey); reason != "" {
+			chatsLogger.Info("send blocked", "chat_key", selectedKey, "reason", reason)
 
 			return
 		}
@@ -628,7 +673,7 @@ func newChatsTab(
 		chatsLogger.Info("sending chat message", "chat_key", selectedKey, "bytes", prepared.byteCount)
 		pendingScrollChatKey = selectedKey
 		pendingScrollMinCount = len(messageView.Timeline) + 1
-		sendStatusLabel.SetText("")
+		setSendStatus("", nil)
 		opts := radio.TextSendOptions{
 			ReplyToDeviceMessageID: strings.TrimSpace(replyToDeviceMessageID),
 			ChatRevision:           chatRevision,
@@ -642,7 +687,7 @@ func newChatsTab(
 					// Not compared with chatKey: the chat may have moved since.
 					pendingScrollChatKey = ""
 					pendingScrollMinCount = 0
-					sendStatusLabel.SetText("Send failed: " + res.Err.Error())
+					setSendStatus("Send failed: "+res.Err.Error(), res.Err)
 					setSending(false)
 				})
 
@@ -650,7 +695,7 @@ func newChatsTab(
 			}
 			fyne.Do(func() {
 				chatsLogger.Info("chat message sent", "chat_key", chatKey, "bytes", len([]byte(body)))
-				sendStatusLabel.SetText("")
+				setSendStatus("", nil)
 				entry.SetText("")
 				clearReplyTarget()
 				setSending(false)
@@ -675,7 +720,7 @@ func newChatsTab(
 		clear(messageItemHeightByID)
 		clear(messageItemWidthByID)
 		chatTitle.SetText(chatTitleByKey(chats, selectedKey, nodeNameByID))
-		sendStatusLabel.SetText("")
+		setSendStatus("", nil)
 		applyComposerState()
 		// Without this the list would ignore the next tap on the same row.
 		chatList.UnselectAll()
@@ -826,7 +871,7 @@ func newChatsTab(
 			// A closed chat keeps its draft, only a deleted one loses it.
 			if deleted {
 				entry.SetText("")
-				sendStatusLabel.SetText("")
+				setSendStatus("", nil)
 			}
 			pendingScrollChatKey = ""
 			pendingScrollMinCount = 0

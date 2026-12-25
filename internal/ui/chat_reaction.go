@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio"
@@ -27,7 +26,7 @@ func openReactionPicker(
 	rowItem fyne.CanvasObject,
 	message domain.ChatMessage,
 	sender MessageSender,
-	statusLabel *widget.Label,
+	setStatus func(text string, cause error),
 	logger *slog.Logger,
 ) {
 	if fyneCanvas == nil || sender == nil || !canReactToMessage(message) {
@@ -64,8 +63,8 @@ func openReactionPicker(
 			if res.Err != nil {
 				fyne.Do(func() {
 					logger.Warn("reaction send failed", "chat_key", chatKey, "emoji", emoji, "target_message_id", targetID, "error", res.Err)
-					if statusLabel != nil {
-						statusLabel.SetText("Reaction failed: " + res.Err.Error())
+					if setStatus != nil {
+						setStatus("Reaction failed: "+res.Err.Error(), res.Err)
 					}
 				})
 

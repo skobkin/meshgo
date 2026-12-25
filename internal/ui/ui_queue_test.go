@@ -48,6 +48,25 @@ func (q *uiQueue) waitFor(t *testing.T, check func() bool) {
 	t.Fatalf("condition was not met before timeout")
 }
 
+// runNext waits for a callback to be queued and runs what is queued then. It is
+// for callbacks which leave nothing to wait for.
+func (q *uiQueue) runNext(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(nodeStoreListenerTimeout)
+	for time.Now().Before(deadline) {
+		q.mu.Lock()
+		queued := len(q.pending)
+		q.mu.Unlock()
+		if queued > 0 {
+			q.run()
+
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("no callback was queued before timeout")
+}
+
 type queuedUIDriver struct {
 	fyne.Driver
 	queue *uiQueue

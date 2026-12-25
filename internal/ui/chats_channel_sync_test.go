@@ -6,12 +6,16 @@ import (
 	"log/slog"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"fyne.io/fyne/v2"
 	fynetest "fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+
+	fyneupdate "github.com/skobkin/go4updates/ui/fyne/update"
 
 	meshapp "github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/bus"
@@ -20,12 +24,18 @@ import (
 	"github.com/skobkin/meshgo/internal/persistence"
 	"github.com/skobkin/meshgo/internal/projections"
 	"github.com/skobkin/meshgo/internal/radio"
+	"github.com/skobkin/meshgo/internal/radio/busmsg"
 	"github.com/skobkin/meshgo/internal/radio/radiotest"
 )
 
 // startChannelApp wires a runtime and a radio service on node as
-// app.Initialize does, without the parts which chats do not need.
-func startChannelApp(t *testing.T, node *radiotest.Node) (*meshapp.Runtime, *radio.Service) {
+// app.Initialize does, without the parts which chats do not need. beforeStart
+// runs before the service connects.
+func startChannelApp(
+	t *testing.T,
+	node *radiotest.Node,
+	beforeStart ...func(*meshapp.Runtime),
+) (*meshapp.Runtime, *radio.Service) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -64,6 +74,9 @@ func startChannelApp(t *testing.T, node *radiotest.Node) (*meshapp.Runtime, *rad
 		t.Fatalf("create codec: %v", err)
 	}
 	service := radio.NewService(logger, b, node, codec, radio.WithChannelSync(channelSync))
+	for _, prepare := range beforeStart {
+		prepare(rt)
+	}
 	service.Start(ctx)
 
 	return rt, service
@@ -99,7 +112,7 @@ func TestChatsTabFollowsChannelsSwappedOnTheNode(t *testing.T) {
 		h := &closeTestTab{store: chats}
 		h.window = fynetest.NewTempWindow(t, widget.NewLabel(""))
 		h.tab = newChatsTab(h.window, chats, service, nil, nil, nil, nil,
-			key, revision, nil, rt.RememberSelectedChat, nil, nil, nil)
+			key, revision, nil, rt.RememberSelectedChat, nil, nil, nil, nil)
 		h.window.SetContent(h.tab)
 		h.window.Resize(fyne.NewSize(1000, 700))
 		ui.run()
@@ -159,6 +172,141 @@ func TestChatsTabFollowsChannelsSwappedOnTheNode(t *testing.T) {
 	restarted.assertOpenChat(t, "Alpha")
 	if !shows(restarted, "in alpha") {
 		t.Fatalf("expected the history of Alpha after the restart")
+	}
+}
+
+// mainViewApp is the main view with its listeners, on the service of
+// startChannelApp.
+type mainViewApp struct {
+	rt      *meshapp.Runtime
+	service *radio.Service
+	dep     RuntimeDependencies
+	window  fyne.Window
+	view    mainView
+}
+
+// startMainViewApp opens the main view with the history of an earlier run, which
+// is there before the node is: the channel chat "Alpha", which is open, and the
+// direct chat "Bob".
+func startMainViewApp(t *testing.T, ui *uiQueue, node *radiotest.Node) mainViewApp {
+	t.Helper()
+	var conn atomic.Pointer[busmsg.ConnectionStatus]
+	rt, service := startChannelApp(t, node, func(rt *meshapp.Runtime) {
+		now := time.Now()
+		rt.Domain.ChatStore.Load(
+			[]domain.Chat{
+				{Key: "channel:0", Title: "Alpha", Type: domain.ChatTypeChannel, UpdatedAt: now},
+				{Key: "dm:!00000002", Title: "Bob", Type: domain.ChatTypeDM, UpdatedAt: now.Add(-time.Minute)},
+			},
+			map[string][]domain.ChatMessage{"channel:0": {{
+				ChatKey: "channel:0", DeviceMessageID: "101", Direction: domain.MessageDirectionIn,
+				Body: "in alpha", At: now,
+			}}},
+		)
+		statuses := rt.Domain.Bus.Subscribe(bus.TopicConnStatus)
+		go func() {
+			for raw := range statuses {
+				if status, ok := raw.(busmsg.ConnectionStatus); ok {
+					conn.Store(&status)
+				}
+			}
+		}()
+	})
+	dep := RuntimeDependencies{
+		Data: DataDependencies{
+			Config:    rt.Core.Config,
+			Paths:     meshapp.Paths{MapTilesDir: t.TempDir()},
+			ChatStore: rt.Domain.ChatStore,
+			NodeStore: domain.NewNodeStore(),
+			Bus:       rt.Domain.Bus,
+			LastSelectedChat: func() (string, uint64) {
+				return "channel:0", 0
+			},
+			CurrentConnStatus: func() (busmsg.ConnectionStatus, bool) {
+				if status := conn.Load(); status != nil {
+					return *status, true
+				}
+
+				return busmsg.ConnectionStatus{}, false
+			},
+			CurrentDownloadStatus: service.DownloadStatus,
+		},
+		Actions: ActionDependencies{Sender: service, OnChatSelected: rt.RememberSelectedChat},
+	}
+
+	window := fynetest.NewTempWindow(t, widget.NewLabel(""))
+	view := buildMainView(dep, window, theme.VariantDark, resolveInitialConnStatus(dep), fyneupdate.SelfUpdate{Disabled: true})
+	window.SetContent(view.content())
+	window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
+	stopUI, stopUpdates := bindPresentationListeners(dep, fyne.CurrentApp(), view.connStatusPresenter,
+		view.connectionPause, view.connectionProgress, view.sendGate, view.updateIndicator, nil)
+	t.Cleanup(func() {
+		stopUI()
+		stopUpdates()
+	})
+	ui.run()
+
+	return mainViewApp{rt: rt, service: service, dep: dep, window: window, view: view}
+}
+
+func TestMainViewSendsToChannelsOnlyOnceTheyAreLoaded(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	ui := useQueuedUI(t)
+	node := radiotest.NewNode("Alpha")
+	node.Hold()
+	app := startMainViewApp(t, ui, node)
+	rt, window, view := app.rt, app.window, app.view
+
+	tab := view.rightStack.Objects[0]
+	h := &closeTestTab{store: rt.Domain.ChatStore, window: window, tab: tab}
+	h.entry = mustFindEntryByPlaceholder(t, tab, closeTestPlaceholder)
+	send := mustFindButtonByText(t, tab, "Send")
+	status := mustFindSendStatus(t, tab)
+	window.Canvas().Focus(mustFindEscEntry(t, tab))
+
+	ui.waitFor(t, func() bool { return status.Text == gateLoadingReason })
+	if !tab.Visible() || !send.Disabled() {
+		t.Fatalf("expected Send to be disabled in the channel chat on screen")
+	}
+	h.entry.SetText("hello Alpha")
+	h.press(fyne.KeyReturn)
+	if h.entry.Text != "hello Alpha" || h.entry.Disabled() {
+		t.Fatalf("expected the draft to be kept")
+	}
+	if !messageMenu(t, window, tab, "in alpha")["Add reaction"].Disabled {
+		t.Fatalf("expected no reaction while the channels load")
+	}
+	h.tapChat(t, "Bob")
+	h.entry.SetText("hello Bob")
+	fynetest.Tap(send)
+	ui.waitFor(t, func() bool { return h.entry.Text == "" })
+	h.tapChat(t, "Alpha")
+	h.entry.SetText("hello Alpha")
+	if !send.Disabled() || len(node.Texts()) != 1 {
+		t.Fatalf("expected only the direct message to have left, got %v", node.Texts())
+	}
+
+	node.Release()
+	ui.waitFor(t, func() bool { return !send.Disabled() })
+
+	if status.Text != "" {
+		t.Fatalf("expected the reason to be gone, got %q", status.Text)
+	}
+	fynetest.Tap(send)
+	ui.waitFor(t, func() bool { return h.entry.Text == "" })
+	messageMenu(t, window, tab, "in alpha")["Add reaction"].Action()
+	pickReaction(t, window, "👍")
+	ui.waitFor(t, func() bool { return len(node.Texts()) == 3 })
+
+	texts := node.Texts()
+	message, reaction := texts[1], texts[2].GetDecoded()
+	if message.GetChannel() != 0 || string(message.GetDecoded().GetPayload()) != "hello Alpha" {
+		t.Fatalf("expected the channel message, got %v", message)
+	}
+	if string(reaction.GetPayload()) != "👍" || reaction.GetReplyId() != 101 || reaction.GetEmoji() == 0 {
+		t.Fatalf("expected the reaction to the message, got %v", reaction)
 	}
 }
 

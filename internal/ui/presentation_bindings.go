@@ -71,6 +71,7 @@ func bindPresentationListeners(
 	connStatusPresenter *connectionStatusPresenter,
 	connectionPause *connectionPauseNotice,
 	connectionProgress *connectionProgressStrip,
+	sendGate *channelSendGate,
 	updateIndicator *updateIndicator,
 	refreshSidebar func(),
 ) (func(), func()) {
@@ -86,6 +87,7 @@ func bindPresentationListeners(
 		if connectionProgress != nil {
 			connectionProgress.SetConnection(status)
 		}
+		sendGate.SetConnection(status)
 	}
 	// Events only tell that the download status has changed, so it is read here.
 	refreshDownloadStatus := func() {
@@ -96,6 +98,7 @@ func bindPresentationListeners(
 		if connectionProgress != nil {
 			connectionProgress.SetDownload(download)
 		}
+		sendGate.SetDownload(download)
 	}
 
 	appLogger.Debug("starting UI event listeners")

@@ -65,6 +65,7 @@ func newCloseTestTab(t *testing.T, previousOnKey func(*fyne.KeyEvent)) *closeTes
 		h.requests,
 		func(key string, _ uint64) { h.selected = append(h.selected, key) },
 		nil, nil, nil,
+		nil,
 	)
 	h.window.SetContent(h.tab)
 	h.window.Resize(fyne.NewSize(900, 600))

@@ -22,7 +22,9 @@ type ChatActionHandler func(message domain.ChatMessage, action ChatAction)
 
 const chatMenuTitleMaxLen = 32
 
-func newChatMessageContextMenu(message domain.ChatMessage, onAction ChatActionHandler) *fyne.Menu {
+// newChatMessageContextMenu builds the menu of a message. sendBlocked means that
+// the chat can't be sent to right now. A reply can still be prepared then.
+func newChatMessageContextMenu(message domain.ChatMessage, sendBlocked bool, onAction ChatActionHandler) *fyne.Menu {
 	title := "Message"
 	if body := strings.TrimSpace(message.Body); body != "" {
 		title = body
@@ -45,7 +47,7 @@ func newChatMessageContextMenu(message domain.ChatMessage, onAction ChatActionHa
 			onAction(message, ChatActionReact)
 		}
 	})
-	if !canReactToMessage(message) {
+	if sendBlocked || !canReactToMessage(message) {
 		itemReact.Disabled = true
 	}
 
@@ -56,10 +58,11 @@ func showChatMessageContextMenu(
 	fyneCanvas fyne.Canvas,
 	position fyne.Position,
 	message domain.ChatMessage,
+	sendBlocked bool,
 	onAction ChatActionHandler,
 ) {
 	if fyneCanvas == nil {
 		return
 	}
-	widget.ShowPopUpMenuAtPosition(newChatMessageContextMenu(message, onAction), fyneCanvas, position)
+	widget.ShowPopUpMenuAtPosition(newChatMessageContextMenu(message, sendBlocked, onAction), fyneCanvas, position)
 }

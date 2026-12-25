@@ -118,6 +118,7 @@ func TestChatsTabCompactCyrillicComposerBehavior(t *testing.T) {
 				nil,
 				nil,
 				func() bool { return tc.enabled },
+				nil,
 			)
 			_ = fynetest.NewTempWindow(t, tab)
 			entry := mustFindEntryByPlaceholder(t, tab, "Type message (max 200 bytes)")
@@ -177,6 +178,7 @@ func TestChatsTabSendReadsCurrentCompactCyrillicPreference(t *testing.T) {
 		nil,
 		nil,
 		func() bool { return enabled },
+		nil,
 	)
 	_ = fynetest.NewTempWindow(t, tab)
 	entry := mustFindEntryByPlaceholder(t, tab, "Type message (max 200 bytes)")
@@ -989,6 +991,7 @@ func TestChatsTabSendFailureShowsStatusAndKeepsEntryText(t *testing.T) {
 		nil,
 		nil,
 		nil,
+		nil,
 	)
 	_ = fynetest.NewTempWindow(t, tab)
 
@@ -1045,6 +1048,7 @@ func TestChatsTabSendSuccessClearsPreviousFailureStatus(t *testing.T) {
 		nil,
 		nil,
 		"ch:general", 0,
+		nil,
 		nil,
 		nil,
 		nil,
@@ -1119,6 +1123,7 @@ func TestChatsTabMessageRichTextWrapsLongSingleLine(t *testing.T) {
 		nil,
 		nil,
 		nil,
+		nil,
 	)
 	_ = fynetest.NewTempWindow(t, tab)
 
@@ -1166,6 +1171,7 @@ func TestChatsTabOpenRequestSelectsExistingChat(t *testing.T) {
 			selectedKeys = append(selectedKeys, chatKey)
 			selectedKeysMu.Unlock()
 		},
+		nil,
 		nil,
 		nil,
 		nil,
@@ -1225,7 +1231,7 @@ func TestRemovedChannelChat(t *testing.T) {
 		t.Fatalf("unexpected type label: %q", got)
 	}
 	message := domain.ChatMessage{ChatKey: chat.Key, DeviceMessageID: "1", Direction: domain.MessageDirectionIn}
-	for _, item := range newChatMessageContextMenu(message, nil).Items {
+	for _, item := range newChatMessageContextMenu(message, false, nil).Items {
 		if !item.Disabled {
 			t.Fatalf("expected %q to be disabled", item.Label)
 		}
@@ -1266,6 +1272,7 @@ func TestChatsTabStoreDeleteSelectedDMClearsSelectionAndDisablesComposer(t *test
 		nil,
 		nil,
 		"dm:!0000002a", 0,
+		nil,
 		nil,
 		nil,
 		nil,

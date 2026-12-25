@@ -23,6 +23,7 @@ type mainView struct {
 	connStatusPresenter *connectionStatusPresenter
 	connectionPause     *connectionPauseNotice
 	connectionProgress  *connectionProgressStrip
+	sendGate            *channelSendGate
 }
 
 // content returns the root object of the main window.
@@ -55,6 +56,7 @@ func buildMainView(
 	if dep.Data.LastSelectedChat != nil {
 		savedChat, savedChatRevision = dep.Data.LastSelectedChat()
 	}
+	sendGate := newChannelSendGate(dep, initialStatus)
 	chatsTab := newChatsTab(
 		window,
 		dep.Data.ChatStore,
@@ -78,6 +80,7 @@ func buildMainView(
 
 			return dep.Data.Config.UI.Messaging.CompactCyrillicEncoding
 		},
+		sendGate,
 	)
 	nodeActionHandler := func(node domain.Node, action NodeAction) {
 		// Read on each use: switchToChats is only set once the sidebar exists.
@@ -186,5 +189,6 @@ func buildMainView(
 		connStatusPresenter: connStatusPresenter,
 		connectionPause:     connectionPause,
 		connectionProgress:  connectionProgress,
+		sendGate:            sendGate,
 	}
 }

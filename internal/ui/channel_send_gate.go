@@ -1,0 +1,74 @@
+package ui
+
+import (
+	"github.com/skobkin/meshgo/internal/domain"
+	"github.com/skobkin/meshgo/internal/radio/busmsg"
+)
+
+// channelSendGate tells why a message to a channel is bound to be refused now.
+// Direct messages don't depend on the channel list. A nil gate is open. Use it
+// only on the UI thread.
+type channelSendGate struct {
+	// Without a radio service there is nothing to wait for.
+	hasRadio      bool
+	connected     bool
+	channelsReady bool
+
+	// onChange is called when Reason may answer differently.
+	onChange func()
+}
+
+func newChannelSendGate(dep RuntimeDependencies, conn busmsg.ConnectionStatus) *channelSendGate {
+	return &channelSendGate{
+		hasRadio:      dep.Data.CurrentDownloadStatus != nil,
+		connected:     conn.State == busmsg.ConnectionStateConnected,
+		channelsReady: currentDownloadStatus(dep).ChannelsReady,
+	}
+}
+
+// Reason returns why the chat can't be sent to, or nothing if it can.
+func (g *channelSendGate) Reason(chatKey string) string {
+	if g == nil || domain.IsDMKey(chatKey) {
+		return ""
+	}
+
+	return g.channelReason()
+}
+
+func (g *channelSendGate) channelReason() string {
+	switch {
+	case !g.hasRadio:
+		return ""
+	case !g.connected:
+		return "Not connected to the node"
+	case !g.channelsReady:
+		return "Waiting for the channel list"
+	default:
+		return ""
+	}
+}
+
+// SetConnection follows a new connection status.
+func (g *channelSendGate) SetConnection(status busmsg.ConnectionStatus) {
+	if g == nil {
+		return
+	}
+	g.update(func() { g.connected = status.State == busmsg.ConnectionStateConnected })
+}
+
+// SetDownload follows a new download status.
+func (g *channelSendGate) SetDownload(status busmsg.DownloadStatus) {
+	if g == nil {
+		return
+	}
+	g.update(func() { g.channelsReady = status.ChannelsReady })
+}
+
+func (g *channelSendGate) update(change func()) {
+	previous := g.channelReason()
+	change()
+	// A download reports every node, which changes nothing here.
+	if g.channelReason() != previous && g.onChange != nil {
+		g.onChange()
+	}
+}

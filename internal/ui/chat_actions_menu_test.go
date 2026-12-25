@@ -117,7 +117,7 @@ func TestNewChatMessageContextMenu_Reactions(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var gotActions []ChatAction
-			menu := newChatMessageContextMenu(tc.message, func(_ domain.ChatMessage, action ChatAction) {
+			menu := newChatMessageContextMenu(tc.message, false, func(_ domain.ChatMessage, action ChatAction) {
 				gotActions = append(gotActions, action)
 			})
 
@@ -172,7 +172,7 @@ func TestNewChatMessageContextMenu_TitleTruncation(t *testing.T) {
 		ChatKey:         "channel:0",
 		Body:            string(long),
 		Direction:       domain.MessageDirectionIn,
-	}, nil)
+	}, false, nil)
 	title := menu.Label
 	if got := len([]rune(title)); got > chatMenuTitleMaxLen {
 		t.Fatalf("expected menu title <= %d runes, got %d (%q)", chatMenuTitleMaxLen, got, title)
@@ -186,7 +186,7 @@ func TestNewChatMessageContextMenu_TitleTruncation(t *testing.T) {
 		DeviceMessageID: "abc",
 		ChatKey:         "channel:0",
 		Direction:       domain.MessageDirectionIn,
-	}, nil)
+	}, false, nil)
 	if menu2.Label != "Message" {
 		t.Fatalf("expected fallback title %q, got %q", "Message", menu2.Label)
 	}
