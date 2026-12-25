@@ -53,6 +53,8 @@ type channelTitles struct {
 	unnamed     map[int]struct{}
 	// channels and loraSeen belong to the download which is being received.
 	channels map[int]domain.ChannelConfig
+	// slots has every index received, of disabled channels too.
+	slots    map[int]struct{}
 	loraSeen bool
 }
 
@@ -61,6 +63,7 @@ func newChannelTitles() *channelTitles {
 		presetTitle: ModemPresetTitle(true, int32(generated.Config_LoRaConfig_LONG_FAST)),
 		unnamed:     make(map[int]struct{}),
 		channels:    make(map[int]domain.ChannelConfig),
+		slots:       make(map[int]struct{}),
 	}
 }
 
@@ -74,16 +77,19 @@ func (t *channelTitles) reset() {
 
 func (t *channelTitles) forgetDownload() {
 	clear(t.channels)
+	clear(t.slots)
 	t.loraSeen = false
 }
 
 // takeDownload ends the download being received. It returns nil if that had no
-// channels or no LoRa config, without which the channels can't be identified.
+// channels or no LoRa config, without which the channels can't be identified, or
+// if a slot is missing below the highest one, which would pass for a removed
+// channel.
 func (t *channelTitles) takeDownload() *ChannelDownload {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	defer t.forgetDownload()
-	if !t.loraSeen || len(t.channels) == 0 {
+	if !t.loraSeen || len(t.channels) == 0 || len(t.slots) != slices.Max(slices.Collect(maps.Keys(t.slots)))+1 {
 		return nil
 	}
 
@@ -107,6 +113,7 @@ func (t *channelTitles) decode(channel *generated.Channel) (domain.ChannelList, 
 	defer t.mu.Unlock()
 	delete(t.unnamed, index)
 	delete(t.channels, index)
+	t.slots[index] = struct{}{}
 	if channel.GetRole() == generated.Channel_DISABLED {
 		return domain.ChannelList{}, false
 	}

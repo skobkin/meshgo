@@ -66,6 +66,14 @@ func TestMeshtasticCodec_HandsOverTheChannelsOfADownload(t *testing.T) {
 		{name: "no LoRa config", frames: []*generated.FromRadio{wireMyInfo(), wireChannel(0, primary, "")}},
 		{name: "no channels", frames: []*generated.FromRadio{wireMyInfo(), lora}},
 		{
+			// A lost frame must not look like a removed channel.
+			name: "a slot is missing",
+			frames: []*generated.FromRadio{
+				wireMyInfo(), wireChannel(0, primary, ""), wireChannel(2, disabled, ""), lora,
+			},
+		},
+		{name: "the first slot is missing", frames: []*generated.FromRadio{wireMyInfo(), wireChannel(1, secondary, "Ops"), lora}},
+		{
 			name:    "completion of another request",
 			frames:  []*generated.FromRadio{wireMyInfo(), wireChannel(0, primary, ""), lora},
 			otherID: true,
