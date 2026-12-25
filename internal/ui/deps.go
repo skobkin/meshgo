@@ -99,12 +99,13 @@ type NodeFavoriteAction interface {
 
 // DataDependencies contains read-only state consumed by UI tabs.
 type DataDependencies struct {
-	Config            config.AppConfig
-	Paths             app.Paths
-	ChatStore         *domain.ChatStore
-	NodeStore         *domain.NodeStore
-	Bus               bus.MessageBus
-	LastSelectedChat  string
+	Config    config.AppConfig
+	Paths     app.Paths
+	ChatStore *domain.ChatStore
+	NodeStore *domain.NodeStore
+	Bus       bus.MessageBus
+	// LastSelectedChat is the saved chat and the revision its key belongs to.
+	LastSelectedChat  func() (string, uint64)
 	LocalNodeID       func() string
 	LocalNodeSnapshot func() app.LocalNodeSnapshot
 	CurrentConfig     func() config.AppConfig
@@ -116,7 +117,7 @@ type ActionDependencies struct {
 	Sender                    MessageSender
 	Traceroute                TracerouteAction
 	OnSave                    func(cfg config.AppConfig) error
-	OnChatSelected            func(chatKey string)
+	OnChatSelected            func(chatKey string, revision uint64)
 	OnDeleteChat              func(chatKey string) error
 	OnMapViewportChanged      func(zoom, x, y int)
 	OnMapDisplayConfigChanged func(cfg config.MapDisplayConfig)

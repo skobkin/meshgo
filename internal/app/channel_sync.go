@@ -39,9 +39,13 @@ func NewChannelSync(
 	}
 }
 
+// FollowSelection has the chat saved by r follow its channel too.
+func (c *ChannelSync) FollowSelection(r *Runtime) {
+	c.selected = r
+}
+
 // SyncChannels moves chat history to match set and returns the chat revision.
 func (c *ChannelSync) SyncChannels(ctx context.Context, set domain.ChannelSet) (uint64, error) {
-	previous := c.revision
 	var revision uint64
 	err := c.queue.EnqueueAndWait(ctx, "sync_channels", func(writeCtx context.Context) error {
 		plan, err := c.repo.Reconcile(writeCtx, set)
@@ -49,18 +53,17 @@ func (c *ChannelSync) SyncChannels(ctx context.Context, set domain.ChannelSet) (
 			return err
 		}
 		// Nothing may fail from here on: a retry would not see the moves again.
-		apply := func() { revision = c.store.ApplyChannelPlan(plan) }
+		apply := func() uint64 {
+			revision = c.store.ApplyChannelPlan(plan)
+
+			return revision
+		}
 		if c.selected == nil {
 			apply()
 
 			return nil
 		}
-		resolve := func(key string) string {
-			key, _ = c.store.ResolveChatKey(key, previous)
-
-			return key
-		}
-		if err := c.selected.followSelectedChat(apply, resolve); err != nil {
+		if err := c.selected.followSelectedChat(apply); err != nil {
 			c.logger.Warn("move selected chat", "error", err)
 		}
 

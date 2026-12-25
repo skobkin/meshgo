@@ -35,6 +35,11 @@ type Runtime struct {
 	Domain       RuntimeDomain
 	Connectivity RuntimeConnectivity
 
+	// selectedRevision is the chat revision of the saved chat key. It is not
+	// saved: revisions restart with the app, and the saved key is right for the
+	// store as loaded.
+	selectedRevision uint64
+
 	connStatusMu    sync.RWMutex
 	connStatus      busmsg.ConnectionStatus
 	connStatusKnown bool
@@ -195,7 +200,7 @@ func Initialize(parent context.Context) (*Runtime, error) {
 	rt.Connectivity.ConnectionTransport = connTransport
 
 	channelSync := NewChannelSync(logMgr.Logger("channels"), writerQueue, rt.Persistence.ChannelRepo, chatStore)
-	channelSync.selected = rt
+	channelSync.FollowSelection(rt)
 	rt.Connectivity.Radio = radio.NewService(
 		logMgr.Logger("radio"), b, rt.Connectivity.ConnectionTransport, codec, radio.WithChannelSync(channelSync),
 	)
@@ -346,25 +351,42 @@ func (r *Runtime) RetryConnection() {
 	r.Connectivity.Radio.RetryNow()
 }
 
-func (r *Runtime) RememberSelectedChat(chatKey string) {
+// SelectedChat is the saved chat and the revision its key belongs to.
+func (r *Runtime) SelectedChat() (string, uint64) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	return r.Core.Config.UI.LastSelectedChat, r.selectedRevision
+}
+
+// RememberSelectedChat saves the chat which the user picked on a screen showing
+// the given chat revision.
+func (r *Runtime) RememberSelectedChat(chatKey string, revision uint64) {
 	normalized := strings.TrimSpace(chatKey)
 
 	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	// The screen may be behind the store. No later sync has to happen, so the key
+	// is brought up to date here. The revision can't grow while the lock is held.
+	if store := r.Domain.ChatStore; store != nil && normalized != "" {
+		normalized, _ = store.ResolveChatKey(normalized, revision)
+		revision = store.Revision()
+	}
 	if r.Core.Config.UI.LastSelectedChat == normalized {
-		r.mu.Unlock()
+		r.selectedRevision = revision
 
 		return
 	}
 	cfg := r.Core.Config
 	cfg.UI.LastSelectedChat = normalized
 	if err := config.Save(r.Core.Paths.ConfigFile, cfg); err != nil {
-		r.mu.Unlock()
 		slog.Warn("save selected chat", "error", err)
 
 		return
 	}
 	r.Core.Config = cfg
-	r.mu.Unlock()
+	r.selectedRevision = revision
 }
 
 func (r *Runtime) RememberMapViewport(zoom, x, y int) {
@@ -450,29 +472,32 @@ func (r *Runtime) DeleteChat(chatKey string) error {
 	return nil
 }
 
-// followSelectedChat runs apply, which moves chats, and takes the selected chat
-// along as resolve says. Both happen under the config lock: a chat selected
-// before is moved, and one selected once the chats have moved is left alone.
-func (r *Runtime) followSelectedChat(apply func(), resolve func(string) string) error {
+// followSelectedChat runs apply, which moves chats and returns the new chat
+// revision, and takes the selected chat along. Both happen under the config
+// lock, so no other chat can be selected in between.
+func (r *Runtime) followSelectedChat(apply func() uint64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	apply()
+	revision := apply()
 	current := strings.TrimSpace(r.Core.Config.UI.LastSelectedChat)
 	if current == "" {
 		return nil
 	}
-	next := resolve(current)
+	// Also without new moves: a removed channel without messages has no chat
+	// which would move back when it returns.
+	next, _ := r.Domain.ChatStore.ResolveChatKey(current, r.selectedRevision)
+	r.selectedRevision = revision
 	if next == current {
 		return nil
 	}
 
-	cfg := r.Core.Config
-	cfg.UI.LastSelectedChat = next
-	if err := config.Save(r.Core.Paths.ConfigFile, cfg); err != nil {
+	r.Core.Config.UI.LastSelectedChat = next
+	// Kept in memory even if this fails: the key has to match its revision, and
+	// a later save writes it.
+	if err := config.Save(r.Core.Paths.ConfigFile, r.Core.Config); err != nil {
 		return fmt.Errorf("move selected chat from %q to %q: %w", current, next, err)
 	}
-	r.Core.Config = cfg
 
 	return nil
 }

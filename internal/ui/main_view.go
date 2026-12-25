@@ -48,6 +48,11 @@ func buildMainView(
 		}
 	}
 
+	var savedChat string
+	var savedChatRevision uint64
+	if dep.Data.LastSelectedChat != nil {
+		savedChat, savedChatRevision = dep.Data.LastSelectedChat()
+	}
 	chatsTab := newChatsTab(
 		window,
 		dep.Data.ChatStore,
@@ -56,7 +61,8 @@ func buildMainView(
 		resolveRelayNodeDisplayNames(dep.Data.NodeStore),
 		dep.Data.LocalNodeID,
 		dep.Data.Bus,
-		dep.Data.LastSelectedChat,
+		savedChat,
+		savedChatRevision,
 		dmOpenRequests,
 		dep.Actions.OnChatSelected,
 		dep.Actions.OnDeleteChat,

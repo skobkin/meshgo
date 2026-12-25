@@ -60,7 +60,7 @@ func newChannelFixture(t *testing.T, queueSize int) *channelFixture {
 		persistence.NewNodeCoreRepo(db), persistence.NewNodePositionRepo(db), persistence.NewNodeTelemetryRepo(db),
 		nil, rt.Persistence.ChatRepo, rt.Persistence.MessageRepo, store, nil)
 	sync := NewChannelSync(logger, queue, rt.Persistence.ChannelRepo, store)
-	sync.selected = rt
+	sync.FollowSelection(rt)
 	t.Cleanup(func() {
 		cancel()
 		b.Close()
@@ -180,7 +180,7 @@ func TestChannelSync_HistoryFollowsChannels(t *testing.T) {
 	node.AfterDownload(radiotest.Text(1, 101, "first"))
 	f.connect(node)
 	f.expectHistory(map[string]string{"channel:0": "A:", "channel:1": "B:first"})
-	f.rt.RememberSelectedChat("channel:1")
+	f.rt.RememberSelectedChat("channel:1", 0)
 
 	// Another client swaps the channels; nothing may change before the download
 	// has completed, or old history would show under new names.
@@ -205,7 +205,7 @@ func TestChannelSync_SelectedChatReturnsWithARemovedChannel(t *testing.T) {
 	node := radiotest.NewNode("A", "B")
 	f.connect(node)
 	f.expectHistory(map[string]string{"channel:0": "A:", "channel:1": "B:"})
-	f.rt.RememberSelectedChat("channel:1")
+	f.rt.RememberSelectedChat("channel:1", 0)
 
 	// The removed channel has no messages, so it leaves no chat and its return
 	// makes no move.

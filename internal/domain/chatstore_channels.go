@@ -77,6 +77,14 @@ func (s *ChatStore) resolveChatKeyLocked(key string, revision uint64) (string, s
 	return key, title
 }
 
+// Revision is the number of channel plans applied so far which moved history.
+func (s *ChatStore) Revision() uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.revisionLocked()
+}
+
 func (s *ChatStore) revisionLocked() uint64 {
 	return uint64(len(s.moves))
 }

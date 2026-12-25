@@ -52,7 +52,7 @@ func TestBuildRuntimeDependencies_MapsRuntimeAndLaunch(t *testing.T) {
 	if dep.Data.NodeStore != rt.Domain.NodeStore {
 		t.Fatalf("expected node store to be mapped")
 	}
-	if dep.Data.LastSelectedChat != "chat-1" {
+	if key, _ := dep.Data.LastSelectedChat(); key != "chat-1" {
 		t.Fatalf("expected data last selected chat to be mapped")
 	}
 	if dep.Data.CurrentConnStatus == nil {

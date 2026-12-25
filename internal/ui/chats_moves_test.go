@@ -12,14 +12,17 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/driver/desktop"
 	fynetest "fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	meshapp "github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio"
 	busmsg "github.com/skobkin/meshgo/internal/radio/busmsg"
+	"github.com/skobkin/meshgo/internal/resources"
 )
 
 const channelsChangedError = "Channels have changed, check the chat and send again"
@@ -40,6 +43,8 @@ type movesTestTab struct {
 	canvas *canvasRecord
 	known  []domain.ChannelSlot
 	sent   chan sentText
+	// selectedAt has the revision of each saved selection.
+	selectedAt []uint64
 	// sendErr is what every send is answered with.
 	sendErr error
 }
@@ -120,6 +125,9 @@ type movesTabOptions struct {
 	emptyAlpha bool
 	deleteChat func(*domain.ChatStore, string) error
 	share      func(domain.Chat, uint64)
+	// beforeBuild changes the store after the saved chat was read.
+	beforeBuild  func(*movesTestTab)
+	openRequests chan string
 }
 
 // newMovesTestTab builds the tab with channel "Alpha" open in slot 0 and "Beta"
@@ -148,6 +156,10 @@ func newMovesTestTab(t *testing.T, options movesTabOptions) *movesTestTab {
 	if options.deleteChat != nil {
 		deleteChat = func(key string) error { return options.deleteChat(h.store, key) }
 	}
+	if options.beforeBuild != nil {
+		options.beforeBuild(h)
+		<-h.store.Changes()
+	}
 	h.canvas = recordCanvas()
 	h.window = fynetest.NewTempWindow(t, widget.NewLabel(""))
 	h.tab = newChatsTab(
@@ -161,9 +173,12 @@ func newMovesTestTab(t *testing.T, options movesTabOptions) *movesTestTab {
 			return result
 		}),
 		nil, nil, nil, nil,
-		"channel:0",
-		nil,
-		func(key string) { h.selected = append(h.selected, key) },
+		"channel:0", 0,
+		options.openRequests,
+		func(key string, revision uint64) {
+			h.selected = append(h.selected, key)
+			h.selectedAt = append(h.selectedAt, revision)
+		},
 		deleteChat, options.share, nil,
 	)
 	h.window.SetContent(h.tab)
@@ -886,9 +901,9 @@ func TestChatsTabStartsBeforeSavedChatExists(t *testing.T) {
 			return make(chan radio.SendResult)
 		}),
 		nil, nil, nil, nil,
-		"channel:1",
+		"channel:1", 0,
 		nil,
-		func(key string) { h.selected = append(h.selected, key) },
+		func(key string, _ uint64) { h.selected = append(h.selected, key) },
 		nil, nil, nil,
 	)
 	h.window.SetContent(h.tab)
@@ -998,6 +1013,98 @@ func TestChatsTabSendLeavesFocusBehind(t *testing.T) {
 			if got := h.canvas.focusRequests - requests; got != 0 {
 				t.Fatalf("expected no focus to be asked for, got %d requests", got)
 			}
+		})
+	}
+}
+
+func (h *movesTestTab) lastSaved(t *testing.T) (string, uint64) {
+	t.Helper()
+	if len(h.selected) == 0 {
+		t.Fatalf("expected a saved selection")
+	}
+
+	return h.selected[len(h.selected)-1], h.selectedAt[len(h.selectedAt)-1]
+}
+
+func (h *movesTestTab) assertSaved(t *testing.T, key string, revision uint64) {
+	t.Helper()
+	if gotKey, gotRevision := h.lastSaved(t); gotKey != key || gotRevision != revision {
+		t.Fatalf("saved %q at revision %d, want %q at %d", gotKey, gotRevision, key, revision)
+	}
+}
+
+func TestChatsTabSavesTheRevisionOnScreen(t *testing.T) {
+	h := newMovesTestTab(t, movesTabOptions{})
+	h.swap()
+	// Not redrawn yet, so "Beta" is still in the second slot.
+	h.tapChat(t, "Beta")
+	h.assertSaved(t, "channel:1", 0)
+
+	h.awaitMessage(t, "channel:0", "after the swap")
+	h.tapChat(t, "Alpha")
+	h.assertSaved(t, "channel:1", 1)
+}
+
+func TestChatsTabOpensTheSavedChatAfterAMove(t *testing.T) {
+	// The sync ran between reading the saved chat and building the tab.
+	h := newMovesTestTab(t, movesTabOptions{beforeBuild: (*movesTestTab).swap})
+
+	if findLabelByPrefix(h.tab, "No chat selected") != nil || h.messageRow(t, "in alpha") == nil {
+		t.Fatalf("expected the history of Alpha to be open")
+	}
+	h.assertSaved(t, "channel:1", 1)
+}
+
+func TestChatsTabRequestedChatTakingTheOpenRow(t *testing.T) {
+	requests := make(chan string)
+	h := newMovesTestTab(t, movesTabOptions{openRequests: requests})
+	// Beta is the first row.
+	h.tapChat(t, "Beta")
+	// The second send returns once the first request has been queued for the UI.
+	requests <- "dm:!00000001"
+	requests <- "dm:!00000001"
+	h.ui.run()
+	h.window.Canvas().Unfocus()
+
+	h.store.UpsertChat(domain.Chat{
+		Key: "dm:!00000001", Title: "Carol", Type: domain.ChatTypeDM, UpdatedAt: time.Now().Add(2 * time.Hour),
+	})
+	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "Carol") != nil })
+
+	h.assertSaved(t, "dm:!00000001", 0)
+	if !h.composerFocused() {
+		t.Fatalf("expected the composer to be focused, got %T", h.window.Canvas().Focused())
+	}
+}
+
+// useDefaultWindow puts the tab into a window of the size and layout the app
+// starts with.
+func (h *movesTestTab) useDefaultWindow(t *testing.T) {
+	t.Helper()
+	fyne.CurrentApp().Settings().SetTheme(theme.DefaultTheme())
+	sidebar := buildSidebarLayout(
+		theme.VariantDark,
+		map[string]fyne.CanvasObject{"Chats": h.tab},
+		[]string{"Chats"},
+		map[string]resources.UIIcon{"Chats": resources.UIIconChats},
+		newUpdateIndicator(theme.VariantDark, false, nil).Button(),
+		widget.NewIcon(nil),
+	)
+	h.window.SetContent(container.NewBorder(nil, nil, sidebar.left, nil, sidebar.rightStack))
+	h.window.Resize(fyne.NewSize(1000, 700))
+}
+
+func TestChatsTabRadioRefusalsFitTheDefaultWindow(t *testing.T) {
+	for _, refusal := range []error{radio.ErrChannelsChanged, radio.ErrChannelsUnknown} {
+		t.Run(refusal.Error(), func(t *testing.T) {
+			h := newMovesTestTab(t, movesTabOptions{})
+			h.useDefaultWindow(t)
+			h.sendErr = refusal
+
+			// The widest byte counter leaves the status the least room.
+			h.send(t, strings.Repeat("0", maxTextMessageBytes))
+
+			h.awaitStatus(t, "Send failed: "+refusal.Error())
 		})
 	}
 }

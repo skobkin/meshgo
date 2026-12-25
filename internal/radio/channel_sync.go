@@ -23,7 +23,7 @@ var (
 	ErrChannelsChanged = errors.New("Channels have changed, check the chat and send again")
 	// ErrChannelsUnknown refuses a channel message while the node's channel list
 	// is being loaded.
-	ErrChannelsUnknown = errors.New("The channel list is not loaded from the node yet, send again in a moment")
+	ErrChannelsUnknown = errors.New("The channel list is not loaded yet, send again in a moment")
 )
 
 // ChannelSync makes chat history follow the node's channels.

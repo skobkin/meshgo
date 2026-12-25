@@ -50,7 +50,7 @@ func TestChatsTabRedrawsOnlyWhenADisplayedNameChanges(t *testing.T) {
 	tab := newChatsTab(
 		nil, chatStore, nil,
 		resolveNodeDisplayName(nodeStore), resolveRelayNodeDisplayNames(nodeStore), nil,
-		messageBus, chatKey, nil, nil, nil, nil, nil,
+		messageBus, chatKey, 0, nil, nil, nil, nil, nil,
 	)
 	window := fynetest.NewTempWindow(t, tab)
 	window.Resize(fyne.NewSize(900, 600))

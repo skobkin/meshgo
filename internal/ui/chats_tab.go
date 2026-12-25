@@ -61,8 +61,9 @@ func newChatsTab(
 	localNodeID func() string,
 	messageBus bus.MessageBus,
 	initialSelectedKey string,
+	initialRevision uint64,
 	openRequests <-chan string,
-	onChatSelected func(string),
+	onChatSelected func(string, uint64),
 	onDeleteChat func(string) error,
 	onShareChannel func(domain.Chat, uint64),
 	compactCyrillicEncodingEnabled func() bool,
@@ -76,11 +77,12 @@ func newChatsTab(
 		relayNodeNameByLastByte = nodeNames.relayNameByLastByte
 	}
 	// Everything on screen comes from shown, so it belongs to one revision.
-	shown := readShownChats(store, 0)
+	// The saved key may be from before a move, so the moves since then are read too.
+	shown := readShownChats(store, initialRevision)
 	chats := shown.Chats
 	chatRevision := shown.Revision
 	previewsByKey := chatPreviewByKey(shown, chats, nodeNameByID)
-	selectedKey := strings.TrimSpace(initialSelectedKey)
+	selectedKey := followOpenChat(store, shown, strings.TrimSpace(initialSelectedKey), initialRevision)
 	readIncomingUpToByKey := initialReadIncomingByChat(shown, chats)
 	unreadByKey := chatUnreadByKey(shown, chats, readIncomingUpToByKey)
 	// The saved chat can be missing only because the store is not filled yet, as
@@ -254,7 +256,7 @@ func newChatsTab(
 		if !keepSaved {
 			savedChatMissing = false
 			if onChatSelected != nil {
-				onChatSelected(selectedKey)
+				onChatSelected(selectedKey, chatRevision)
 			}
 		}
 		messageView = buildChatMessageView(shown.Messages(selectedKey), nodeNameByID, localNodeID)
@@ -841,6 +843,11 @@ func newChatsTab(
 		if selectedIndex >= 0 {
 			reselectingOpenChat = nextSelectedKey == openKey
 			openingByItself = selfOpened
+			// Another chat may have taken the row of the open one, and the list
+			// ignores a selection of the row it has selected.
+			if !reselectingOpenChat {
+				chatList.UnselectAll()
+			}
 			chatList.Select(selectedIndex)
 			reselectingOpenChat, openingByItself = false, false
 		} else {
