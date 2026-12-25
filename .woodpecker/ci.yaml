@@ -27,12 +27,16 @@ steps:
   # lint, vet and test don't need cgo: Fyne's `ci` build tag replaces its OpenGL driver
   # with the software one, so there are no C headers to install and no C code to compile.
   # The real driver is compiled by `build` and `release`.
+  #
+  # lint fills the Go cache, then vet and test reuse it. This works only with exactly the
+  # same Go version, so lint uses the same image instead of the golangci-lint one.
   lint:
-    image: golangci/golangci-lint:v2.15.0-alpine
+    image: golang:1.27-alpine
     depends_on: []
     environment:
       CGO_ENABLED: "0"
     commands:
+      - export PATH=/usr/local/go/bin:/go/bin:$PATH
       - export CACHE_ROOT="$PWD/.ci-cache"
       - export GOMODCACHE="$CACHE_ROOT/gomod"
       - export GOCACHE="$CACHE_ROOT/gobuild"
@@ -40,12 +44,19 @@ steps:
       - export XDG_CACHE_HOME="$CACHE_ROOT/xdg"
       - mkdir -p "$GOMODCACHE" "$GOCACHE" "$GOPATH/bin" "$XDG_CACHE_HOME"
       - apk add --no-cache git
+      # When updating the version, take the new checksum from the release's checksums.txt.
+      - |
+        GCL=golangci-lint-2.15.0-linux-amd64
+        wget -q -O /tmp/gcl.tar.gz "https://github.com/golangci/golangci-lint/releases/download/v2.15.0/$GCL.tar.gz"
+        echo "9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea  /tmp/gcl.tar.gz" | sha256sum -c -
+        tar -xzf /tmp/gcl.tar.gz -C /tmp
+        install -m 0755 "/tmp/$GCL/golangci-lint" /usr/local/bin/golangci-lint
       - golangci-lint run --build-tags ci ./...
       - golangci-lint run --build-tags ci,no_selfupdate ./...
 
   vet:
     image: golang:1.27-alpine
-    depends_on: []
+    depends_on: [lint]
     environment:
       CGO_ENABLED: "0"
     commands:
@@ -60,7 +71,7 @@ steps:
 
   test:
     image: golang:1.27-alpine
-    depends_on: []
+    depends_on: [lint]
     environment:
       CGO_ENABLED: "0"
     commands:
