@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"sync"
@@ -17,7 +18,7 @@ import (
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
 
-const tracerouteUnknownSNR = -128
+const tracerouteWaitingText = "Waiting for route data..."
 
 func showTracerouteModal(
 	window fyne.Window,
@@ -118,10 +119,10 @@ func showTracerouteModal(
 
 		forwardText := formatTraceroutePath(current.ForwardRoute, current.ForwardSNR, nodeStore)
 		returnText := formatTraceroutePath(current.ReturnRoute, current.ReturnSNR, nodeStore)
-		forwardPath.SetText(forwardText)
-		returnPath.SetText(returnText)
+		forwardPath.SetText(cmp.Or(forwardText, tracerouteWaitingText))
+		returnPath.SetText(cmp.Or(returnText, tracerouteWaitingText))
 
-		copyText = formatTracerouteResults(forwardText, returnText)
+		copyText = formatTracerouteResults(current, nodeStore)
 		if isTracerouteCopyAvailable(current.Status) {
 			copyButton.Enable()
 		} else {
@@ -231,66 +232,4 @@ func isTracerouteCopyAvailable(status busmsg.TracerouteStatus) bool {
 	return status == busmsg.TracerouteStatusCompleted ||
 		status == busmsg.TracerouteStatusFailed ||
 		status == busmsg.TracerouteStatusTimedOut
-}
-
-func formatTracerouteResults(forwardPath, returnPath string) string {
-	lines := []string{
-		"Route traced toward destination:",
-		forwardPath,
-		"",
-		"Route traced back to us:",
-		returnPath,
-	}
-
-	return strings.Join(lines, "\n")
-}
-
-func formatTraceroutePath(nodeIDs []string, signals []int32, nodeStore *domain.NodeStore) string {
-	if len(nodeIDs) == 0 {
-		return "Waiting for route data..."
-	}
-	effectiveSignals := signals
-	if len(signals) != len(nodeIDs)-1 {
-		effectiveSignals = make([]int32, len(nodeIDs)-1)
-		for i := range effectiveSignals {
-			effectiveSignals[i] = tracerouteUnknownSNR
-		}
-	}
-
-	lines := make([]string, 0, len(nodeIDs)*2)
-	lines = append(lines, "■ "+tracerouteNodeDisplay(nodeIDs[0], nodeStore))
-	for i := 1; i < len(nodeIDs); i++ {
-		lines = append(lines, fmt.Sprintf("⇊ %s", tracerouteHopSignalLabel(effectiveSignals[i-1])))
-		lines = append(lines, "■ "+tracerouteNodeDisplay(nodeIDs[i], nodeStore))
-	}
-
-	return strings.Join(lines, "\n")
-}
-
-func tracerouteHopSignalLabel(raw int32) string {
-	if raw == tracerouteUnknownSNR {
-		return "SNR: ?"
-	}
-
-	return fmt.Sprintf("SNR: %.2f dB", float64(raw)/4)
-}
-
-func tracerouteNodeDisplay(nodeID string, nodeStore *domain.NodeStore) string {
-	id := strings.TrimSpace(nodeID)
-	if id == "" {
-		return "unknown"
-	}
-	if nodeStore == nil {
-		return id
-	}
-	node, ok := nodeStore.Get(id)
-	if !ok {
-		return id
-	}
-	display := strings.TrimSpace(nodeDisplayName(node))
-	if display == "" || display == id {
-		return id
-	}
-
-	return fmt.Sprintf("%s (%s)", display, id)
 }
