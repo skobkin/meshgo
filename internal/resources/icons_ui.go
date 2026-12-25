@@ -1,6 +1,10 @@
 package resources
 
 import (
+	"fmt"
+	"image/color"
+	"regexp"
+
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/theme"
 )
@@ -9,35 +13,52 @@ import (
 type UIIcon string
 
 const (
-	UIIconChats           UIIcon = "chats"
-	UIIconNodes           UIIcon = "nodes"
-	UIIconMap             UIIcon = "map"
-	UIIconNodeSettings    UIIcon = "node_settings"
-	UIIconAppSettings     UIIcon = "app_settings"
-	UIIconConnected       UIIcon = "connected"
-	UIIconDisconnected    UIIcon = "disconnected"
-	UIIconConnecting      UIIcon = "connecting"
-	UIIconMapNodeMarker   UIIcon = "map_node_marker"
-	UIIconUpdateAvailable UIIcon = "update_available"
-	UIIconCloudUpload     UIIcon = "cloud_upload"
-	UIIconCloudDownload   UIIcon = "cloud_download"
-	UIIconLockGreen       UIIcon = "lock_green"
-	UIIconLockYellow      UIIcon = "lock_yellow"
-	UIIconLockRed         UIIcon = "lock_red"
-	UIIconLockRedWarning  UIIcon = "lock_red_warning"
-	UIIconSpeakerMute     UIIcon = "speaker_mute"
-	UIIconBadgePrimary    UIIcon = "badge_primary"
+	UIIconChats                UIIcon = "chats"
+	UIIconChatsSelected        UIIcon = "chats_selected"
+	UIIconNodes                UIIcon = "nodes"
+	UIIconNodesSelected        UIIcon = "nodes_selected"
+	UIIconMap                  UIIcon = "map"
+	UIIconMapSelected          UIIcon = "map_selected"
+	UIIconNodeSettings         UIIcon = "node_settings"
+	UIIconNodeSettingsSelected UIIcon = "node_settings_selected"
+	UIIconAppSettings          UIIcon = "app_settings"
+	UIIconAppSettingsSelected  UIIcon = "app_settings_selected"
+	UIIconConnected            UIIcon = "connected"
+	UIIconDisconnected         UIIcon = "disconnected"
+	UIIconConnecting           UIIcon = "connecting"
+	UIIconPaused               UIIcon = "paused"
+	UIIconNotConfigured        UIIcon = "not_configured"
+	UIIconMapNodeMarker        UIIcon = "map_node_marker"
+	UIIconUpdateAvailable      UIIcon = "update_available"
+	UIIconCloudUpload          UIIcon = "cloud_upload"
+	UIIconCloudDownload        UIIcon = "cloud_download"
+	UIIconLockGreen            UIIcon = "lock_green"
+	UIIconLockYellow           UIIcon = "lock_yellow"
+	UIIconLockRed              UIIcon = "lock_red"
+	UIIconLockRedWarning       UIIcon = "lock_red_warning"
+	UIIconSpeakerMute          UIIcon = "speaker_mute"
+	UIIconBadgePrimary         UIIcon = "badge_primary"
 )
 
 var uiDarkIconResources = map[UIIcon]fyne.Resource{
-	UIIconChats:           fyne.NewStaticResource("resources/ui/dark/chats.svg", uiDarkChats),
-	UIIconNodes:           fyne.NewStaticResource("resources/ui/dark/nodes.svg", uiDarkNodes),
-	UIIconMap:             fyne.NewStaticResource("resources/ui/dark/map.svg", uiDarkMap),
-	UIIconNodeSettings:    fyne.NewStaticResource("resources/ui/dark/node_settings.svg", uiDarkNodeSettings),
-	UIIconAppSettings:     fyne.NewStaticResource("resources/ui/dark/app_settings.svg", uiDarkAppSettings),
-	UIIconConnected:       fyne.NewStaticResource("resources/ui/dark/connected.svg", uiDarkConnected),
-	UIIconDisconnected:    fyne.NewStaticResource("resources/ui/dark/disconnected.svg", uiDarkDisconnected),
-	UIIconConnecting:      fyne.NewStaticResource("resources/ui/dark/connecting.svg", uiDarkConnecting),
+	UIIconChats:                fyne.NewStaticResource("resources/ui/dark/chats.svg", uiDarkChats),
+	UIIconChatsSelected:        fyne.NewStaticResource("resources/ui/dark/chats_selected.svg", uiDarkChatsSelected),
+	UIIconNodes:                fyne.NewStaticResource("resources/ui/dark/nodes.svg", uiDarkNodes),
+	UIIconNodesSelected:        fyne.NewStaticResource("resources/ui/dark/nodes_selected.svg", uiDarkNodesSelected),
+	UIIconMap:                  fyne.NewStaticResource("resources/ui/dark/map.svg", uiDarkMap),
+	UIIconMapSelected:          fyne.NewStaticResource("resources/ui/dark/map_selected.svg", uiDarkMapSelected),
+	UIIconNodeSettings:         fyne.NewStaticResource("resources/ui/dark/node_settings.svg", uiDarkNodeSettings),
+	UIIconNodeSettingsSelected: fyne.NewStaticResource("resources/ui/dark/node_settings_selected.svg", uiDarkNodeSettingsSelected),
+	UIIconAppSettings:          fyne.NewStaticResource("resources/ui/dark/app_settings.svg", uiDarkAppSettings),
+	UIIconAppSettingsSelected:  fyne.NewStaticResource("resources/ui/dark/app_settings_selected.svg", uiDarkAppSettingsSelected),
+	UIIconConnected:            fyne.NewStaticResource("resources/ui/dark/connected.svg", uiDarkConnected),
+	UIIconDisconnected:         fyne.NewStaticResource("resources/ui/dark/disconnected.svg", uiDarkDisconnected),
+	UIIconConnecting:           fyne.NewStaticResource("resources/ui/dark/connecting.svg", uiDarkConnecting),
+	UIIconPaused:               fyne.NewStaticResource("resources/ui/dark/paused.svg", uiDarkPaused),
+	UIIconNotConfigured: RecoloredIcon(
+		fyne.NewStaticResource("resources/ui/dark/disconnected.svg", uiDarkDisconnected),
+		color.NRGBA{R: 0xa2, G: 0xb5, B: 0xca, A: 0xff},
+	),
 	UIIconMapNodeMarker:   fyne.NewStaticResource("resources/ui/dark/map_node_marker.svg", uiDarkMapNodeMarker),
 	UIIconUpdateAvailable: fyne.NewStaticResource("resources/ui/dark/update_available.svg", uiDarkUpdateAvailable),
 	UIIconCloudUpload:     fyne.NewStaticResource("resources/ui/dark/cloud_upload.svg", uiDarkCloudUpload),
@@ -51,14 +72,24 @@ var uiDarkIconResources = map[UIIcon]fyne.Resource{
 }
 
 var uiLightIconResources = map[UIIcon]fyne.Resource{
-	UIIconChats:           fyne.NewStaticResource("resources/ui/light/chats.svg", uiLightChats),
-	UIIconNodes:           fyne.NewStaticResource("resources/ui/light/nodes.svg", uiLightNodes),
-	UIIconMap:             fyne.NewStaticResource("resources/ui/light/map.svg", uiLightMap),
-	UIIconNodeSettings:    fyne.NewStaticResource("resources/ui/light/node_settings.svg", uiLightNodeSettings),
-	UIIconAppSettings:     fyne.NewStaticResource("resources/ui/light/app_settings.svg", uiLightAppSettings),
-	UIIconConnected:       fyne.NewStaticResource("resources/ui/light/connected.svg", uiLightConnected),
-	UIIconDisconnected:    fyne.NewStaticResource("resources/ui/light/disconnected.svg", uiLightDisconnected),
-	UIIconConnecting:      fyne.NewStaticResource("resources/ui/light/connecting.svg", uiLightConnecting),
+	UIIconChats:                fyne.NewStaticResource("resources/ui/light/chats.svg", uiLightChats),
+	UIIconChatsSelected:        fyne.NewStaticResource("resources/ui/light/chats_selected.svg", uiLightChatsSelected),
+	UIIconNodes:                fyne.NewStaticResource("resources/ui/light/nodes.svg", uiLightNodes),
+	UIIconNodesSelected:        fyne.NewStaticResource("resources/ui/light/nodes_selected.svg", uiLightNodesSelected),
+	UIIconMap:                  fyne.NewStaticResource("resources/ui/light/map.svg", uiLightMap),
+	UIIconMapSelected:          fyne.NewStaticResource("resources/ui/light/map_selected.svg", uiLightMapSelected),
+	UIIconNodeSettings:         fyne.NewStaticResource("resources/ui/light/node_settings.svg", uiLightNodeSettings),
+	UIIconNodeSettingsSelected: fyne.NewStaticResource("resources/ui/light/node_settings_selected.svg", uiLightNodeSettingsSelected),
+	UIIconAppSettings:          fyne.NewStaticResource("resources/ui/light/app_settings.svg", uiLightAppSettings),
+	UIIconAppSettingsSelected:  fyne.NewStaticResource("resources/ui/light/app_settings_selected.svg", uiLightAppSettingsSelected),
+	UIIconConnected:            fyne.NewStaticResource("resources/ui/light/connected.svg", uiLightConnected),
+	UIIconDisconnected:         fyne.NewStaticResource("resources/ui/light/disconnected.svg", uiLightDisconnected),
+	UIIconConnecting:           fyne.NewStaticResource("resources/ui/light/connecting.svg", uiLightConnecting),
+	UIIconPaused:               fyne.NewStaticResource("resources/ui/light/paused.svg", uiLightPaused),
+	UIIconNotConfigured: RecoloredIcon(
+		fyne.NewStaticResource("resources/ui/light/disconnected.svg", uiLightDisconnected),
+		color.NRGBA{R: 0x4c, G: 0x64, B: 0x7c, A: 0xff},
+	),
 	UIIconMapNodeMarker:   fyne.NewStaticResource("resources/ui/light/map_node_marker.svg", uiLightMapNodeMarker),
 	UIIconUpdateAvailable: fyne.NewStaticResource("resources/ui/light/update_available.svg", uiLightUpdateAvailable),
 	UIIconCloudUpload:     fyne.NewStaticResource("resources/ui/light/cloud_upload.svg", uiLightCloudUpload),
@@ -69,6 +100,24 @@ var uiLightIconResources = map[UIIcon]fyne.Resource{
 	UIIconLockRedWarning:  fyne.NewStaticResource("resources/ui/light/lock_red_warning.svg", uiLightLockRedWarning),
 	UIIconSpeakerMute:     fyne.NewStaticResource("resources/ui/light/speaker_mute.svg", uiLightSpeakerMute),
 	UIIconBadgePrimary:    fyne.NewStaticResource("resources/ui/light/badge_primary.svg", uiLightBadgePrimary),
+}
+
+var strokeColor = regexp.MustCompile(`stroke="(#[0-9a-fA-F]+|currentColor)"`)
+
+// RecoloredIcon paints a stroke-only icon in an opaque color. Fyne's themed and
+// disabled resources only recolor fills, so they leave such an icon unchanged.
+func RecoloredIcon(icon fyne.Resource, stroke color.Color) fyne.Resource {
+	if icon == nil {
+		return nil
+	}
+	rgb := color.NRGBAModel.Convert(stroke).(color.NRGBA)
+	hex := fmt.Sprintf("%02x%02x%02x", rgb.R, rgb.G, rgb.B)
+
+	// Fyne caches rendered images by name.
+	return fyne.NewStaticResource(
+		"recolored_"+hex+"_"+icon.Name(),
+		strokeColor.ReplaceAll(icon.Content(), []byte(`stroke="#`+hex+`"`)),
+	)
 }
 
 func UIIconResource(icon UIIcon, variant fyne.ThemeVariant) fyne.Resource {

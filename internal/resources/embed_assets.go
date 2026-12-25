@@ -5,6 +5,24 @@ import _ "embed"
 //go:embed logo/logo_text.png
 var logoText []byte
 
+//go:embed ui/dark/chats_selected.svg
+var uiDarkChatsSelected []byte
+
+//go:embed ui/dark/nodes_selected.svg
+var uiDarkNodesSelected []byte
+
+//go:embed ui/dark/map_selected.svg
+var uiDarkMapSelected []byte
+
+//go:embed ui/dark/node_settings_selected.svg
+var uiDarkNodeSettingsSelected []byte
+
+//go:embed ui/dark/app_settings_selected.svg
+var uiDarkAppSettingsSelected []byte
+
+//go:embed ui/dark/paused.svg
+var uiDarkPaused []byte
+
 //go:embed ui/dark/chats.svg
 var uiDarkChats []byte
 
@@ -58,6 +76,24 @@ var uiDarkSpeakerMute []byte
 
 //go:embed ui/dark/badge_primary.svg
 var uiDarkBadgePrimary []byte
+
+//go:embed ui/light/chats_selected.svg
+var uiLightChatsSelected []byte
+
+//go:embed ui/light/nodes_selected.svg
+var uiLightNodesSelected []byte
+
+//go:embed ui/light/map_selected.svg
+var uiLightMapSelected []byte
+
+//go:embed ui/light/node_settings_selected.svg
+var uiLightNodeSettingsSelected []byte
+
+//go:embed ui/light/app_settings_selected.svg
+var uiLightAppSettingsSelected []byte
+
+//go:embed ui/light/paused.svg
+var uiLightPaused []byte
 
 //go:embed ui/light/chats.svg
 var uiLightChats []byte
