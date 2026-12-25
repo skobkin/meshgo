@@ -295,9 +295,15 @@ func TestDescribeError(t *testing.T) {
 		}
 	}
 
-	other := describeError("do it", dbus.Error{Name: errorFailed, Body: []any{"Operation failed with ATT error: 0x0e"}})
 	known := []error{ErrAccessDenied, ErrAdapterOff, ErrDisconnected, ErrNotRunning}
-	if slices.ContainsFunc(known, func(err error) bool { return errors.Is(other, err) }) {
-		t.Errorf("unrelated failure got a specific meaning: %v", other)
+	for _, unrelated := range []dbus.Error{
+		{Name: errorFailed, Body: []any{"Operation failed with ATT error: 0x0e"}},
+		{Name: errorNotPermitted, Body: []any{"Notify acquired"}},
+		{Name: errorNotPermitted, Body: []any{"Write acquired"}},
+	} {
+		other := describeError("do it", unrelated)
+		if slices.ContainsFunc(known, func(err error) bool { return errors.Is(other, err) }) {
+			t.Errorf("unrelated failure got a specific meaning: %v", other)
+		}
 	}
 }

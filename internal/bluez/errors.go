@@ -86,13 +86,25 @@ func describeError(operation string, err error) error {
 		return ErrAdapterOff
 	case isErrorName(err, errorNotConnected):
 		return ErrDisconnected
-	case isErrorName(err, errorNotPermitted, errorNotAuthorized):
+	case isErrorName(err, errorNotPermitted, errorNotAuthorized) && !isAcquired(err):
 		return fmt.Errorf("%s: %w (%w)", operation, ErrAccessDenied, err)
-	case isErrorName(err, errorFailed) && hasATTAccessError(err):
+	case isErrorName(err, errorFailed) && (hasATTAccessError(err) || isKeyMissing(err)):
 		return fmt.Errorf("%s: %w (%w)", operation, ErrAccessDenied, err)
 	default:
 		return fmt.Errorf("%s: %w", operation, err)
 	}
+}
+
+// isAcquired recognizes "Notify acquired" and "Write acquired": another program on
+// this computer holds the characteristic, which says nothing about the pairing.
+func isAcquired(err error) bool {
+	return strings.Contains(err.Error(), " acquired")
+}
+
+// isKeyMissing recognizes a failed connection to a paired device that has forgotten
+// the pairing. BlueZ encrypts such a connection before Connect returns.
+func isKeyMissing(err error) bool {
+	return strings.Contains(err.Error(), "connection-key-missing")
 }
 
 func hasATTAccessError(err error) bool {

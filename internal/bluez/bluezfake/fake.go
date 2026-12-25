@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -59,6 +60,8 @@ type Node struct {
 	Unreachable bool
 	// ConnectHangs makes Connect wait until it is aborted by Disconnect.
 	ConnectHangs bool
+	// DisconnectDelay is how long BlueZ waits before it disconnects.
+	DisconnectDelay time.Duration
 	// Refuse makes the node refuse to give access to its data.
 	Refuse bool
 	// OnWrite returns the frames the node sends in reply to a write.
@@ -69,6 +72,7 @@ type Node struct {
 	path    dbus.ObjectPath
 	pending [][]byte
 	abort   chan struct{}
+	closing bool // BlueZ is going to close the connection
 }
 
 // RequireDaemon skips the test if there is no dbus-daemon. In CI it must exist.
@@ -329,6 +333,7 @@ func (s *Service) disconnect(node *Node) {
 	s.mu.Lock()
 	close(node.abort)
 	node.abort = make(chan struct{})
+	node.closing = false
 	s.mu.Unlock()
 	s.setProperty(node.path, deviceIface, "ServicesResolved", false)
 	s.setProperty(node.path, deviceIface, "Connected", false)
@@ -442,6 +447,15 @@ func (m deviceMethods) Connect() *dbus.Error {
 
 		return bluezError("Failed", "le-connection-abort-by-local")
 	}
+	if m.node.ForgotPairing && m.node.paired() {
+		return bluezError("Failed", "br-connection-key-missing")
+	}
+	m.s.mu.Lock()
+	closing := m.node.closing
+	m.s.mu.Unlock()
+	if closing {
+		m.s.count("Connect while closing")
+	}
 	m.s.connect(m.node)
 
 	return nil
@@ -449,6 +463,7 @@ func (m deviceMethods) Connect() *dbus.Error {
 
 func (m deviceMethods) Disconnect() *dbus.Error {
 	m.s.count("Disconnect")
+	time.Sleep(m.node.DisconnectDelay)
 	m.s.disconnect(m.node)
 
 	return nil

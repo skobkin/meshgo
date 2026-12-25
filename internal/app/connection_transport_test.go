@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -208,8 +209,8 @@ func TestConnectionTransportClosesTransportReplacedWhileConnecting(t *testing.T)
 		}
 		old.closes = 0
 	}
-	if err := tr.Connect(t.Context()); err == nil {
-		t.Fatal("expected an error for a replaced transport")
+	if err := tr.Connect(t.Context()); !errors.Is(err, transport.ErrReplaced) {
+		t.Fatalf("unexpected error for a replaced transport: %v", err)
 	}
 	if old.closes != 1 {
 		t.Fatalf("replaced transport closed %d times after connecting, want 1", old.closes)

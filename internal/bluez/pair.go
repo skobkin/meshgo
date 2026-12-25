@@ -127,7 +127,8 @@ func pairError(ctx context.Context, err error, agent *agent) error {
 		return fmt.Errorf("%w (%w)", ErrPairingRejected, err)
 	case requested:
 		return ErrPairingTimeout
-	case ctx.Err() != nil, isErrorName(err, errorAttemptFailed):
+	case ctx.Err() != nil, isErrorName(err, errorAttemptFailed, errorFailed):
+		// BlueZ reports a lost connection as Failed, and a refused pairing by other names.
 		return fmt.Errorf("the node doesn't respond to pairing: check that it is on and in range (%w)", err)
 	case isErrorName(err, errorInProgress):
 		return describeError("pair with the node", err)

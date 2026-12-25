@@ -27,8 +27,13 @@ type NodePairing struct {
 	PairedWithPIN    bool
 	PairedWithoutPIN bool
 
-	// RejectsPairing makes the node refuse to pair before a PIN is requested.
+	// RejectsPairing makes the node refuse to pair before a PIN is requested. The
+	// connection stays open, but BlueZ is going to close it.
 	RejectsPairing bool
+	// PairLosesConnection makes the connection fail before pairing starts.
+	PairLosesConnection bool
+	// ForgotPairing makes the node reject connections with the existing pairing.
+	ForgotPairing bool
 	// PairNeverReplies makes a successful Pair call hang.
 	PairNeverReplies bool
 	// PasskeyTimeout makes BlueZ stop waiting for the PIN. Zero means never.
@@ -80,7 +85,15 @@ func (m deviceMethods) Pair(sender dbus.Sender) *dbus.Error {
 	if m.s.Flag(m.node, "Connected") {
 		m.s.count("Pair while connected")
 	}
+	if m.node.PairLosesConnection {
+		return bluezError("Failed", "Software caused connection abort")
+	}
 	if m.node.RejectsPairing {
+		m.s.connect(m.node)
+		m.s.mu.Lock()
+		m.node.closing = true
+		m.s.mu.Unlock()
+
 		return bluezError("AuthenticationFailed", "Authentication Failed")
 	}
 
@@ -175,7 +188,7 @@ func (m adapterMethods) RemoveDevice(path dbus.ObjectPath) *dbus.Error {
 		return nil
 	}
 	m.s.mu.Lock()
-	node.PairedWithPIN, node.PairedWithoutPIN = false, false
+	node.PairedWithPIN, node.PairedWithoutPIN, node.ForgotPairing = false, false, false
 	m.s.mu.Unlock()
 	m.s.disconnect(node)
 	m.s.removeObject(path)

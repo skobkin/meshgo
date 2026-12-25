@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -117,7 +116,7 @@ func (t *SwitchableTransport) Connect(ctx context.Context) error {
 		// it before it started to connect.
 		_ = tr.Close()
 
-		return errors.New("connection settings have changed")
+		return transport.ErrReplaced
 	}
 
 	return err

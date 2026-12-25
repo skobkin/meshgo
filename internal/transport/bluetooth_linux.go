@@ -208,7 +208,9 @@ func (d *bluezDialer) pair(ctx context.Context, device *bluez.Device, state blue
 		// finds that out.
 		d.logger.Info("pairing is not available, connecting without it", "error", err)
 
-		return nil
+		// BlueZ may keep the connection for a while after a refused pairing and close it
+		// later, so don't build on it.
+		return runWithTimeout(ctx, d.limits.connect, device.Disconnect)
 	case errors.Is(err, ErrPairingNeeded), errors.Is(err, ErrPairingCanceled),
 		errors.Is(err, bluez.ErrPairingRejected), errors.Is(err, bluez.ErrPairingTimeout):
 		return &UserActionError{Err: err}

@@ -198,6 +198,10 @@ func TestBluezTransportPairing(t *testing.T) {
 			prompter: fakePrompter{passkey: passkey}, wantPause: true, forgets: 1,
 		},
 		{
+			name: "pairing forgotten by the node is replaced", pairing: bluezfake.NodePairing{PIN: pin, PairedWithPIN: true, ForgotPairing: true},
+			prompter: fakePrompter{passkey: passkey}, passkeys: 1, forgets: 1,
+		},
+		{
 			name: "one lost connection is not blamed on the pairing", pairing: bluezfake.NodePairing{PIN: pin, PairedWithPIN: true, DropsOnRead: true},
 			want: nil, forgets: 0,
 		},
@@ -245,6 +249,9 @@ func TestBluezTransportPairing(t *testing.T) {
 			if service.Calls("Pair while connected") != 0 {
 				t.Fatal("pairing was started over an open connection")
 			}
+			if service.Calls("Connect while closing") != 0 {
+				t.Fatal("reused a connection that BlueZ is going to close")
+			}
 			if service.Flag(node, "Connected") != success {
 				t.Fatalf("node connected: %t, want %t", !success, success)
 			}
@@ -256,6 +263,38 @@ func TestBluezTransportPairing(t *testing.T) {
 				_ = tr.Close()
 			}
 		})
+	}
+}
+
+func TestBluezTransportCloseWaitsForSlowDisconnect(t *testing.T) {
+	service := bluezfake.Start(t)
+	node := newBluezNode()
+	node.DisconnectDelay = 2500 * time.Millisecond
+	service.AddNode(node)
+	tr := newBluezTransport(defaultBluezLimits)
+	if err := tr.Connect(t.Context()); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	if err := tr.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if service.Flag(node, "Connected") {
+		t.Fatal("the node is still connected after close")
+	}
+}
+
+func TestBluezTransportDoesNotSkipPairingAfterLostConnection(t *testing.T) {
+	service := bluezfake.Start(t)
+	node := newBluezNode()
+	node.PIN, node.PairLosesConnection = "123456", true
+	service.AddNode(node)
+
+	err := newBluezTransport(defaultBluezLimits).Connect(t.Context())
+	if userAction := new(UserActionError); err == nil || errors.As(err, &userAction) {
+		t.Fatalf("got error %v, want one that allows another attempt", err)
+	}
+	if service.Calls("Connect") != 0 {
+		t.Fatal("connected without pairing")
 	}
 }
 

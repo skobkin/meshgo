@@ -1,6 +1,13 @@
 package transport
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrReplaced means that the transport was replaced while it was connecting, so
+// connecting again right away uses the new one.
+var ErrReplaced = errors.New("connection settings have changed")
 
 // Transport is the common framed I/O contract for transport implementations.
 type Transport interface {

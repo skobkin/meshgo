@@ -191,6 +191,13 @@ func (s *Service) runTransport(ctx context.Context) {
 
 		s.publishConnStatus(busmsg.ConnectionStateConnecting, nil)
 		if err := s.connect(ctx); err != nil {
+			if errors.Is(err, transport.ErrReplaced) {
+				// RetryNow has no effect if the canceled attempt outlasts the change.
+				s.logger.Info("connection settings have changed, connecting again")
+				backoff = initialRetryDelay
+
+				continue
+			}
 			if userAction := new(transport.UserActionError); errors.As(err, &userAction) {
 				s.logger.Warn("transport connect needs the user, pausing", "error", err)
 				s.publishPaused(err)

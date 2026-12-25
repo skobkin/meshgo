@@ -194,6 +194,23 @@ func TestServicePausesUntilTheUserActs(t *testing.T) {
 	}
 }
 
+func TestServiceConnectsAtOnceAfterTransportIsReplaced(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		messageBus := bus.New(slog.New(slog.DiscardHandler))
+		defer messageBus.Close()
+		tr := &scriptedTransport{results: []error{transport.ErrReplaced}}
+		go NewService(slog.New(slog.DiscardHandler), messageBus, tr, nil).runTransport(ctx)
+		// Time stands still here, so any delay would block the second attempt.
+		synctest.Wait()
+		if calls := tr.calls.Load(); calls != 2 {
+			t.Fatalf("connected %d times, want 2", calls)
+		}
+		cancel()
+		synctest.Wait()
+	})
+}
+
 // canceledTransport fails like a pairing that the user has canceled, while a
 // RetryNow for the same attempt arrives late.
 type canceledTransport struct {
