@@ -43,5 +43,5 @@ func handleNodeTracerouteAction(window fyne.Window, dep RuntimeDependencies, nod
 		return
 	}
 
-	tracerouteShowModal(window, dep.Data.Bus, dep.Data.NodeStore, node, initial)
+	tracerouteShowModal(window, dep.Data.Bus, dep.Data.NodeStore, localNodeIDValue(dep.Data.LocalNodeID), node, initial)
 }

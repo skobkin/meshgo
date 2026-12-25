@@ -17,6 +17,9 @@ import (
 const (
 	tracerouteCooldownWindow        = 30 * time.Second
 	DefaultTracerouteRequestTimeout = 60 * time.Second
+	// TracerouteTimeoutMessage is the error of an update with no more specific cause
+	// than the timeout.
+	TracerouteTimeoutMessage = "traceroute request timed out"
 )
 
 // TracerouteTarget identifies which node should be traced.
@@ -219,7 +222,7 @@ func (s *TracerouteService) watchTimeout(ctx context.Context, requestID uint32) 
 	pending.updatedAt = now
 	s.mu.Unlock()
 
-	update := toTracerouteUpdate(requestID, pending, busmsg.TracerouteStatusTimedOut, "traceroute request timed out", now)
+	update := toTracerouteUpdate(requestID, pending, busmsg.TracerouteStatusTimedOut, TracerouteTimeoutMessage, now)
 	s.bus.Publish(bus.TopicTracerouteUpdate, update)
 	s.logger.Warn("traceroute timed out", "request_id", requestID, "target_node_id", pending.targetNodeID)
 }

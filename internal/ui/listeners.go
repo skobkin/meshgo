@@ -89,24 +89,78 @@ func listenNodeStoreChangesOn(messageBus bus.MessageBus, schedule func(func()), 
 		return func() {}
 	}
 
-	sub := messageBus.Subscribe(bus.TopicNodeStoreChanged)
-	var pending, stopped, closed atomic.Bool
+	var pending, stopped atomic.Bool
 
-	// The loop must keep draining and never wait for the UI thread: a full
-	// subscriber blocks the bus broker, and with it any UI-thread Subscribe call.
+	return drainTopic(messageBus, bus.TopicNodeStoreChanged, &stopped, func(any) {
+		if !pending.CompareAndSwap(false, true) {
+			return
+		}
+		schedule(func() {
+			// Cleared before the call so that a later change schedules another one.
+			pending.Store(false)
+			if !stopped.Load() {
+				onChange()
+			}
+		})
+	})
+}
+
+// listenTracerouteUpdates calls onUpdate on the UI thread for every update of one
+// request, in the order they arrive: unlike node store notifications they can't
+// be merged, because the last one must not be lost. The subscription exists when
+// this returns.
+//
+// stop behaves like the one of listenNodeStoreChanges.
+func listenTracerouteUpdates(
+	messageBus bus.MessageBus,
+	requestID uint32,
+	onUpdate func(busmsg.TracerouteUpdate),
+) (stop func()) {
+	return listenTracerouteUpdatesOn(messageBus, scheduleOnUI, requestID, onUpdate)
+}
+
+// listenTracerouteUpdatesOn is listenTracerouteUpdates with a replaceable UI scheduler.
+func listenTracerouteUpdatesOn(
+	messageBus bus.MessageBus,
+	schedule func(func()),
+	requestID uint32,
+	onUpdate func(busmsg.TracerouteUpdate),
+) (stop func()) {
+	if messageBus == nil || onUpdate == nil {
+		return func() {}
+	}
+
+	var stopped atomic.Bool
+
+	return drainTopic(messageBus, bus.TopicTracerouteUpdate, &stopped, func(raw any) {
+		update, ok := raw.(busmsg.TracerouteUpdate)
+		if !ok || update.RequestID != requestID {
+			return
+		}
+		schedule(func() {
+			if !stopped.Load() {
+				onUpdate(update)
+			}
+		})
+	})
+}
+
+// drainTopic subscribes to a topic and passes its messages to handle on a
+// goroutine of its own until the subscription is stopped. stop sets stopped,
+// doesn't block and may be called more than once, also after the bus closed.
+//
+// handle must never wait for the UI thread: a full subscriber blocks the bus
+// broker, and with it any UI-thread Subscribe call.
+func drainTopic(messageBus bus.MessageBus, topic string, stopped *atomic.Bool, handle func(any)) (stop func()) {
+	sub := messageBus.Subscribe(topic)
+	var closed atomic.Bool
+
 	go func() {
 		defer closed.Store(true)
-		for range sub {
-			if stopped.Load() || !pending.CompareAndSwap(false, true) {
-				continue
+		for raw := range sub {
+			if !stopped.Load() {
+				handle(raw)
 			}
-			schedule(func() {
-				// Cleared before the call so that a later change schedules another one.
-				pending.Store(false)
-				if !stopped.Load() {
-					onChange()
-				}
-			})
 		}
 	}()
 
@@ -118,7 +172,7 @@ func listenNodeStoreChangesOn(messageBus bus.MessageBus, schedule func(func()), 
 			// Unsubscribe blocks forever on a closed bus, and the drain loop above
 			// has to run until the broker closes the channel.
 			if !closed.Load() {
-				go messageBus.Unsubscribe(sub, bus.TopicNodeStoreChanged)
+				go messageBus.Unsubscribe(sub, topic)
 			}
 		})
 	}

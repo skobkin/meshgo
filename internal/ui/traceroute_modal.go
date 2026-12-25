@@ -1,15 +1,14 @@
 package ui
 
 import (
-	"cmp"
 	"fmt"
+	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/app"
@@ -18,12 +17,35 @@ import (
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
 
-const tracerouteWaitingText = "Waiting for route data..."
+const (
+	tracerouteDialogWidth  = 740
+	tracerouteDialogHeight = 520
+
+	tracerouteTitleText        = "Traceroute"
+	tracerouteCopyText         = "Copy results"
+	tracerouteCloseText        = "Close"
+	tracerouteWaitingReplyText = "Waiting for a reply…"
+	tracerouteNoRouteText      = "No route received"
+)
+
+// tracerouteTickInterval is how often the running time is redrawn. Tests shorten it.
+var tracerouteTickInterval = time.Second
+
+// tracerouteErrorExplanations explains the routing errors a user can act on.
+var tracerouteErrorExplanations = map[string]string{
+	"NO_ROUTE":            "Your node has no route to the destination",
+	"MAX_RETRANSMIT":      "No acknowledgement after all retries",
+	"NO_CHANNEL":          "No shared channel with this node, check the channel settings",
+	"NO_RESPONSE":         "The node got the request but doesn't answer traceroutes",
+	"DUTY_CYCLE_LIMIT":    "Duty cycle limit reached, your node can't send right now",
+	"RATE_LIMIT_EXCEEDED": "Too many requests, wait a while before trying again",
+}
 
 func showTracerouteModal(
 	window fyne.Window,
 	messageBus bus.MessageBus,
 	nodeStore *domain.NodeStore,
+	localNodeID string,
 	targetNode domain.Node,
 	initial busmsg.TracerouteUpdate,
 ) {
@@ -31,161 +53,258 @@ func showTracerouteModal(
 		return
 	}
 
-	title := widget.NewLabelWithStyle(
-		nodeDisplayName(targetNode),
-		fyne.TextAlignLeading,
-		fyne.TextStyle{Bold: true},
-	)
-	elapsed := widget.NewLabelWithStyle("", fyne.TextAlignTrailing, fyne.TextStyle{})
-	status := widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
-	status.Truncation = fyne.TextTruncateEllipsis
-	progress := widget.NewProgressBar()
-	progress.SetValue(0)
-	errorLabel := widget.NewLabel("")
-	errorLabel.Wrapping = fyne.TextWrapWord
-	errorLabel.Hide()
-
-	forwardHeader := widget.NewLabelWithStyle("Route traced toward destination:", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	forwardPath := widget.NewLabel("")
-	forwardPath.TextStyle = fyne.TextStyle{Monospace: true}
-	forwardPath.Wrapping = fyne.TextWrapWord
-
-	returnHeader := widget.NewLabelWithStyle("Route traced back to us:", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	returnPath := widget.NewLabel("")
-	returnPath.TextStyle = fyne.TextStyle{Monospace: true}
-	returnPath.Wrapping = fyne.TextWrapWord
-
-	var copyText string
-	copyButton := widget.NewButton("Copy", func() {
-		currentApp := fyne.CurrentApp()
-		if currentApp == nil || currentApp.Clipboard() == nil {
-			return
-		}
-		currentApp.Clipboard().SetContent(copyText)
-	})
-	copyButton.Disable()
-
-	titleRow := container.NewBorder(nil, nil, title, elapsed, status)
-	forwardRow := container.NewHBox(forwardHeader, layout.NewSpacer(), copyButton)
-
-	content := container.NewVBox(
-		titleRow,
-		progress,
-		errorLabel,
-		forwardRow,
-		forwardPath,
-		layout.NewSpacer(),
-		returnHeader,
-		returnPath,
-	)
-	scroll := container.NewVScroll(content)
-	scroll.SetMinSize(fyne.NewSize(680, 420))
-
 	var modal *widget.PopUp
-	stopCh := make(chan struct{})
-	var stopOnce sync.Once
-	var sub bus.Subscription
-	current := initial
-
-	stop := func() {
-		stopOnce.Do(func() {
-			close(stopCh)
-			if messageBus != nil && sub != nil {
-				messageBus.Unsubscribe(sub, bus.TopicTracerouteUpdate)
-			}
-			if modal != nil {
-				modal.Hide()
-			}
-		})
-	}
-
-	closeButton := widget.NewButton("Close", stop)
-	content.Add(closeButton)
-
-	refresh := func(now time.Time) {
-		status.SetText(tracerouteStatusText(current))
-		elapsedDuration := tracerouteElapsedDuration(current, now)
-		elapsed.SetText(fmt.Sprintf("Elapsed: %.1f s", float64(elapsedDuration.Milliseconds())/1000))
-
-		progress.SetValue(tracerouteProgressValue(current, elapsedDuration))
-
-		if strings.TrimSpace(current.Error) != "" {
-			errorLabel.SetText(current.Error)
-			errorLabel.Show()
-		} else {
-			errorLabel.SetText("")
-			errorLabel.Hide()
-		}
-
-		forwardText := formatTraceroutePath(current.ForwardRoute, current.ForwardSNR, nodeStore)
-		returnText := formatTraceroutePath(current.ReturnRoute, current.ReturnSNR, nodeStore)
-		forwardPath.SetText(cmp.Or(forwardText, tracerouteWaitingText))
-		returnPath.SetText(cmp.Or(returnText, tracerouteWaitingText))
-
-		copyText = formatTracerouteResults(current, nodeStore)
-		if isTracerouteCopyAvailable(current.Status) {
-			copyButton.Enable()
-		} else {
-			copyButton.Disable()
-		}
-	}
-
-	refresh(time.Now())
-
-	if messageBus != nil {
-		sub = messageBus.Subscribe(bus.TopicTracerouteUpdate)
-		go func() {
-			for {
-				select {
-				case <-stopCh:
-					return
-				case raw, ok := <-sub:
-					if !ok {
-						return
-					}
-					update, ok := raw.(busmsg.TracerouteUpdate)
-					if !ok || update.RequestID != initial.RequestID {
-						continue
-					}
-					fyne.Do(func() {
-						current = update
-						refresh(time.Now())
-					})
-				}
-			}
-		}()
-	}
-
-	go func() {
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-stopCh:
-				return
-			case <-ticker.C:
-				fyne.Do(func() {
-					if !isTracerouteRunning(current.Status) {
-						return
-					}
-					refresh(time.Now())
-				})
-			}
-		}
-	}()
-
-	modal = widget.NewModalPopUp(container.NewPadded(scroll), window.Canvas())
-	modal.Resize(fyne.NewSize(740, 520))
+	dialog := newTracerouteDialog(messageBus, nodeStore, localNodeID, targetNode, initial, time.Now, func() {
+		modal.Hide()
+	})
+	modal = widget.NewModalPopUp(dialog.frame, window.Canvas())
+	modal.Resize(fyne.NewSize(tracerouteDialogWidth, tracerouteDialogHeight))
 	modal.Show()
 }
 
-func tracerouteStatusText(update busmsg.TracerouteUpdate) string {
-	switch update.Status {
-	case busmsg.TracerouteStatusStarted:
-		return "Started"
-	case busmsg.TracerouteStatusProgress:
-		return "Waiting"
+// tracerouteDialog is the state of one open Traceroute dialog. All its methods
+// run on the UI thread.
+type tracerouteDialog struct {
+	nodeStore   *domain.NodeStore
+	localNodeID string
+	target      domain.Node
+	now         func() time.Time
+	onClose     func()
+
+	update busmsg.TracerouteUpdate
+	closed bool
+	// centered is set once a diagram wider than its area was scrolled to the
+	// middle; from then on the scroll position is the user's.
+	centered bool
+	// done ends the ticker goroutine, which closes tickerDone on its way out.
+	done, tickerDone chan struct{}
+	stopListeners    []func()
+
+	frame   *tracerouteDialogFrame
+	diagram *tracerouteDiagram
+	scroll  *container.Scroll
+	tracerouteDialogParts
+}
+
+// newTracerouteDialog subscribes to updates and builds the content, which is
+// dialog.frame. onClose is called once, when the dialog closes.
+func newTracerouteDialog(
+	messageBus bus.MessageBus,
+	nodeStore *domain.NodeStore,
+	localNodeID string,
+	targetNode domain.Node,
+	initial busmsg.TracerouteUpdate,
+	now func() time.Time,
+	onClose func(),
+) *tracerouteDialog {
+	d := &tracerouteDialog{
+		nodeStore:   nodeStore,
+		localNodeID: localNodeID,
+		target:      targetNode,
+		now:         now,
+		onClose:     onClose,
+		update:      initial,
+		done:        make(chan struct{}),
+		tickerDone:  make(chan struct{}),
+	}
+	d.stopListeners = []func(){
+		listenTracerouteUpdates(messageBus, initial.RequestID, d.applyUpdate),
+		listenNodeStoreChanges(messageBus, d.refreshNodes),
+	}
+
+	d.diagram = newTracerouteDiagram(nodeStore, nil, d.scrollToCard)
+	d.scroll = container.NewScroll(d.diagram)
+	d.tracerouteDialogParts = newTracerouteDialogParts(d.copyResults, d.close)
+	d.frame = newTracerouteDialogFrame(d)
+	d.showGraph()
+	d.showState()
+
+	schedule, interval := scheduleOnUI, tracerouteTickInterval
+	go func() {
+		defer close(d.tickerDone)
+		d.runTicker(interval, schedule)
+	}()
+
+	return d
+}
+
+// runTicker schedules a tick at every interval until the dialog closes.
+func (d *tracerouteDialog) runTicker(interval time.Duration, schedule func(func())) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-d.done:
+			return
+		case <-ticker.C:
+			schedule(d.tick)
+		}
+	}
+}
+
+// tick advances the clock of a running trace and touches nothing else.
+func (d *tracerouteDialog) tick() {
+	if d.closed || isTracerouteFinished(d.update.Status) {
+		return
+	}
+	d.elapsed.Text = tracerouteElapsedText(d.update, d.now())
+	d.elapsed.Refresh()
+}
+
+// applyUpdate shows a newer state of the trace. A finished one is final.
+func (d *tracerouteDialog) applyUpdate(update busmsg.TracerouteUpdate) {
+	if d.closed || update.RequestID != d.update.RequestID || isTracerouteFinished(d.update.Status) {
+		return
+	}
+	routesChanged := !sameTracerouteRoutes(d.update, update)
+	d.update = update
+	if routesChanged {
+		d.showGraph()
+	}
+	d.showState()
+}
+
+func (d *tracerouteDialog) refreshNodes() {
+	if d.closed {
+		return
+	}
+	d.diagram.RefreshNodes()
+	if d.targetName() != d.shownTarget {
+		d.showState()
+	}
+}
+
+// showGraph rebuilds the diagram. The scroll position stays, as far as the new
+// content allows.
+func (d *tracerouteDialog) showGraph() {
+	d.diagram.SetGraph(buildTracerouteGraph(d.update, d.localNodeID))
+	d.scroll.Refresh()
+}
+
+// showState brings everything around the diagram up to date.
+func (d *tracerouteDialog) showState() {
+	finished := isTracerouteFinished(d.update.Status)
+	hasRoute := len(d.update.ForwardRoute) > 0 || len(d.update.ReturnRoute) > 0
+
+	d.shownTarget = d.targetName()
+	d.status.Text = tracerouteStatusText(d.update.Status)
+	d.elapsed.Text = tracerouteElapsedText(d.update, d.now())
+	setTracerouteVisible(d.statusIcon, d.update.Status == busmsg.TracerouteStatusCompleted)
+
+	if finished {
+		d.spinner.Stop()
+		d.copyButton.Enable()
+	} else {
+		d.spinner.Start()
+		d.copyButton.Disable()
+	}
+	setTracerouteVisible(d.spinner, !finished)
+
+	message := tracerouteErrorText(d.update.Error)
+	d.errorLabel.SetText(message)
+	setTracerouteVisible(d.errorScroll, message != "")
+
+	for direction := range d.legend {
+		route := d.update.ForwardRoute
+		if tracerouteDirection(direction) == tracerouteReturn {
+			route = d.update.ReturnRoute
+		}
+		d.legend[direction].show(tracerouteDirection(direction), route, hasRoute, finished)
+	}
+
+	setTracerouteVisible(d.scroll, hasRoute)
+	setTracerouteVisible(d.messageTitle, !hasRoute)
+	setTracerouteVisible(d.messageDetail, !hasRoute && !finished)
+	d.messageTitle.Text = tracerouteWaitingReplyText
+	if finished {
+		d.messageTitle.Text = tracerouteNoRouteText
+	}
+
+	d.frame.Refresh()
+}
+
+func (d *tracerouteDialog) targetName() string {
+	if d.nodeStore != nil {
+		if node, ok := d.nodeStore.Get(d.target.NodeID); ok {
+			return nodeDisplayName(node)
+		}
+	}
+
+	return nodeDisplayName(d.target)
+}
+
+// centerDiagram shows the middle of a diagram that is wider than its area, the
+// first time there is one. A diagram that fits has no position to keep.
+func (d *tracerouteDialog) centerDiagram() {
+	width := d.scroll.Size().Width
+	overflow := d.diagram.MinSize().Width - width
+	if d.centered || width <= 0 || overflow <= 0 {
+		return
+	}
+	d.centered = true
+	d.scroll.ScrollToOffset(fyne.NewPos(overflow/2, d.scroll.Offset.Y))
+}
+
+// scrollToCard scrolls as little as needed to show a card of the diagram.
+func (d *tracerouteDialog) scrollToCard(position fyne.Position, size fyne.Size) {
+	view := d.scroll.Size()
+	d.scroll.ScrollToOffset(fyne.NewPos(
+		scrollTracerouteAxis(d.scroll.Offset.X, position.X, size.Width, view.Width),
+		scrollTracerouteAxis(d.scroll.Offset.Y, position.Y, size.Height, view.Height),
+	))
+}
+
+func scrollTracerouteAxis(offset, start, length, view float32) float32 {
+	// Keeps the card's border off the edge.
+	margin := theme.Padding()
+
+	return max(min(offset, start-margin), start+length+margin-view, 0)
+}
+
+func (d *tracerouteDialog) copyResults() {
+	if err := copyTextToClipboard(formatTracerouteResults(d.update, d.nodeStore)); err != nil {
+		appLogger.Warn("failed to copy traceroute results", "request_id", d.update.RequestID, "error", err)
+	}
+}
+
+// close releases the timer, the subscriptions and the animation.
+func (d *tracerouteDialog) close() {
+	if d.closed {
+		return
+	}
+	d.closed = true
+	close(d.done)
+	for _, stop := range d.stopListeners {
+		stop()
+	}
+	d.spinner.Stop()
+	if d.onClose != nil {
+		d.onClose()
+	}
+}
+
+func setTracerouteVisible(object fyne.CanvasObject, visible bool) {
+	if visible {
+		object.Show()
+	} else {
+		object.Hide()
+	}
+}
+
+func sameTracerouteRoutes(a, b busmsg.TracerouteUpdate) bool {
+	return slices.Equal(a.ForwardRoute, b.ForwardRoute) && slices.Equal(a.ForwardSNR, b.ForwardSNR) &&
+		slices.Equal(a.ReturnRoute, b.ReturnRoute) && slices.Equal(a.ReturnSNR, b.ReturnSNR)
+}
+
+func isTracerouteFinished(status busmsg.TracerouteStatus) bool {
+	return status == busmsg.TracerouteStatusCompleted ||
+		status == busmsg.TracerouteStatusFailed ||
+		status == busmsg.TracerouteStatusTimedOut
+}
+
+func tracerouteStatusText(status busmsg.TracerouteStatus) string {
+	switch status {
 	case busmsg.TracerouteStatusCompleted:
 		return "Complete"
 	case busmsg.TracerouteStatusFailed:
@@ -193,43 +312,30 @@ func tracerouteStatusText(update busmsg.TracerouteUpdate) string {
 	case busmsg.TracerouteStatusTimedOut:
 		return "Timed out"
 	default:
-		return "Update"
+		return "Waiting"
 	}
 }
 
-func isTracerouteRunning(status busmsg.TracerouteStatus) bool {
-	return status == busmsg.TracerouteStatusStarted || status == busmsg.TracerouteStatusProgress
+// tracerouteElapsedText shows the time against the timeout while running, and the
+// final duration afterwards.
+func tracerouteElapsedText(update busmsg.TracerouteUpdate, now time.Time) string {
+	if isTracerouteFinished(update.Status) {
+		return fmt.Sprintf("%.1f s", max(update.UpdatedAt.Sub(update.StartedAt), 0).Seconds())
+	}
+	elapsed := min(max(now.Sub(update.StartedAt), 0), app.DefaultTracerouteRequestTimeout)
+
+	return fmt.Sprintf("%d / %d s", int(elapsed.Seconds()), int(app.DefaultTracerouteRequestTimeout.Seconds()))
 }
 
-func tracerouteElapsedDuration(update busmsg.TracerouteUpdate, now time.Time) time.Duration {
-	elapsedDuration := update.UpdatedAt.Sub(update.StartedAt)
-	if isTracerouteRunning(update.Status) {
-		elapsedDuration = now.Sub(update.StartedAt)
+// tracerouteErrorText is empty when there is nothing to add to the status.
+func tracerouteErrorText(reason string) string {
+	reason = strings.TrimSpace(reason)
+	if reason == app.TracerouteTimeoutMessage {
+		return ""
 	}
-	if elapsedDuration < 0 {
-		return 0
-	}
-
-	return elapsedDuration
-}
-
-func tracerouteProgressValue(update busmsg.TracerouteUpdate, elapsedDuration time.Duration) float64 {
-	if update.Status == busmsg.TracerouteStatusCompleted {
-		return 1
-	}
-	progressRatio := elapsedDuration.Seconds() / app.DefaultTracerouteRequestTimeout.Seconds()
-	if progressRatio < 0 {
-		return 0
-	}
-	if progressRatio > 1 {
-		return 1
+	if explanation, ok := tracerouteErrorExplanations[reason]; ok {
+		return fmt.Sprintf("%s (%s)", explanation, reason)
 	}
 
-	return progressRatio
-}
-
-func isTracerouteCopyAvailable(status busmsg.TracerouteStatus) bool {
-	return status == busmsg.TracerouteStatusCompleted ||
-		status == busmsg.TracerouteStatusFailed ||
-		status == busmsg.TracerouteStatusTimedOut
+	return reason
 }

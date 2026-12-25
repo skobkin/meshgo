@@ -137,6 +137,7 @@ func TestHandleNodeTracerouteAction_SuccessShowsModal(t *testing.T) {
 		gotWindow fyne.Window,
 		_ bus.MessageBus,
 		gotNodeStore *domain.NodeStore,
+		gotLocalID string,
 		gotNode domain.Node,
 		gotInitial busmsg.TracerouteUpdate,
 	) {
@@ -146,6 +147,9 @@ func TestHandleNodeTracerouteAction_SuccessShowsModal(t *testing.T) {
 		}
 		if gotNodeStore != nodeStore {
 			t.Fatalf("unexpected node store passed to modal")
+		}
+		if gotLocalID != "!00000001" {
+			t.Fatalf("unexpected local node id passed to modal: %q", gotLocalID)
 		}
 		if gotNode.NodeID != node.NodeID {
 			t.Fatalf("unexpected node passed to modal: %q", gotNode.NodeID)
@@ -160,7 +164,8 @@ func TestHandleNodeTracerouteAction_SuccessShowsModal(t *testing.T) {
 
 	handleNodeTracerouteAction(window, RuntimeDependencies{
 		Data: DataDependencies{
-			NodeStore: nodeStore,
+			NodeStore:   nodeStore,
+			LocalNodeID: func() string { return "!00000001" },
 		},
 		Actions: ActionDependencies{
 			Traceroute: spy,
