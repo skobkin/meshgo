@@ -85,6 +85,12 @@ func TestMainViewTabsFitDefaultWindow(t *testing.T) {
 		},
 		fyneupdate.SelfUpdate{},
 	)
+	for _, tab := range view.rightStack.Objects {
+		if mapTab, ok := tab.(*mapTabWidget); ok {
+			// Opening the tab must not download map tiles in the background.
+			mapTab.loadingEnabled = false
+		}
+	}
 	content := view.content()
 	window.SetContent(content)
 
