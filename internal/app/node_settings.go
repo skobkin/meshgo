@@ -26,6 +26,12 @@ type adminSender interface {
 	SendAdmin(to uint32, channel uint32, wantResponse bool, payload *generated.AdminMessage) (string, error)
 }
 
+// fullConfigRequester is an adminSender which can also ask the node for its data
+// again. The call must not wait.
+type fullConfigRequester interface {
+	RequestFullConfig()
+}
+
 // NodeSettingsService exchanges admin messages with a connected node.
 type NodeSettingsService struct {
 	bus            bus.MessageBus
@@ -69,6 +75,14 @@ func (s *NodeSettingsService) beginSave() (func(), error) {
 		s.saveInFlight = false
 		s.saveInFlightMu.Unlock()
 	}, nil
+}
+
+// reloadChannels has the node's channels read again after a write. It doesn't
+// wait, because the node may be rebooting and the save is over either way.
+func (s *NodeSettingsService) reloadChannels() {
+	if requester, ok := s.radio.(fullConfigRequester); ok {
+		requester.RequestFullConfig()
+	}
 }
 
 // sendAdminAndWaitResponse is used for read requests where the device must return

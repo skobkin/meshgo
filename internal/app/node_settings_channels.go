@@ -176,6 +176,8 @@ func (s *NodeSettingsService) SaveChannelSettings(ctx context.Context, target No
 		return fmt.Errorf("begin edit settings: %w", err)
 	}
 
+	// Also after a failure: the channels sent until then may have changed.
+	defer s.reloadChannels()
 	for index, change := range changes {
 		action := fmt.Sprintf("set_channel.%d", change.GetIndex())
 		if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, action, &generated.AdminMessage{

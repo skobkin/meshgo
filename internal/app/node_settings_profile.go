@@ -241,6 +241,14 @@ func (s *NodeSettingsService) ImportProfile(
 		}
 	}
 
+	// Also after a failure: the channels sent until then may have changed.
+	channelsSent := false
+	defer func() {
+		if channelsSent {
+			s.reloadChannels()
+		}
+	}()
+
 	err := s.runEditSettingsWriteWithTimeout(ctx, target, "install_profile", nodeSettingsProfileImportTimeout, func(saveCtx context.Context, nodeNum uint32) error {
 		if profile.LongName != nil || profile.ShortName != nil {
 			if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_owner", &generated.AdminMessage{
@@ -451,6 +459,7 @@ func (s *NodeSettingsService) ImportProfile(
 				}
 			}
 
+			channelsSent = true
 			for index := 0; index < NodeChannelMaxSlots; index++ {
 				channel := &generated.Channel{
 					Index:    int32(index),
