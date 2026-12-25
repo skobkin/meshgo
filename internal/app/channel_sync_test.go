@@ -228,6 +228,11 @@ func TestChannelSync_ClearDatabaseLoadsChannelsAgain(t *testing.T) {
 	f.connect(node)
 	f.expectHistory(map[string]string{"channel:0": "A:", "channel:1": "B:gone"})
 
+	// The message may be in the database while its write is still being retried,
+	// and a retry after the clearing would bring it back.
+	if err := f.queue.EnqueueAndWait(f.ctx, "settle", func(context.Context) error { return nil }); err != nil {
+		t.Fatalf("wait for the writer: %v", err)
+	}
 	// The sender of the message may still be on its way to the database, which
 	// makes SQLite refuse the clearing.
 	f.eventually("want the database cleared", func() (bool, string) {
