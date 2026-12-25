@@ -50,8 +50,28 @@ func (c *MeshtasticCodec) LocalNodeID() string {
 	return formatNodeNum(localNodeNum)
 }
 
+// Firmware answers these want_config ids with only a part of its data.
+const (
+	configOnlyWantConfigID = 69420
+	nodesOnlyWantConfigID  = 69421
+)
+
+// EncodeWantConfig asks for everything: the config and all known nodes.
 func (c *MeshtasticCodec) EncodeWantConfig() ([]byte, error) {
 	id := c.nextNonZeroID()
+	for id == configOnlyWantConfigID || id == nodesOnlyWantConfigID {
+		id = c.nextNonZeroID()
+	}
+
+	return c.encodeWantConfig(id)
+}
+
+// EncodeWantConfigOnly asks for the config without the list of other nodes.
+func (c *MeshtasticCodec) EncodeWantConfigOnly() ([]byte, error) {
+	return c.encodeWantConfig(configOnlyWantConfigID)
+}
+
+func (c *MeshtasticCodec) encodeWantConfig(id uint32) ([]byte, error) {
 	wire := &generated.ToRadio{PayloadVariant: &generated.ToRadio_WantConfigId{WantConfigId: id}}
 	payload, err := proto.Marshal(wire)
 	if err != nil {
@@ -270,6 +290,7 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 	}
 
 	now := time.Now()
+	out.Rebooted = wire.GetRebooted()
 	if my := wire.GetMyInfo(); my != nil {
 		// A node starts sending its config with this.
 		c.channels.reset()

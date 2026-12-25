@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -22,7 +23,15 @@ import (
 const (
 	initialRetryDelay = time.Second
 	maxRetryDelay     = 15 * time.Second
+
+	readTimeout = 30 * time.Second
+	// A healthy node can be silent for a long time, so it is asked for something
+	// before it is given up. Heartbeats don't help: older firmware ignores them.
+	probeAfterIdleReads = 3
+	dropAfterIdleReads  = 4
 )
+
+var errNodeNotResponding = errors.New("node is not responding")
 
 // SendResult is the async outcome of a user message send request.
 type SendResult struct {
@@ -52,6 +61,10 @@ type Service struct {
 
 	connectingMu sync.Mutex
 	connecting   bool
+
+	// fullDownloadDone is true once the node has sent everything, including its
+	// node list, on the current connection.
+	fullDownloadDone atomic.Bool
 
 	ackTrackMu sync.Mutex
 	ackTrack   map[string]ackTrackState
@@ -184,13 +197,22 @@ func (s *Service) LocalNodeID() string {
 
 func (s *Service) runTransport(ctx context.Context) {
 	backoff := initialRetryDelay
+	// silent is the status of a connection dropped because the node didn't answer.
+	// Its error stays visible while connecting again, until the node is heard.
+	var silent busmsg.ConnectionStatus
 	for {
 		if err := ctx.Err(); err != nil {
 			return
 		}
 
-		s.publishConnStatus(busmsg.ConnectionStateConnecting, nil)
+		status := s.connStatus(busmsg.ConnectionStateConnecting, nil)
+		// Another target has not failed yet.
+		if status.TransportName == silent.TransportName && status.Target == silent.Target {
+			status.Err = silent.Err
+		}
+		s.bus.Publish(bus.TopicConnStatus, status)
 		if err := s.connect(ctx); err != nil {
+			silent = busmsg.ConnectionStatus{}
 			if errors.Is(err, transport.ErrReplaced) {
 				// RetryNow has no effect if the canceled attempt outlasts the change.
 				s.logger.Info("connection settings have changed, connecting again")
@@ -219,17 +241,20 @@ func (s *Service) runTransport(ctx context.Context) {
 		}
 
 		backoff = initialRetryDelay
-		s.publishConnStatus(busmsg.ConnectionStateConnected, nil)
-		if err := s.sendWantConfig(ctx); err != nil {
-			s.logger.Warn("want_config send failed", "error", err)
-		}
+		s.fullDownloadDone.Store(false)
+		s.requestConfig(ctx)
 
 		keepAliveCtx, cancelKeepAlive := context.WithCancel(ctx)
 		go s.runKeepAlive(keepAliveCtx)
 		err := s.runReader(ctx)
 		cancelKeepAlive()
 		_ = s.transport.Close()
-		s.publishConnStatus(busmsg.ConnectionStateReconnecting, err)
+		dropped := s.connStatus(busmsg.ConnectionStateReconnecting, err)
+		silent = busmsg.ConnectionStatus{}
+		if errors.Is(err, errNodeNotResponding) {
+			silent = dropped
+		}
+		s.bus.Publish(bus.TopicConnStatus, dropped)
 
 		var ok bool
 		if backoff, ok = s.waitForRetry(ctx, backoff); !ok {
@@ -238,17 +263,43 @@ func (s *Service) runTransport(ctx context.Context) {
 	}
 }
 
+// runReader handles the frames of one connection until it fails. The connection
+// is reported as established once the node has sent something.
 func (s *Service) runReader(ctx context.Context) error {
+	var frames, idleReads int
+	lastFrame := time.Now()
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 
-		readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		readCtx, cancel := context.WithTimeout(ctx, readTimeout)
 		payload, err := s.transport.ReadFrame(readCtx)
 		cancel()
+		if errors.Is(err, transport.ErrIdle) {
+			idleReads++
+			if idleReads == probeAfterIdleReads {
+				s.logger.Info("node is silent, asking it for data", "silence", time.Since(lastFrame))
+				s.requestConfig(ctx)
+			}
+			if idleReads < dropAfterIdleReads {
+				continue
+			}
+			err = errNodeNotResponding
+		}
 		if err != nil {
+			if ctx.Err() == nil {
+				s.logger.Warn("connection dropped", "error", err, "silence", time.Since(lastFrame), "frames", frames)
+			}
+
 			return err
+		}
+
+		frames++
+		idleReads = 0
+		lastFrame = time.Now()
+		if frames == 1 {
+			s.publishConnStatus(busmsg.ConnectionStateConnected, nil)
 		}
 
 		s.bus.Publish(bus.TopicRawFrameIn, busmsg.RawFrame{Hex: strings.ToUpper(hex.EncodeToString(payload)), Len: len(payload)})
@@ -257,6 +308,15 @@ func (s *Service) runReader(ctx context.Context) error {
 			s.logger.Warn("decode fromradio failed", "error", err)
 
 			continue
+		}
+		if decoded.WantConfigReady && s.fullDownloadDone.CompareAndSwap(false, true) {
+			// Only full requests are sent until now, so this completes one of them.
+			s.logger.Debug("full download completed")
+		}
+		if decoded.Rebooted {
+			// The node sends nothing after a reboot until it is asked.
+			s.logger.Info("node has rebooted, asking it for data")
+			s.requestConfig(ctx)
 		}
 		s.bus.Publish(bus.TopicRadioFrom, decoded)
 
@@ -367,8 +427,21 @@ func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
 	return SendResult{Message: msg}
 }
 
+// requestConfig asks the node for its data and logs a failure.
+func (s *Service) requestConfig(ctx context.Context) {
+	if err := s.sendWantConfig(ctx); err != nil {
+		s.logger.Warn("want_config send failed", "error", err)
+	}
+}
+
+// sendWantConfig is the only place which chooses between a full download and the
+// config alone.
 func (s *Service) sendWantConfig(ctx context.Context) error {
-	payload, err := s.codec.EncodeWantConfig()
+	encode := s.codec.EncodeWantConfig
+	if s.fullDownloadDone.Load() {
+		encode = s.codec.EncodeWantConfigOnly
+	}
+	payload, err := encode()
 	if err != nil {
 		return err
 	}

@@ -9,6 +9,10 @@ import (
 // connecting again right away uses the new one.
 var ErrReplaced = errors.New("connection settings have changed")
 
+// ErrIdle means that ReadFrame's deadline passed before a frame began. The
+// connection is still usable: a node has nothing to say most of the time.
+var ErrIdle = errors.New("no frame received in time")
+
 // Transport is the common framed I/O contract for transport implementations.
 type Transport interface {
 	Name() string

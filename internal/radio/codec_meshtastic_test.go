@@ -1251,3 +1251,70 @@ func TestMeshtasticCodec_EncodeHeartbeatNeverRepeats(t *testing.T) {
 		}
 	}
 }
+
+func TestMeshtasticCodec_WantConfigOnlyAndStaleCompletions(t *testing.T) {
+	codec, err := NewMeshtasticCodec()
+	if err != nil {
+		t.Fatalf("create codec: %v", err)
+	}
+	request := func(encode func() ([]byte, error)) uint32 {
+		t.Helper()
+		payload, err := encode()
+		if err != nil {
+			t.Fatalf("encode want config: %v", err)
+		}
+		var wire generated.ToRadio
+		if err := proto.Unmarshal(payload, &wire); err != nil {
+			t.Fatalf("decode want config: %v", err)
+		}
+
+		return wire.GetWantConfigId()
+	}
+	ready := func(id uint32) bool {
+		t.Helper()
+		payload, err := proto.Marshal(&generated.FromRadio{
+			PayloadVariant: &generated.FromRadio_ConfigCompleteId{ConfigCompleteId: id},
+		})
+		if err != nil {
+			t.Fatalf("encode config complete: %v", err)
+		}
+		frame, err := codec.DecodeFromRadio(payload)
+		if err != nil {
+			t.Fatalf("decode config complete: %v", err)
+		}
+
+		return frame.WantConfigReady
+	}
+
+	if id := request(codec.EncodeWantConfigOnly); id != 69420 || !ready(id) {
+		t.Fatalf("config-only request: id %d", id)
+	}
+	full := request(codec.EncodeWantConfig)
+	if ready(69420) {
+		t.Fatal("a late config-only completion must not complete a full request")
+	}
+	if !ready(full) {
+		t.Fatal("the full request is not completed")
+	}
+
+	// Firmware reads these two ids as requests for a part of the data.
+	codec.packetID.Store(69419)
+	if id := request(codec.EncodeWantConfig); id == 69420 || id == 69421 {
+		t.Fatalf("full request uses the reserved id %d", id)
+	}
+}
+
+func TestMeshtasticCodec_DecodeRebooted(t *testing.T) {
+	codec, err := NewMeshtasticCodec()
+	if err != nil {
+		t.Fatalf("create codec: %v", err)
+	}
+	payload, err := proto.Marshal(&generated.FromRadio{PayloadVariant: &generated.FromRadio_Rebooted{Rebooted: true}})
+	if err != nil {
+		t.Fatalf("encode rebooted: %v", err)
+	}
+	frame, err := codec.DecodeFromRadio(payload)
+	if err != nil || !frame.Rebooted {
+		t.Fatalf("got rebooted %t, error %v", frame.Rebooted, err)
+	}
+}

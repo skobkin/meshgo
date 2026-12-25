@@ -142,7 +142,9 @@ func (t *IPTransport) ReadFrame(ctx context.Context) ([]byte, error) {
 
 	payload, err := readFrame(ioReadFullFunc(conn))
 	if err != nil {
-		logger.Debug("read frame failed", "error", err)
+		if !errors.Is(err, ErrIdle) {
+			logger.Debug("read frame failed", "error", err)
+		}
 
 		return nil, err
 	}

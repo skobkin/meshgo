@@ -231,6 +231,10 @@ func (t *BluetoothTransport) ReadFrame(ctx context.Context) ([]byte, error) {
 	logger := transportLogger("bluetooth")
 	select {
 	case <-ctx.Done():
+		// Frames arrive whole, so a passed deadline always means a quiet node.
+		if isDeadline(ctx.Err()) {
+			return nil, fmt.Errorf("%w: %w", ErrIdle, ctx.Err())
+		}
 		logger.Debug("read frame canceled", "error", ctx.Err())
 
 		return nil, ctx.Err()

@@ -149,7 +149,9 @@ func (t *SerialTransport) ReadFrame(ctx context.Context) ([]byte, error) {
 		return t.readFull(ctx, port, buf)
 	})
 	if err != nil {
-		logger.Debug("read frame failed", "error", err)
+		if !errors.Is(err, ErrIdle) {
+			logger.Debug("read frame failed", "error", err)
+		}
 
 		return nil, err
 	}

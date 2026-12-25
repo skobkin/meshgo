@@ -1,10 +1,13 @@
 package transport
 
 import (
+	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"math"
+	"os"
 )
 
 var frameHeader = [2]byte{0x94, 0xC3}
@@ -53,6 +56,11 @@ func resyncToHeader(readFull readFullFunc) error {
 	buf := make([]byte, 1)
 	for {
 		if err := readFull(buf); err != nil {
+			// Waiting here means that no frame has begun, whatever else was skipped.
+			if isDeadline(err) {
+				return fmt.Errorf("%w: %w", ErrIdle, err)
+			}
+
 			return fmt.Errorf("read frame header byte 1: %w", err)
 		}
 		if buf[0] != frameHeader[0] {
@@ -65,6 +73,13 @@ func resyncToHeader(readFull readFullFunc) error {
 			return nil
 		}
 	}
+}
+
+// isDeadline reports whether a read ended because its deadline passed. A serial
+// port reports the context's error and a socket its own one. A connection that
+// timed out in the network stack is neither.
+func isDeadline(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded)
 }
 
 func ioReadFullFunc(r io.Reader) readFullFunc {

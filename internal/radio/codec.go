@@ -20,6 +20,7 @@ type DecodedFrame struct {
 	Traceroute          *busmsg.TracerouteEvent
 	ConfigCompleteID    uint32
 	WantConfigReady     bool
+	Rebooted            bool
 }
 
 // TextSendOptions provides optional fields for outgoing text frames.
@@ -73,6 +74,7 @@ type EncodedTelemetryRequest struct {
 // Codec translates between transport frames and domain events.
 type Codec interface {
 	EncodeWantConfig() ([]byte, error)
+	EncodeWantConfigOnly() ([]byte, error)
 	EncodeHeartbeat() ([]byte, error)
 	EncodeText(chatKey, text string, opts TextSendOptions) (EncodedText, error)
 	EncodeAdmin(to uint32, channel uint32, wantResponse bool, payload *generated.AdminMessage) (EncodedAdmin, error)
