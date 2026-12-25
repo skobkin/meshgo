@@ -110,9 +110,14 @@ func TestServiceForgetsUnansweredSetChannelWithTheConnection(t *testing.T) {
 
 		node.fail <- errors.New("cable pulled")
 		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		before := len(node.sent())
 		node.acknowledge(id)
 		synctest.Wait()
 		expectSend(t, run, "channel:0", 0, nil)
+		if extra := len(node.sent()) - before; extra != 0 {
+			t.Fatalf("the status of an earlier connection caused %d requests", extra)
+		}
 	})
 }
 
@@ -143,13 +148,21 @@ func failingOnce(t *testing.T, errs ...error) (*fakeNode, *fakeSync, *syncRun) {
 
 func TestServiceSyncsAgainBeforeAChannelMessage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		_, hook, run := failingOnce(t, errDatabaseLocked)
+		node, hook, run := failingOnce(t, errDatabaseLocked)
 
 		got := run.published()
 		if len(got) != 1 || got[0].ChatRevision != 1 || hook.count() != 3 {
 			t.Fatalf("published %+v after %d syncs", got, hook.count())
 		}
 		expectSend(t, run, "channel:0", 1, nil)
+
+		// The retry has done what the download was asked for.
+		before := len(node.sent())
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if extra := len(node.sent()) - before; extra != 0 {
+			t.Fatalf("%d more requests after the list was synced", extra)
+		}
 	})
 }
 
