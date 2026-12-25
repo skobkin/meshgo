@@ -26,6 +26,7 @@ type MeshtasticCodec struct {
 	packetID     atomic.Uint32
 	localNodeNum atomic.Uint32
 	modemPreset  atomic.Int32
+	heartbeatID  atomic.Uint32
 }
 
 func NewMeshtasticCodec() (*MeshtasticCodec, error) {
@@ -62,10 +63,24 @@ func (c *MeshtasticCodec) EncodeWantConfig() ([]byte, error) {
 	return payload, nil
 }
 
+// EncodeHeartbeat returns a heartbeat that differs from the previous one, because
+// a node ignores a Bluetooth write identical to the last one.
 func (c *MeshtasticCodec) EncodeHeartbeat() ([]byte, error) {
-	wire := &generated.ToRadio{PayloadVariant: &generated.ToRadio_Heartbeat{Heartbeat: &generated.Heartbeat{}}}
+	wire := &generated.ToRadio{PayloadVariant: &generated.ToRadio_Heartbeat{
+		Heartbeat: &generated.Heartbeat{Nonce: c.nextHeartbeatNonce()},
+	}}
 
 	return proto.Marshal(wire)
+}
+
+// nextHeartbeatNonce never returns 0, which is the same as no nonce, or 1, which
+// makes the node broadcast its NodeInfo.
+func (c *MeshtasticCodec) nextHeartbeatNonce() uint32 {
+	for {
+		if nonce := c.heartbeatID.Add(1); nonce > 1 {
+			return nonce
+		}
+	}
 }
 
 func (c *MeshtasticCodec) EncodeText(chatKey, text string, opts TextSendOptions) (EncodedText, error) {

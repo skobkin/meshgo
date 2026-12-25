@@ -2,14 +2,186 @@ package transport
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"runtime"
+	"sync"
 	"testing"
-
-	"github.com/godbus/dbus/v5"
-	"github.com/skobkin/meshgo/internal/bluetoothutil"
-	"tinygo.org/x/bluetooth"
+	"time"
 )
+
+const (
+	bluetoothTestAddress = "AA:BB:CC:DD:EE:FF"
+	bluetoothTestTimeout = 5 * time.Second
+)
+
+// fakeBluetoothNode behaves like a Meshtastic node: replies are queued by writes
+// and handed out by reads, and nothing is announced unless notify is called.
+type fakeBluetoothNode struct {
+	mu       sync.Mutex
+	pending  [][]byte
+	written  [][]byte
+	onWrite  func(payload []byte) [][]byte
+	writeErr error
+	readErr  error
+	lostErr  error
+	reads    int
+	closes   int
+
+	notifications chan struct{}
+	done          chan struct{}
+}
+
+func newFakeBluetoothNode() *fakeBluetoothNode {
+	return &fakeBluetoothNode{
+		notifications: make(chan struct{}, 1),
+		done:          make(chan struct{}),
+	}
+}
+
+func (n *fakeBluetoothNode) Write(_ context.Context, payload []byte) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.writeErr != nil {
+		return n.writeErr
+	}
+	n.written = append(n.written, payload)
+	if n.onWrite != nil {
+		n.pending = append(n.pending, n.onWrite(payload)...)
+	}
+
+	return nil
+}
+
+func (n *fakeBluetoothNode) Read(ctx context.Context) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.reads++
+	if n.readErr != nil {
+		return nil, n.readErr
+	}
+	if len(n.pending) == 0 {
+		return nil, nil
+	}
+	frame := n.pending[0]
+	n.pending = n.pending[1:]
+
+	return frame, nil
+}
+
+func (n *fakeBluetoothNode) Notifications() <-chan struct{} { return n.notifications }
+
+func (n *fakeBluetoothNode) Done() <-chan struct{} { return n.done }
+
+func (n *fakeBluetoothNode) Err() error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	return n.lostErr
+}
+
+func (n *fakeBluetoothNode) Close(_ context.Context) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.closes++
+
+	return nil
+}
+
+func (n *fakeBluetoothNode) queue(frames ...[]byte) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.pending = append(n.pending, frames...)
+}
+
+func (n *fakeBluetoothNode) notify() {
+	n.notifications <- struct{}{}
+}
+
+func (n *fakeBluetoothNode) lose(err error) {
+	n.mu.Lock()
+	n.lostErr = err
+	n.mu.Unlock()
+	close(n.done)
+}
+
+func (n *fakeBluetoothNode) stats() (reads, closes int) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	return n.reads, n.closes
+}
+
+type bluetoothDialerFunc func(ctx context.Context) (bluetoothLink, error)
+
+func (f bluetoothDialerFunc) Dial(ctx context.Context) (bluetoothLink, error) { return f(ctx) }
+
+func newTestBluetoothTransport(dial bluetoothDialerFunc) *BluetoothTransport {
+	return &BluetoothTransport{address: bluetoothTestAddress, dialer: dial}
+}
+
+func connectFakeNode(t *testing.T, node *fakeBluetoothNode) *BluetoothTransport {
+	t.Helper()
+	tr := newTestBluetoothTransport(func(context.Context) (bluetoothLink, error) { return node, nil })
+	if err := tr.Connect(t.Context()); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = tr.Close() })
+
+	return tr
+}
+
+func readBluetoothFrame(t *testing.T, tr *BluetoothTransport) ([]byte, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), bluetoothTestTimeout)
+	defer cancel()
+
+	return tr.ReadFrame(ctx)
+}
+
+func testFrames(count int) [][]byte {
+	frames := make([][]byte, count)
+	for i := range frames {
+		frames[i] = fmt.Appendf(nil, "frame-%d", i)
+	}
+
+	return frames
+}
+
+func expectFrames(t *testing.T, tr *BluetoothTransport, want [][]byte) {
+	t.Helper()
+	for i, frame := range want {
+		got, err := readBluetoothFrame(t, tr)
+		if err != nil {
+			t.Fatalf("read frame %d of %d: %v", i, len(want), err)
+		}
+		if string(got) != string(frame) {
+			t.Fatalf("frame %d: got %q, want %q", i, got, frame)
+		}
+	}
+}
+
+func waitUntil(t *testing.T, what string, condition func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(bluetoothTestTimeout)
+	for !condition() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func waitForInitialDrain(t *testing.T, node *fakeBluetoothNode) {
+	t.Helper()
+	waitUntil(t, "the initial drain", func() bool {
+		reads, _ := node.stats()
+
+		return reads > 0
+	})
+}
 
 func TestParseBluetoothAddress(t *testing.T) {
 	tests := []struct {
@@ -34,111 +206,150 @@ func TestParseBluetoothAddress(t *testing.T) {
 	}
 }
 
-func TestResolveBluetoothAdapter(t *testing.T) {
-	if got := bluetoothutil.ResolveAdapter(""); got == nil {
-		t.Fatalf("expected default adapter, got nil")
+func TestBluetoothTransportReadsRepliesThatAreNotAnnounced(t *testing.T) {
+	node := newFakeBluetoothNode()
+	node.onWrite = func(payload []byte) [][]byte {
+		return [][]byte{append([]byte("reply to "), payload...)}
 	}
-	if got := bluetoothutil.ResolveAdapter("   "); got == nil {
-		t.Fatalf("expected default adapter for empty input, got nil")
-	}
-	if got := bluetoothutil.ResolveAdapter("hci1"); got == nil {
-		t.Fatalf("expected adapter for explicit id, got nil")
+	tr := connectFakeNode(t, node)
+	waitForInitialDrain(t, node)
+
+	for _, request := range []string{"want_config", "heartbeat 1", "heartbeat 2"} {
+		if err := tr.WriteFrame(t.Context(), []byte(request)); err != nil {
+			t.Fatalf("write %q: %v", request, err)
+		}
+		expectFrames(t, tr, [][]byte{[]byte("reply to " + request)})
 	}
 }
 
-func TestShouldRetryBluetoothConnectWithDiscovery(t *testing.T) {
-	err := dbus.NewError("org.freedesktop.DBus.Error.UnknownMethod", []interface{}{
-		`Method "Get" with signature "ss" on interface "org.freedesktop.DBus.Properties" doesn't exist`,
+func TestBluetoothTransportReadsFramesWaitingAtConnect(t *testing.T) {
+	node := newFakeBluetoothNode()
+	frames := testFrames(3)
+	node.queue(frames...)
+
+	expectFrames(t, connectFakeNode(t, node), frames)
+}
+
+func TestBluetoothTransportReadsOnNotification(t *testing.T) {
+	node := newFakeBluetoothNode()
+	tr := connectFakeNode(t, node)
+	waitForInitialDrain(t, node)
+
+	frames := testFrames(2)
+	node.queue(frames...)
+	node.notify()
+	expectFrames(t, tr, frames)
+}
+
+func TestBluetoothTransportKeepsAllFramesOfLargeConfig(t *testing.T) {
+	node := newFakeBluetoothNode()
+	frames := testFrames(3 * defaultBluetoothFrameQueueSize)
+	node.onWrite = func([]byte) [][]byte { return frames }
+	tr := connectFakeNode(t, node)
+
+	if err := tr.WriteFrame(t.Context(), []byte("want_config")); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	// The queue is full before anything is read from it.
+	waitUntil(t, "a full queue", func() bool {
+		conn, err := tr.currentConn()
+
+		return err == nil && len(conn.frames) == cap(conn.frames)
 	})
-	got := shouldRetryBluetoothConnectWithDiscovery(fmt.Errorf("wrapped: %w", err))
-	want := runtime.GOOS == "linux"
-	if got != want {
-		t.Fatalf("unexpected retry decision: got=%v want=%v", got, want)
+	expectFrames(t, tr, frames)
+}
+
+func TestBluetoothTransportReportsRejectedWrite(t *testing.T) {
+	node := newFakeBluetoothNode()
+	node.writeErr = errors.New("rejected")
+	tr := connectFakeNode(t, node)
+
+	if err := tr.WriteFrame(t.Context(), []byte("x")); !errors.Is(err, node.writeErr) {
+		t.Fatalf("unexpected write error: %v", err)
 	}
 }
 
-func TestBluetoothConnStateCloseAndError(t *testing.T) {
-	state := &bluetoothConnState{
-		closed: make(chan struct{}),
+func TestBluetoothTransportReportsWhyConnectionEnded(t *testing.T) {
+	reason := errors.New("node went away")
+	tests := []struct {
+		name string
+		fail func(node *fakeBluetoothNode)
+	}{
+		{name: "link lost", fail: func(node *fakeBluetoothNode) { node.lose(reason) }},
+		{name: "read failed", fail: func(node *fakeBluetoothNode) {
+			node.mu.Lock()
+			node.readErr = reason
+			node.mu.Unlock()
+			node.notify()
+		}},
 	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			node := newFakeBluetoothNode()
+			tr := connectFakeNode(t, node)
+			waitForInitialDrain(t, node)
+			tc.fail(node)
 
-	state.setAsyncError(testErr("drain failed"))
-	state.markClosed()
-	state.markClosed()
+			// The reason is available no matter when the reader asks.
+			for range 2 {
+				if _, err := readBluetoothFrame(t, tr); !errors.Is(err, reason) {
+					t.Fatalf("unexpected read error: %v", err)
+				}
+			}
+			if err := tr.WriteFrame(t.Context(), []byte("x")); !errors.Is(err, reason) {
+				t.Fatalf("unexpected write error: %v", err)
+			}
+			if err := tr.Close(); err != nil {
+				t.Fatalf("close: %v", err)
+			}
+			if _, closes := node.stats(); closes != 1 {
+				t.Fatalf("link closed %d times, want 1", closes)
+			}
+		})
+	}
+}
 
+func TestBluetoothTransportLosesLinkWithFullQueue(t *testing.T) {
+	node := newFakeBluetoothNode()
+	node.queue(testFrames(2 * defaultBluetoothFrameQueueSize)...)
+	tr := connectFakeNode(t, node)
+	conn, err := tr.currentConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "a full queue", func() bool { return len(conn.frames) == cap(conn.frames) })
+
+	node.lose(nil)
 	select {
-	case <-state.closed:
-	default:
-		t.Fatalf("expected closed channel to be closed")
-	}
-
-	if got := state.closeErr(); got == nil || got.Error() != "drain failed" {
-		t.Fatalf("unexpected async error: %v", got)
+	case <-conn.ctx.Done():
+	case <-time.After(bluetoothTestTimeout):
+		t.Fatal("lost link was not noticed while the queue was full")
 	}
 }
 
-func TestBluetoothTransportReadFrameReturnsAsyncError(t *testing.T) {
-	state := &bluetoothConnState{
-		frameCh: make(chan []byte),
-		closed:  make(chan struct{}),
-	}
-	state.setAsyncError(testErr("from-radio drain failed"))
-	state.markClosed()
+func TestBluetoothTransportReconnectsAfterLostLink(t *testing.T) {
+	first, second := newFakeBluetoothNode(), newFakeBluetoothNode()
+	nodes := []*fakeBluetoothNode{first, second}
+	tr := newTestBluetoothTransport(func(context.Context) (bluetoothLink, error) {
+		node := nodes[0]
+		nodes = nodes[1:]
 
-	tr := &BluetoothTransport{conn: state}
-	_, err := tr.ReadFrame(context.Background())
-	if err == nil {
-		t.Fatalf("expected read error")
-	}
-	if err.Error() != "from-radio drain failed" {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-func TestResolveMeshtasticCharacteristicIndices(t *testing.T) {
-	toRadio := bluetoothutil.MeshtasticToRadioUUID()
-	fromRadio := bluetoothutil.MeshtasticFromRadioUUID()
-	fromNum := bluetoothutil.MeshtasticFromNumUUID()
-
-	t.Run("out of order", func(t *testing.T) {
-		toIdx, fromIdx, fromNumIdx, err := resolveMeshtasticCharacteristicIndices([]bluetooth.UUID{
-			fromNum,
-			toRadio,
-			fromRadio,
-		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if toIdx != 1 || fromIdx != 2 || fromNumIdx != 0 {
-			t.Fatalf("unexpected indices: to=%d from=%d fromNum=%d", toIdx, fromIdx, fromNumIdx)
-		}
+		return node, nil
 	})
+	if err := tr.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	first.lose(nil)
+	if _, err := readBluetoothFrame(t, tr); err == nil {
+		t.Fatal("expected a read error after the link was lost")
+	}
+	_ = tr.Close()
 
-	t.Run("missing characteristic", func(t *testing.T) {
-		_, _, _, err := resolveMeshtasticCharacteristicIndices([]bluetooth.UUID{
-			toRadio,
-			fromNum,
-		})
-		if err == nil {
-			t.Fatalf("expected error")
-		}
-	})
-
-	t.Run("duplicate characteristic", func(t *testing.T) {
-		_, _, _, err := resolveMeshtasticCharacteristicIndices([]bluetooth.UUID{
-			toRadio,
-			fromRadio,
-			fromNum,
-			fromNum,
-		})
-		if err == nil {
-			t.Fatalf("expected error")
-		}
-	})
-}
-
-type testErr string
-
-func (e testErr) Error() string {
-	return string(e)
+	frames := testFrames(1)
+	second.queue(frames...)
+	if err := tr.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tr.Close() }()
+	expectFrames(t, tr, frames)
 }

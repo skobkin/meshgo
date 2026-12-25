@@ -1,6 +1,7 @@
 package radio
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
 	"strconv"
@@ -1207,5 +1208,31 @@ func TestMeshtasticCodec_DecodeFromRadioConfigPresetAffectsEmptyPrimaryName(t *t
 	}
 	if frame.Channels.Items[0].Title != "MediumFast" {
 		t.Fatalf("expected MediumFast title, got %q", frame.Channels.Items[0].Title)
+	}
+}
+
+func TestMeshtasticCodec_EncodeHeartbeatNeverRepeats(t *testing.T) {
+	codec := mustNewMeshtasticCodec(t)
+	// Start near the overflow, so that the skipped values are covered as well.
+	codec.heartbeatID.Store(^uint32(0) - 1)
+
+	var previous []byte
+	for i := range 5 {
+		payload, err := codec.EncodeHeartbeat()
+		if err != nil {
+			t.Fatalf("encode heartbeat: %v", err)
+		}
+		if bytes.Equal(payload, previous) {
+			t.Fatalf("heartbeat %d is identical to the previous one", i)
+		}
+		previous = payload
+
+		var wire generated.ToRadio
+		if err := proto.Unmarshal(payload, &wire); err != nil {
+			t.Fatalf("decode heartbeat: %v", err)
+		}
+		if nonce := wire.GetHeartbeat().GetNonce(); nonce < 2 {
+			t.Fatalf("heartbeat %d has reserved nonce %d", i, nonce)
+		}
 	}
 }
