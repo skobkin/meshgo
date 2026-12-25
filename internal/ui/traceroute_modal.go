@@ -48,6 +48,7 @@ func showTracerouteModal(
 	localNodeID string,
 	targetNode domain.Node,
 	initial busmsg.TracerouteUpdate,
+	openOverview func(node domain.Node, closeTrace func()),
 ) {
 	if window == nil {
 		return
@@ -57,6 +58,7 @@ func showTracerouteModal(
 	dialog := newTracerouteDialog(messageBus, nodeStore, localNodeID, targetNode, initial, time.Now, func() {
 		modal.Hide()
 	})
+	dialog.openOverview = openOverview
 	modal = widget.NewModalPopUp(dialog.frame, window.Canvas())
 	modal.Resize(fyne.NewSize(tracerouteDialogWidth, tracerouteDialogHeight))
 	modal.Show()
@@ -70,6 +72,9 @@ type tracerouteDialog struct {
 	target      domain.Node
 	now         func() time.Time
 	onClose     func()
+	// openOverview shows a node over this dialog; nil leaves the cards without
+	// an action.
+	openOverview func(node domain.Node, closeTrace func())
 
 	update busmsg.TracerouteUpdate
 	closed bool
@@ -112,7 +117,7 @@ func newTracerouteDialog(
 		listenNodeStoreChanges(messageBus, d.refreshNodes),
 	}
 
-	d.diagram = newTracerouteDiagram(nodeStore, nil, d.scrollToCard)
+	d.diagram = newTracerouteDiagram(nodeStore, d.showNode, d.scrollToCard)
 	d.scroll = container.NewScroll(d.diagram)
 	d.tracerouteDialogParts = newTracerouteDialogParts(d.copyResults, d.close)
 	d.frame = newTracerouteDialogFrame(d)
@@ -172,6 +177,12 @@ func (d *tracerouteDialog) refreshNodes() {
 	d.diagram.RefreshNodes()
 	if d.targetName() != d.shownTarget {
 		d.showState()
+	}
+}
+
+func (d *tracerouteDialog) showNode(node domain.Node) {
+	if d.openOverview != nil {
+		d.openOverview(node, d.close)
 	}
 }
 

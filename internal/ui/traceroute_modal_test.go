@@ -966,7 +966,7 @@ func TestShowTracerouteModal(t *testing.T) {
 	for _, size := range []fyne.Size{fyne.NewSize(900, 700), fyne.NewSize(500, 360)} {
 		window.Resize(size)
 		showTracerouteModal(window, nil, tracerouteFixtureStore(), tracerouteFixtureLocalID,
-			domain.Node{NodeID: tracerouteFixtureTargetID}, tracerouteFixtureUpdate("01-asymmetric"))
+			domain.Node{NodeID: tracerouteFixtureTargetID}, tracerouteFixtureUpdate("01-asymmetric"), nil)
 
 		popup := topPopUp(t, window.Canvas())
 		want := fyne.NewSize(tracerouteDialogWidth, tracerouteDialogHeight).Min(window.Canvas().Size())

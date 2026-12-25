@@ -34,7 +34,7 @@ func TestHandleNodeTracerouteAction_NilWindowSkipsAction(t *testing.T) {
 
 	handleNodeTracerouteAction(nil, RuntimeDependencies{
 		Actions: ActionDependencies{Traceroute: spy},
-	}, domain.Node{NodeID: "!0000002a"})
+	}, domain.Node{NodeID: "!0000002a"}, nodeNavigation{}, nil)
 
 	if spy.startCalls != 0 {
 		t.Fatalf("expected traceroute action to be skipped for nil window")
@@ -55,7 +55,7 @@ func TestHandleNodeTracerouteAction_MissingTracerouteActionShowsError(t *testing
 		tracerouteShowErrorDialog = origShowError
 	})
 
-	handleNodeTracerouteAction(window, RuntimeDependencies{}, domain.Node{NodeID: "!0000002a"})
+	handleNodeTracerouteAction(window, RuntimeDependencies{}, domain.Node{NodeID: "!0000002a"}, nodeNavigation{}, nil)
 
 	if gotErr == nil {
 		t.Fatalf("expected missing action error")
@@ -85,7 +85,7 @@ func TestHandleNodeTracerouteAction_CooldownErrorShowsRemainingTime(t *testing.T
 
 	handleNodeTracerouteAction(window, RuntimeDependencies{
 		Actions: ActionDependencies{Traceroute: spy},
-	}, domain.Node{NodeID: "!0000002a"})
+	}, domain.Node{NodeID: "!0000002a"}, nodeNavigation{}, nil)
 
 	if gotErr == nil {
 		t.Fatalf("expected cooldown error to be shown")
@@ -114,7 +114,7 @@ func TestHandleNodeTracerouteAction_StartErrorShowsOriginalError(t *testing.T) {
 
 	handleNodeTracerouteAction(window, RuntimeDependencies{
 		Actions: ActionDependencies{Traceroute: spy},
-	}, domain.Node{NodeID: "!0000002a"})
+	}, domain.Node{NodeID: "!0000002a"}, nodeNavigation{}, nil)
 
 	if !errors.Is(gotErr, startErr) {
 		t.Fatalf("expected original start error, got %v", gotErr)
@@ -140,6 +140,7 @@ func TestHandleNodeTracerouteAction_SuccessShowsModal(t *testing.T) {
 		gotLocalID string,
 		gotNode domain.Node,
 		gotInitial busmsg.TracerouteUpdate,
+		_ func(domain.Node, func()),
 	) {
 		modalCalled++
 		if gotWindow != window {
@@ -170,7 +171,7 @@ func TestHandleNodeTracerouteAction_SuccessShowsModal(t *testing.T) {
 		Actions: ActionDependencies{
 			Traceroute: spy,
 		},
-	}, node)
+	}, node, nodeNavigation{}, nil)
 
 	if spy.startCalls != 1 {
 		t.Fatalf("expected exactly one traceroute start call, got %d", spy.startCalls)

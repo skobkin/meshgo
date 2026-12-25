@@ -16,7 +16,21 @@ import (
 var tracerouteShowErrorDialog = dialog.ShowError
 var tracerouteShowModal = showTracerouteModal
 
-func handleNodeTracerouteAction(window fyne.Window, dep RuntimeDependencies, node domain.Node) {
+// nodeNavigation is how a node's dialogs lead to the rest of the app.
+type nodeNavigation struct {
+	switchToChats func()
+	openDMChat    func(chatKey string)
+}
+
+// handleNodeTracerouteAction starts a trace and shows its dialog. onStarted may
+// be nil; it runs once the request is accepted, before the dialog shows.
+func handleNodeTracerouteAction(
+	window fyne.Window,
+	dep RuntimeDependencies,
+	node domain.Node,
+	nav nodeNavigation,
+	onStarted func(),
+) {
 	if window == nil {
 		return
 	}
@@ -43,5 +57,25 @@ func handleNodeTracerouteAction(window fyne.Window, dep RuntimeDependencies, nod
 		return
 	}
 
-	tracerouteShowModal(window, dep.Data.Bus, dep.Data.NodeStore, localNodeIDValue(dep.Data.LocalNodeID), node, initial)
+	if onStarted != nil {
+		onStarted()
+	}
+
+	// The dialog gets this as a callback: naming the overview there would make
+	// tracerouteShowModal part of its own initialization.
+	overviewOpen := false
+	openOverview := func(target domain.Node, closeTrace func()) {
+		// A second activation must not stack another overview.
+		if overviewOpen {
+			return
+		}
+		overviewOpen = true
+		showNodeOverviewModal(window, dep, target, nav, &overviewOverTrace{
+			closeTrace: closeTrace,
+			onClose:    func() { overviewOpen = false },
+		})
+	}
+	tracerouteShowModal(
+		window, dep.Data.Bus, dep.Data.NodeStore, localNodeIDValue(dep.Data.LocalNodeID), node, initial, openOverview,
+	)
 }

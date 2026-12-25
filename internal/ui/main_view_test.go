@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"slices"
 	"testing"
 
 	"fyne.io/fyne/v2"
 	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
 	fyneupdate "github.com/skobkin/go4updates/ui/fyne/update"
 	meshapp "github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/config"
@@ -105,5 +107,79 @@ func TestMainViewTabsFitDefaultWindow(t *testing.T) {
 				t.Fatalf("expected tab to fit into %v, but its minimum size is %v", limit, minSize)
 			}
 		})
+	}
+}
+
+func TestMainViewChatFromNodeOverviewShowsChatsTab(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	app := fynetest.NewApp()
+	t.Cleanup(app.Quit)
+
+	window := app.NewWindow("main")
+	nodeStore := domain.NewNodeStore()
+	nodeStore.Upsert(domain.Node{NodeID: "!0000002a", LongName: "peer"})
+	view := buildMainView(
+		RuntimeDependencies{
+			Data: DataDependencies{
+				Config:    config.Default(),
+				Paths:     meshapp.Paths{MapTilesDir: t.TempDir()},
+				ChatStore: domain.NewChatStore(),
+				NodeStore: nodeStore,
+				LocalNodeID: func() string {
+					return ""
+				},
+			},
+		},
+		window,
+		app.Settings().ThemeVariant(),
+		busmsg.ConnectionStatus{},
+		fyneupdate.SelfUpdate{},
+	)
+	window.SetContent(view.content())
+	window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
+	view.sidebar.SwitchTab("Nodes")
+	chatsTab := view.rightStack.Objects[0]
+
+	var row *nodeRowItem
+	walkRenderedObjects(view.rightStack, func(object fyne.CanvasObject) {
+		if item, ok := object.(*nodeRowItem); ok {
+			row = item
+		}
+	})
+	if row == nil {
+		t.Fatal("the Nodes tab shows no node")
+	}
+	row.TappedSecondary(&fyne.PointEvent{})
+
+	// The menu item is the innermost tappable with its label.
+	var info fyne.Tappable
+	walkRenderedObjects(window.Canvas().Overlays().Top(), func(object fyne.CanvasObject) {
+		if item, ok := object.(fyne.Tappable); ok && slices.Contains(renderedTexts(object), "Node info") {
+			info = item
+		}
+	})
+	if info == nil {
+		t.Fatal("the node menu has no Node info item")
+	}
+	info.Tapped(&fyne.PointEvent{})
+
+	var chat *widget.Button
+	walkRenderedObjects(window.Canvas().Overlays().Top(), func(object fyne.CanvasObject) {
+		if button, ok := object.(*widget.Button); ok && button.Text == "Chat" {
+			chat = button
+		}
+	})
+	if chat == nil {
+		t.Fatal("the overview has no Chat button")
+	}
+	if chatsTab.Visible() {
+		t.Fatal("the Chats tab is shown before Chat")
+	}
+	fynetest.Tap(chat)
+
+	if !chatsTab.Visible() {
+		t.Error("Chat didn't show the Chats tab")
 	}
 }

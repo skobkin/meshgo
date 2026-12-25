@@ -688,12 +688,20 @@ func overviewMetricLines(metrics []overviewMetric) string {
 	return strings.Join(lines, "\n")
 }
 
+// overviewOverTrace links a Node Overview to the trace it was opened over.
+type overviewOverTrace struct {
+	// closeTrace closes that trace, once a new one replaces it.
+	closeTrace func()
+	onClose    func()
+}
+
+// showNodeOverviewModal takes a nil trace when it isn't opened over one.
 func showNodeOverviewModal(
 	window fyne.Window,
 	dep RuntimeDependencies,
 	node domain.Node,
-	switchToChats func(),
-	openDMChat func(chatKey string),
+	nav nodeNavigation,
+	trace *overviewOverTrace,
 ) {
 	if window == nil {
 		return
@@ -702,6 +710,19 @@ func showNodeOverviewModal(
 	if nodeID == "" {
 		return
 	}
+	var modal *widget.PopUp
+	var stop func()
+	closeOverview := func() {
+		if stop != nil {
+			stop()
+		}
+		if modal != nil {
+			modal.Hide()
+		}
+		if trace != nil {
+			trace.onClose()
+		}
+	}
 	opts := nodeOverviewOptions{
 		Title:           nodeDisplayName(node),
 		NodeStore:       dep.Data.NodeStore,
@@ -709,11 +730,20 @@ func showNodeOverviewModal(
 		NodeID:          func() string { return nodeID },
 		ShowCloseButton: true,
 		ShowActions:     true,
+		OnClose:         closeOverview,
+		ModeLocalNode:   trace != nil && isLocalNode(node, localNodeIDValue(dep.Data.LocalNodeID)),
 		OnDirectMessage: func(target domain.Node) {
-			handleNodeDirectMessageAction(dep, switchToChats, openDMChat, target)
+			handleNodeDirectMessageAction(dep, nav.switchToChats, nav.openDMChat, target)
 		},
 		OnTraceroute: func(target domain.Node) {
-			handleNodeTracerouteAction(window, dep, target)
+			var onStarted func()
+			if trace != nil {
+				onStarted = func() {
+					closeOverview()
+					trace.closeTrace()
+				}
+			}
+			handleNodeTracerouteAction(window, dep, target, nav, onStarted)
 		},
 		OnRequestUserInfo: func(target domain.Node) {
 			handleNodeRequestUserInfoAction(dep, target)
@@ -733,16 +763,6 @@ func showNodeOverviewModal(
 		PositionMapURL: func(target domain.Node) *url.URL {
 			return overviewNodePositionURL(dep, target)
 		},
-	}
-	var modal *widget.PopUp
-	var stop func()
-	opts.OnClose = func() {
-		if stop != nil {
-			stop()
-		}
-		if modal != nil {
-			modal.Hide()
-		}
 	}
 
 	content, stopFn := newNodeOverviewContent(opts)

@@ -78,6 +78,8 @@ func buildMainView(
 		},
 	)
 	nodeActionHandler := func(node domain.Node, action NodeAction) {
+		// Read on each use: switchToChats is only set once the sidebar exists.
+		nav := nodeNavigation{switchToChats: switchToChats, openDMChat: openDMChat}
 		switch action {
 		case NodeActionDirectMessage:
 			handleNodeDirectMessageAction(dep, switchToChats, openDMChat, node)
@@ -86,9 +88,9 @@ func buildMainView(
 		case NodeActionFavorite:
 			handleNodeFavoriteAction(window, dep, node, node.IsFavorite == nil || !*node.IsFavorite)
 		case NodeActionTraceroute:
-			handleNodeTracerouteAction(window, dep, node)
+			handleNodeTracerouteAction(window, dep, node, nav, nil)
 		case NodeActionInfo:
-			showNodeOverviewModal(window, dep, node, switchToChats, openDMChat)
+			showNodeOverviewModal(window, dep, node, nav, nil)
 		}
 	}
 	nodesTab := newNodesTabWithActions(dep.Data.NodeStore, dep.Data.Bus, dep.Data.LocalNodeID, DefaultNodeRowRenderer(), NodesTabActions{
