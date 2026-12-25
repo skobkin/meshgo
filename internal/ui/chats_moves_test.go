@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/driver/desktop"
 	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 
@@ -33,9 +34,10 @@ type sentText struct {
 
 type movesTestTab struct {
 	*closeTestTab
-	ui    *uiQueue
-	known []domain.ChannelSlot
-	sent  chan sentText
+	ui        *uiQueue
+	shortcuts *fyne.ShortcutHandler
+	known     []domain.ChannelSlot
+	sent      chan sentText
 	// sendErr is what every send is answered with.
 	sendErr error
 }
@@ -57,6 +59,48 @@ func incomingMessage(chatKey, id, body string, at time.Time) domain.ChatMessage 
 	return domain.ChatMessage{
 		ChatKey: chatKey, DeviceMessageID: id, Direction: domain.MessageDirectionIn, Body: body, At: at,
 	}
+}
+
+// The test canvas has no way to type a shortcut, so the registered ones are also
+// recorded here.
+type shortcutDriver struct {
+	fyne.Driver
+	handler *fyne.ShortcutHandler
+}
+
+func (d shortcutDriver) CanvasForObject(object fyne.CanvasObject) fyne.Canvas {
+	c := d.Driver.CanvasForObject(object)
+	if c == nil {
+		return nil
+	}
+
+	return shortcutCanvas{Canvas: c, handler: d.handler}
+}
+
+type shortcutCanvas struct {
+	fyne.Canvas
+	handler *fyne.ShortcutHandler
+}
+
+func (c shortcutCanvas) AddShortcut(shortcut fyne.Shortcut, handler func(fyne.Shortcut)) {
+	c.handler.AddShortcut(shortcut, handler)
+	c.Canvas.AddShortcut(shortcut, handler)
+}
+
+type shortcutApp struct {
+	fyne.App
+	driver shortcutDriver
+}
+
+func (a shortcutApp) Driver() fyne.Driver { return a.driver }
+
+// recordShortcuts wraps the current test app, which useQueuedUI restores.
+func recordShortcuts() *fyne.ShortcutHandler {
+	app := fyne.CurrentApp()
+	handler := &fyne.ShortcutHandler{}
+	fyne.SetCurrentApp(shortcutApp{App: app, driver: shortcutDriver{Driver: app.Driver(), handler: handler}})
+
+	return handler
 }
 
 type movesTabOptions struct {
@@ -91,6 +135,7 @@ func newMovesTestTab(t *testing.T, options movesTabOptions) *movesTestTab {
 	if options.deleteChat != nil {
 		deleteChat = func(key string) error { return options.deleteChat(h.store, key) }
 	}
+	h.shortcuts = recordShortcuts()
 	h.window = fynetest.NewTempWindow(t, widget.NewLabel(""))
 	h.tab = newChatsTab(
 		h.window,
@@ -104,7 +149,9 @@ func newMovesTestTab(t *testing.T, options movesTabOptions) *movesTestTab {
 		}),
 		nil, nil, nil, nil,
 		"channel:0",
-		nil, nil, deleteChat, options.share, nil,
+		nil,
+		func(key string) { h.selected = append(h.selected, key) },
+		deleteChat, options.share, nil,
 	)
 	h.window.SetContent(h.tab)
 	h.window.Resize(fyne.NewSize(900, 600))
@@ -215,12 +262,18 @@ func TestChatsTabOpenChatFollowsSwap(t *testing.T) {
 	h := newMovesTestTab(t, movesTabOptions{})
 	h.replyTo(t, "in alpha")
 	h.entry.SetText("draft")
+	selections := len(h.selected)
 
 	h.swap()
 	h.awaitMessage(t)
 
 	h.messageRow(t, "in alpha")
 	h.assertOpen(t)
+	// Whoever moves the channels moves the saved selection, saving it here too
+	// would move it twice.
+	if len(h.selected) != selections {
+		t.Fatalf("expected following a chat not to save the selection, got %v", h.selected[selections:])
+	}
 	if h.entry.Text != "draft" {
 		t.Fatalf("expected draft to be kept, got %q", h.entry.Text)
 	}
@@ -307,6 +360,129 @@ func TestChatsTabOpenChannelRemovedWithoutMessages(t *testing.T) {
 	if h.entry.Text != "" {
 		t.Fatalf("expected the draft of the deleted chat to be cleared, got %q", h.entry.Text)
 	}
+}
+
+func (h *movesTestTab) replyShortcut(t *testing.T) {
+	t.Helper()
+	h.shortcuts.TypedShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyR, Modifier: fyne.KeyModifierControl})
+}
+
+func (h *movesTestTab) noticeShown() bool {
+	label := findLabelByPrefix(h.tab, removedChannelNotice)
+
+	return label != nil && label.Visible()
+}
+
+// removeAlpha leaves only Beta, still in slot 1, so Alpha becomes a removed channel.
+func (h *movesTestTab) removeAlpha(t *testing.T) {
+	t.Helper()
+	h.setChannels(testChannel{1, "Beta"})
+	h.ui.waitFor(t, h.noticeShown)
+}
+
+func TestChatsTabOpenChannelRemoved(t *testing.T) {
+	h := newMovesTestTab(t, movesTabOptions{})
+	if h.noticeShown() {
+		t.Fatalf("expected no notice for a current channel")
+	}
+	h.replyShortcut(t)
+	if findLabelByPrefix(h.tab, "Replying to") == nil {
+		t.Fatalf("expected the shortcut to reply")
+	}
+	h.entry.SetText("draft")
+
+	h.removeAlpha(t)
+
+	h.messageRow(t, "in alpha")
+	if findLabelByPrefix(h.chatRow(t, "Alpha"), "Removed channel") == nil {
+		t.Fatalf("expected the chat to be labelled as removed")
+	}
+	if !h.entry.Disabled() || !mustFindButtonByText(t, h.tab, "Send").Disabled() {
+		t.Fatalf("expected composer to be disabled")
+	}
+	if h.entry.Text != "draft" {
+		t.Fatalf("expected draft to be kept, got %q", h.entry.Text)
+	}
+	h.replyShortcut(t)
+	if findLabelByPrefix(h.tab, "Replying to") != nil {
+		t.Fatalf("expected no reply in a removed channel")
+	}
+
+	h.setChannels(testChannel{0, "Alpha"}, testChannel{1, "Beta"})
+	h.ui.waitFor(t, func() bool { return !h.noticeShown() })
+
+	h.assertOpen(t)
+	h.messageRow(t, "in alpha")
+	if h.entry.Text != "draft" {
+		t.Fatalf("expected draft to be kept, got %q", h.entry.Text)
+	}
+}
+
+func TestChatsTabReplyFromMenuOpenedBeforeRemoval(t *testing.T) {
+	h := newMovesTestTab(t, movesTabOptions{})
+	h.messageRow(t, "in alpha").TappedSecondary(&fyne.PointEvent{})
+
+	h.removeAlpha(t)
+	h.chooseMenuItem(1)
+
+	if findLabelByPrefix(h.tab, "Replying to") != nil {
+		t.Fatalf("expected no reply in a removed channel")
+	}
+}
+
+func TestChatsTabDeleteRemovedChannel(t *testing.T) {
+	var deleted []string
+	h := newMovesTestTab(t, movesTabOptions{deleteChat: func(store *domain.ChatStore, key string) error {
+		deleted = append(deleted, key)
+		store.DeleteChat(key)
+
+		return nil
+	}})
+	h.removeAlpha(t)
+
+	h.chatRow(t, "Alpha").TappedSecondary(&fyne.PointEvent{})
+	h.chooseMenuItem(1)
+	dialog := h.window.Canvas().Overlays().Top()
+	if dialog == nil {
+		t.Fatalf("expected a confirmation")
+	}
+	var text strings.Builder
+	for _, object := range fynetest.LaidOutObjects(dialog) {
+		if label, ok := object.(*widget.Label); ok {
+			text.WriteString(label.Text + "\n")
+		}
+	}
+	if !strings.Contains(text.String(), "removed channel Alpha") {
+		t.Fatalf("expected the confirmation to name the removed channel, got %q", text.String())
+	}
+	fynetest.Tap(mustFindLaidOutButton(t, dialog, "Yes"))
+
+	if len(deleted) != 1 || !domain.IsRetiredKey(deleted[0]) {
+		t.Fatalf("expected the removed channel to be deleted, got %v", deleted)
+	}
+	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "No chat selected") != nil })
+}
+
+func TestChatsTabDeleteIgnoredWhenChannelIsBack(t *testing.T) {
+	var deleted []string
+	h := newMovesTestTab(t, movesTabOptions{deleteChat: func(_ *domain.ChatStore, key string) error {
+		deleted = append(deleted, key)
+
+		return nil
+	}})
+	h.removeAlpha(t)
+	h.chatRow(t, "Alpha").TappedSecondary(&fyne.PointEvent{})
+	h.chooseMenuItem(1)
+	dialog := h.window.Canvas().Overlays().Top()
+
+	h.setChannels(testChannel{0, "Alpha"}, testChannel{1, "Beta"})
+	h.ui.waitFor(t, func() bool { return !h.noticeShown() })
+	fynetest.Tap(mustFindLaidOutButton(t, dialog, "Yes"))
+
+	if len(deleted) != 0 {
+		t.Fatalf("expected nothing to be deleted, got %v", deleted)
+	}
+	h.assertOpen(t)
 }
 
 func TestChatsTabShareFromMenuOpenedBeforeMove(t *testing.T) {

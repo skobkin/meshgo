@@ -1214,6 +1214,24 @@ func TestChatListContextMenuDeleteEnabledForDM(t *testing.T) {
 	}
 }
 
+func TestRemovedChannelChat(t *testing.T) {
+	chat := domain.Chat{Key: domain.ChatKeyForRetired("token"), Title: "Alpha", Type: domain.ChatTypeChannel}
+
+	menu := newChatListContextMenu(chat, nil)
+	if len(menu.Items) != 1 || menu.Items[0].Label != "Delete chat" || menu.Items[0].Disabled {
+		t.Fatalf("expected only an enabled delete action, got %+v", menu.Items)
+	}
+	if got := chatTypeLabel(chat); got != "Removed channel" {
+		t.Fatalf("unexpected type label: %q", got)
+	}
+	message := domain.ChatMessage{ChatKey: chat.Key, DeviceMessageID: "1", Direction: domain.MessageDirectionIn}
+	for _, item := range newChatMessageContextMenu(message, nil).Items {
+		if !item.Disabled {
+			t.Fatalf("expected %q to be disabled", item.Label)
+		}
+	}
+}
+
 func TestChatsTabStoreDeleteSelectedDMClearsSelectionAndDisablesComposer(t *testing.T) {
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")

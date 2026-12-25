@@ -63,7 +63,7 @@ func newChatsTab(
 	initialSelectedKey string,
 	openRequests <-chan string,
 	onChatSelected func(string),
-	onDeleteDMChat func(string) error,
+	onDeleteChat func(string) error,
 	onShareChannel func(domain.Chat, uint64),
 	compactCyrillicEncodingEnabled func() bool,
 ) fyne.CanvasObject {
@@ -119,6 +119,8 @@ func newChatsTab(
 	// Keeps a store refresh from opening a chat again after the user closed it.
 	// Not saved, so a restart opens the last chat.
 	chatClosedByUser := false
+	// Set while a refresh selects the row of the chat that is already open.
+	reselectingOpenChat := false
 
 	var chatList *escList
 	chatList = newEscList(
@@ -157,11 +159,12 @@ func newChatsTab(
 							onShareChannel(selected, menuRevision)
 						}
 					case chatListActionDelete:
-						if !domain.IsDMChat(selected) || onDeleteDMChat == nil {
+						removed := domain.IsRetiredKey(selected.Key)
+						if (!domain.IsDMChat(selected) && !removed) || onDeleteChat == nil {
 							return
 						}
 						if window == nil {
-							chatsLogger.Warn("delete dm chat failed: active window unavailable", "chat_key", selected.Key)
+							chatsLogger.Warn("delete chat failed: active window unavailable", "chat_key", selected.Key)
 
 							return
 						}
@@ -169,21 +172,28 @@ func newChatsTab(
 						if strings.TrimSpace(title) == "" {
 							title = selected.Key
 						}
+						question := "Delete DM chat?"
+						message := fmt.Sprintf("Delete local DM history for %s from this desktop app?", title)
+						if removed {
+							question = "Delete removed channel?"
+							message = fmt.Sprintf("Delete local history of the removed channel %s from this desktop app?", title)
+						}
 						dialog.ShowConfirm(
-							"Delete DM chat?",
-							fmt.Sprintf("Delete local DM history for %s from this desktop app?", title),
+							question,
+							message,
 							func(ok bool) {
-								if !ok {
+								// The channel may have come back while the question was open.
+								if !ok || !hasChat(chats, selected.Key) {
 									return
 								}
 								if selected.Key == selectedKey {
 									clearSelectionOnRefresh = true
 								}
-								if err := onDeleteDMChat(selected.Key); err != nil {
+								if err := onDeleteChat(selected.Key); err != nil {
 									if selected.Key == selectedKey {
 										clearSelectionOnRefresh = false
 									}
-									chatsLogger.Warn("delete dm chat failed", "chat_key", selected.Key, "error", err)
+									chatsLogger.Warn("delete chat failed", "chat_key", selected.Key, "error", err)
 									dialog.ShowError(err, window)
 								}
 							},
@@ -228,7 +238,9 @@ func newChatsTab(
 		chatClosedByUser = false
 		markChatRead(shown, readIncomingUpToByKey, selectedKey)
 		unreadByKey = chatUnreadByKey(shown, chats, readIncomingUpToByKey)
-		if onChatSelected != nil {
+		// Whoever moves the channels moves the saved selection too, so saving a
+		// followed chat here could move it twice.
+		if onChatSelected != nil && !reselectingOpenChat {
 			onChatSelected(selectedKey)
 		}
 		messageView = buildChatMessageView(shown.Messages(selectedKey), nodeNameByID, localNodeID)
@@ -289,7 +301,8 @@ func newChatsTab(
 	}
 
 	setReplyTarget := func(message *domain.ChatMessage) bool {
-		if message == nil || !canReplyToMessage(*message) {
+		// A message menu can outlive the channel, so the open chat is checked too.
+		if message == nil || !canReplyToMessage(*message) || domain.IsRetiredKey(selectedKey) {
 			if sendStatusLabel != nil {
 				sendStatusLabel.SetText("Reply unavailable for this message")
 			}
@@ -534,9 +547,19 @@ func newChatsTab(
 	}
 	entry.OnChanged = updateCounter
 	isSending := false
+	// Says why the composer is disabled.
+	removedNotice := widget.NewLabel(removedChannelNotice)
+	removedNotice.Wrapping = fyne.TextWrapWord
+	removedNotice.Hide()
 
 	applyComposerState = func() {
-		canSend := !isSending && selectedKey != "" && sender != nil
+		removed := domain.IsRetiredKey(selectedKey)
+		if removed {
+			removedNotice.Show()
+		} else {
+			removedNotice.Hide()
+		}
+		canSend := !isSending && selectedKey != "" && !removed && sender != nil
 		if canSend {
 			entry.Enable()
 			sendButton.Enable()
@@ -657,7 +680,7 @@ func newChatsTab(
 	composerStatusRow := container.NewHBox(counterLabel, layout.NewSpacer(), sendStatusLabel)
 	right := container.NewBorder(
 		chatTitle,
-		container.NewVBox(replyIndicator, composerStatusRow, composer),
+		container.NewVBox(removedNotice, replyIndicator, composerStatusRow, composer),
 		nil,
 		nil,
 		messageList,
@@ -769,7 +792,7 @@ func newChatsTab(
 			chatTitle.SetText(chatTitleByKey(chats, selectedKey, nodeNameByID))
 		}
 		if replyToDeviceMessageID != "" {
-			if _, ok := messageView.ByDeviceID[replyToDeviceMessageID]; !ok {
+			if _, ok := messageView.ByDeviceID[replyToDeviceMessageID]; !ok || domain.IsRetiredKey(selectedKey) {
 				replyToDeviceMessageID = ""
 			}
 		}
@@ -779,7 +802,9 @@ func newChatsTab(
 		messageList.Refresh()
 		ensureReplyShortcut()
 		if selectedIndex >= 0 {
+			reselectingOpenChat = nextSelectedKey == openKey
 			chatList.Select(selectedIndex)
+			reselectingOpenChat = false
 		} else {
 			chatList.UnselectAll()
 		}
@@ -1557,7 +1582,8 @@ func isReactionMessage(message domain.ChatMessage) bool {
 }
 
 func canReplyToMessage(message domain.ChatMessage) bool {
-	if isReactionMessage(message) {
+	// Nothing can be sent to a removed channel, so no reply or reaction either.
+	if isReactionMessage(message) || domain.IsRetiredKey(message.ChatKey) {
 		return false
 	}
 

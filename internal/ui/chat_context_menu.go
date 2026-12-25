@@ -24,8 +24,9 @@ func newChatListContextMenu(chat domain.Chat, onAction chatListActionHandler) *f
 		title = "Chat"
 	}
 
+	removed := domain.IsRetiredKey(chat.Key)
 	items := make([]*fyne.MenuItem, 0, 2)
-	if !domain.IsDMChat(chat) {
+	if !domain.IsDMChat(chat) && !removed {
 		items = append(items, fyne.NewMenuItem("Share", func() {
 			if onAction != nil {
 				onAction(chat, chatListActionShare)
@@ -38,7 +39,8 @@ func newChatListContextMenu(chat domain.Chat, onAction chatListActionHandler) *f
 			onAction(chat, chatListActionDelete)
 		}
 	})
-	if !domain.IsDMChat(chat) {
+	// A current channel would come right back.
+	if !domain.IsDMChat(chat) && !removed {
 		deleteItem.Disabled = true
 	}
 	items = append(items, deleteItem)

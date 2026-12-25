@@ -10,6 +10,9 @@ func chatTypeLabel(chat domain.Chat) string {
 	if domain.IsDMChat(chat) {
 		return "DM"
 	}
+	if domain.IsRetiredKey(chat.Key) {
+		return "Removed channel"
+	}
 
 	return "Channel"
 }
@@ -50,3 +53,5 @@ func chatTitleByKey(chats []domain.Chat, key string, nodeNameByID func(string) s
 
 	return key
 }
+
+const removedChannelNotice = "This channel was removed from the device. Its history is read-only."
