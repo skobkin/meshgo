@@ -153,8 +153,17 @@ func TestImportProfileAsksForTheConfigAgain(t *testing.T) {
 			name:    "LoRa config before the channels fails",
 			profile: &generated.DeviceProfile{ChannelUrl: &channelURL},
 			fail:    failOn(func(m *generated.AdminMessage) bool { return m.GetSetConfig().GetLora() != nil }, refused),
-			wantErr: refused,
+			wantErr: refused, wantReloads: 1,
 		},
+		{
+			// The preset names the unnamed channels.
+			name: "only a LoRa config",
+			profile: &generated.DeviceProfile{Config: &generated.LocalConfig{
+				Lora: &generated.Config_LoRaConfig{UsePreset: true},
+			}},
+			wantReloads: 1,
+		},
+		{name: "neither", profile: &generated.DeviceProfile{Ringtone: strPtr("beep")}},
 		{
 			name:    "kept channels",
 			profile: &generated.DeviceProfile{ChannelUrl: &channelURL},
@@ -173,6 +182,43 @@ func TestImportProfileAsksForTheConfigAgain(t *testing.T) {
 			}
 			if sender.reloads != tc.wantReloads || tc.wantReloads > 0 && sender.writesAtReload != sender.setChannels {
 				t.Fatalf("reloads %d after %d of %d writes", sender.reloads, sender.writesAtReload, sender.setChannels)
+			}
+		})
+	}
+}
+
+func TestSaveLoRaSettingsAsksForTheConfigAgain(t *testing.T) {
+	refused := errors.New("refused")
+	tests := []struct {
+		name        string
+		fail        func(*generated.AdminMessage) error
+		wantErr     error
+		wantReloads int
+	}{
+		{name: "saved", wantReloads: 1},
+		{
+			name:    "commit fails",
+			fail:    failOn((*generated.AdminMessage).GetCommitEditSettings, refused),
+			wantErr: refused, wantReloads: 1,
+		},
+		{
+			name:    "begin fails",
+			fail:    failOn((*generated.AdminMessage).GetBeginEditSettings, refused),
+			wantErr: refused,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			service, sender := newReloadingService(t)
+			sender.fail = tc.fail
+
+			err := service.SaveLoRaSettings(t.Context(), mustLocalNodeTarget(), NodeLoRaSettings{UsePreset: true})
+
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("got error %v, want %v", err, tc.wantErr)
+			}
+			if sender.reloads != tc.wantReloads {
+				t.Fatalf("reloads %d", sender.reloads)
 			}
 		})
 	}

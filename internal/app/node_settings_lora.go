@@ -48,7 +48,7 @@ func nodeLoRaSettingsFromProto(target NodeSettingsTarget, lora *generated.Config
 }
 
 func (s *NodeSettingsService) SaveLoRaSettings(ctx context.Context, target NodeSettingsTarget, settings NodeLoRaSettings) error {
-	return s.saveConfig(ctx, target, "set_config.lora", &generated.Config{
+	config := &generated.Config{
 		PayloadVariant: &generated.Config_Lora{
 			Lora: &generated.Config_LoRaConfig{
 				UsePreset:           settings.UsePreset,
@@ -73,5 +73,22 @@ func (s *NodeSettingsService) SaveLoRaSettings(ctx context.Context, target NodeS
 				SerialHalOnly:       settings.SerialHalOnly,
 			},
 		},
+	}
+
+	// The modem preset names the unnamed channels, and newer firmware applies a
+	// new one without a reboot.
+	sent := false
+	defer func() {
+		if sent {
+			s.reloadChannels()
+		}
+	}()
+
+	return s.runEditSettingsWrite(ctx, target, "set_config.lora", func(saveCtx context.Context, nodeNum uint32) error {
+		sent = true
+
+		return s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_config.lora", &generated.AdminMessage{
+			PayloadVariant: &generated.AdminMessage_SetConfig{SetConfig: config},
+		})
 	})
 }

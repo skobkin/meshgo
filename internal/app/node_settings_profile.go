@@ -241,10 +241,11 @@ func (s *NodeSettingsService) ImportProfile(
 		}
 	}
 
-	// Also after a failure: the channels sent until then may have changed.
-	channelsSent := false
+	// Also after a failure: the channels sent until then may have changed. A LoRa
+	// config counts, because its modem preset names the unnamed channels.
+	channelsChanged := false
 	defer func() {
-		if channelsSent {
+		if channelsChanged {
 			s.reloadChannels()
 		}
 	}()
@@ -313,6 +314,7 @@ func (s *NodeSettingsService) ImportProfile(
 				}
 			}
 			if cfg.GetLora() != nil && (channelSet == nil || channelSet.GetLoraConfig() == nil) {
+				channelsChanged = true
 				if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_config.lora", &generated.AdminMessage{
 					PayloadVariant: &generated.AdminMessage_SetConfig{SetConfig: &generated.Config{
 						PayloadVariant: &generated.Config_Lora{Lora: cloneProtoMessage(cfg.GetLora())},
@@ -448,6 +450,7 @@ func (s *NodeSettingsService) ImportProfile(
 
 		if channelSet != nil {
 			if channelSet.GetLoraConfig() != nil {
+				channelsChanged = true
 				if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_config.lora.channel_url", &generated.AdminMessage{
 					PayloadVariant: &generated.AdminMessage_SetConfig{SetConfig: &generated.Config{
 						PayloadVariant: &generated.Config_Lora{
@@ -459,7 +462,7 @@ func (s *NodeSettingsService) ImportProfile(
 				}
 			}
 
-			channelsSent = true
+			channelsChanged = true
 			for index := 0; index < NodeChannelMaxSlots; index++ {
 				channel := &generated.Channel{
 					Index:    int32(index),
