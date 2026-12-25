@@ -50,7 +50,9 @@ type ConnectionConfig struct {
 	SerialPort       string        `json:"serial_port"`
 	SerialBaud       int           `json:"serial_baud"`
 	BluetoothAddress string        `json:"bluetooth_address"`
-	BluetoothAdapter string        `json:"bluetooth_adapter"`
+	// BluetoothName is only shown to the user. Empty if the address was entered by hand.
+	BluetoothName    string `json:"bluetooth_name,omitempty"`
+	BluetoothAdapter string `json:"bluetooth_adapter"`
 	// Temporary feature gate: keep unfinished BLE transport hidden in UI by default
 	// until Bluetooth support is stabilized (or removed).
 	BluetoothTestingEnabled bool `json:"bluetooth_testing_enabled"`

@@ -108,10 +108,6 @@ func (t *BluetoothTransport) Address() string {
 	return t.address
 }
 
-func (t *BluetoothTransport) StatusTarget() string {
-	return t.address
-}
-
 func (t *BluetoothTransport) AdapterID() string {
 	return t.adapterID
 }

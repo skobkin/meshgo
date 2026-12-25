@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -27,6 +26,8 @@ const (
 	transportOptionBluetooth = "Bluetooth LE (unstable)"
 	autostartOptionNormal    = "Normal window"
 	autostartOptionTray      = "Background tray"
+
+	bluetoothPairingHint = "Pair the node in OS Bluetooth settings before connecting."
 )
 
 var defaultSerialBaudOptions = []string{"9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600"}
@@ -147,126 +148,16 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 	serialBaudSelect := widget.NewSelect(uniqueValues(append(defaultSerialBaudOptions, strconv.Itoa(current.Connection.SerialBaud))), nil)
 	serialBaudSelect.SetSelected(strconv.Itoa(current.Connection.SerialBaud))
 
-	bluetoothAddressEntry := widget.NewEntry()
-	bluetoothAddressEntry.SetText(current.Connection.BluetoothAddress)
-	bluetoothAddressEntry.SetPlaceHolder("AA:BB:CC:DD:EE:FF")
+	bluetoothForm := newBluetoothSettingsForm(dep, status.SetText)
+	bluetoothForm.load(current.Connection)
 
-	bluetoothAdapterEntry := widget.NewEntry()
-	bluetoothAdapterEntry.SetText(current.Connection.BluetoothAdapter)
-	bluetoothAdapterEntry.SetPlaceHolder("hci0 (optional)")
-
-	bluetoothPairingHint := widget.NewLabel("Pair the node in OS Bluetooth settings before connecting.")
-	bluetoothPairingHint.Wrapping = fyne.TextWrapWord
-
-	bluetoothScanner := dep.Platform.BluetoothScanner
-	if bluetoothScanner == nil {
-		bluetoothScanner = NewTinyGoBluetoothScanner(defaultBluetoothScanDuration)
-	}
-	openBluetoothSettingsFn := dep.Platform.OpenBluetoothSettings
-	if openBluetoothSettingsFn == nil {
-		openBluetoothSettingsFn = func() error {
-			return fmt.Errorf("open bluetooth settings is not configured")
-		}
-	}
 	currentWindowFn := dep.UIHooks.CurrentWindow
 	if currentWindowFn == nil {
 		currentWindowFn = currentWindow
 	}
-	runOnUI := dep.UIHooks.RunOnUI
-	if runOnUI == nil {
-		runOnUI = fyne.Do
-	}
-	runAsync := dep.UIHooks.RunAsync
-	if runAsync == nil {
-		runAsync = func(fn func()) {
-			go fn()
-		}
-	}
-	showScanDialogFn := dep.UIHooks.ShowBluetoothScanDialog
-	if showScanDialogFn == nil {
-		showScanDialogFn = showBluetoothScanDialog
-	}
-	showErrorDialogFn := dep.UIHooks.ShowErrorDialog
-	if showErrorDialogFn == nil {
-		showErrorDialogFn = dialog.ShowError
-	}
 	showInfoDialogFn := dep.UIHooks.ShowInfoDialog
 	if showInfoDialogFn == nil {
 		showInfoDialogFn = dialog.ShowInformation
-	}
-
-	scanBluetoothButton := widget.NewButton("Scan", nil)
-	openBluetoothSettingsButton := widget.NewButton("Open Bluetooth Settings", func() {
-		settingsLogger.Info(
-			"opening Bluetooth settings from UI",
-			"adapter", strings.TrimSpace(bluetoothAdapterEntry.Text),
-		)
-		if err := openBluetoothSettingsFn(); err != nil {
-			settingsLogger.Warn("open Bluetooth settings failed", "error", err)
-			status.SetText("Failed to open Bluetooth settings: " + err.Error())
-
-			return
-		}
-		settingsLogger.Debug("opened Bluetooth settings")
-		status.SetText("")
-	})
-	bluetoothActionRow := container.NewHBox(scanBluetoothButton, openBluetoothSettingsButton)
-
-	scanBluetoothButton.OnTapped = func() {
-		adapterID := strings.TrimSpace(bluetoothAdapterEntry.Text)
-		settingsLogger.Info("starting Bluetooth scan", "adapter", adapterID)
-		window := currentWindowFn()
-		if window == nil {
-			settingsLogger.Warn("Bluetooth scan failed: active window unavailable")
-			status.SetText("Bluetooth scan failed: active window is unavailable")
-
-			return
-		}
-
-		scanBluetoothButton.Disable()
-		openBluetoothSettingsButton.Disable()
-		status.SetText("Scanning...")
-		progressBar := widget.NewProgressBarInfinite()
-		progressBar.Start()
-		progress := dialog.NewCustomWithoutButtons(
-			"Bluetooth scan",
-			container.NewVBox(
-				widget.NewLabel("Scanning for nearby devices..."),
-				progressBar,
-			),
-			window,
-		)
-		progress.Show()
-
-		runAsync(func() {
-			devices, err := bluetoothScanner.Scan(context.Background(), adapterID)
-			runOnUI(func() {
-				progressBar.Stop()
-				progress.Hide()
-				scanBluetoothButton.Enable()
-				openBluetoothSettingsButton.Enable()
-
-				if err != nil {
-					settingsLogger.Warn("Bluetooth scan failed", "adapter", adapterID, "error", err)
-					status.SetText("Bluetooth scan failed: " + err.Error())
-					showErrorDialogFn(err, window)
-
-					return
-				}
-				settingsLogger.Info("Bluetooth scan finished", "adapter", adapterID, "devices_found", len(devices))
-				if len(devices) == 0 {
-					status.SetText("No Bluetooth devices found")
-					showInfoDialogFn("Bluetooth scan", "No Bluetooth devices found", window)
-
-					return
-				}
-
-				showScanDialogFn(window, devices, func(device DiscoveredBluetoothDevice) {
-					bluetoothAddressEntry.SetText(device.Address)
-					status.SetText("Selected: " + device.Address)
-				})
-			})
-		})
 	}
 
 	refreshPorts := func() {
@@ -314,22 +205,14 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 	ipHostLabel := widget.NewLabel("IP Host")
 	serialPortLabel := widget.NewLabel("Serial Port")
 	serialBaudLabel := widget.NewLabel("Serial Baud")
-	bluetoothAddressLabel := widget.NewLabel("Bluetooth Address")
-	bluetoothAdapterLabel := widget.NewLabel("Bluetooth Adapter")
-	bluetoothActionsLabel := widget.NewLabel("")
-	bluetoothHintLabel := widget.NewLabel("")
 
-	connectionFields := container.New(layout.NewFormLayout(),
+	connectionFields := container.New(layout.NewFormLayout(), append([]fyne.CanvasObject{
 		transportLabel, transportSelect,
 		bluetoothTestingEnabledLabel, bluetoothTestingEnabledCheck,
 		ipHostLabel, hostEntry,
 		serialPortLabel, serialPortRow,
 		serialBaudLabel, serialBaudSelect,
-		bluetoothAddressLabel, bluetoothAddressEntry,
-		bluetoothAdapterLabel, bluetoothAdapterEntry,
-		bluetoothActionsLabel, bluetoothActionRow,
-		bluetoothHintLabel, bluetoothPairingHint,
-	)
+	}, bluetoothForm.rows...)...)
 
 	setTransportFields := func(transport config.TransportType, bluetoothTestingEnabled bool) {
 		showIP := transport == config.TransportIP
@@ -338,7 +221,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 
 		setVisible(showIP, ipHostLabel, hostEntry)
 		setVisible(showSerial, serialPortLabel, serialPortRow, serialBaudLabel, serialBaudSelect)
-		setVisible(showBluetooth, bluetoothAddressLabel, bluetoothAddressEntry, bluetoothAdapterLabel, bluetoothAdapterEntry, bluetoothActionsLabel, bluetoothActionRow, bluetoothHintLabel, bluetoothPairingHint)
+		bluetoothForm.setVisible(showBluetooth)
 	}
 	setBluetoothTestingToggleVisible := func(visible bool) {
 		setVisible(visible, bluetoothTestingEnabledLabel, bluetoothTestingEnabledCheck)
@@ -366,7 +249,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 			refreshPorts()
 		}
 		if next == config.TransportBluetooth {
-			status.SetText("Pair the node in OS Bluetooth settings before connecting.")
+			status.SetText(bluetoothPairingHint)
 
 			return
 		}
@@ -381,7 +264,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 			refreshPorts()
 		}
 		if selected == config.TransportBluetooth {
-			status.SetText("Pair the node in OS Bluetooth settings before connecting.")
+			status.SetText(bluetoothPairingHint)
 
 			return
 		}
@@ -406,8 +289,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 		serialPortSelect.SetSelected(next.Connection.SerialPort)
 		serialBaudSelect.SetOptions(uniqueValues(append(defaultSerialBaudOptions, strconv.Itoa(next.Connection.SerialBaud))))
 		serialBaudSelect.SetSelected(strconv.Itoa(next.Connection.SerialBaud))
-		bluetoothAddressEntry.SetText(next.Connection.BluetoothAddress)
-		bluetoothAdapterEntry.SetText(next.Connection.BluetoothAdapter)
+		bluetoothForm.load(next.Connection)
 
 		levelSelect.SetSelected(strings.ToLower(next.Logging.Level))
 		if strings.TrimSpace(levelSelect.Selected) == "" {
@@ -441,7 +323,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 			refreshPorts()
 		}
 		if selected == config.TransportBluetooth {
-			status.SetText("Pair the node in OS Bluetooth settings before connecting.")
+			status.SetText(bluetoothPairingHint)
 
 			return
 		}
@@ -504,8 +386,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 		cfg.Connection.Host = strings.TrimSpace(hostEntry.Text)
 		cfg.Connection.SerialPort = strings.TrimSpace(serialPortSelect.Selected)
 		cfg.Connection.SerialBaud = baud
-		cfg.Connection.BluetoothAddress = strings.TrimSpace(bluetoothAddressEntry.Text)
-		cfg.Connection.BluetoothAdapter = strings.TrimSpace(bluetoothAdapterEntry.Text)
+		bluetoothForm.store(&cfg.Connection)
 		cfg.Connection.BluetoothTestingEnabled = bluetoothTestingEnabledCheck.Checked
 		cfg.Logging.Level = levelSelect.Selected
 		cfg.Logging.LogToFile = logToFile.Checked
@@ -523,6 +404,12 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 		cfg.Persistence.HistoryLimits.Position = intPtr(positionHistoryLimit)
 		cfg.Persistence.HistoryLimits.Telemetry = intPtr(telemetryHistoryLimit)
 		cfg.Persistence.HistoryLimits.Identity = intPtr(identityHistoryLimit)
+
+		if transport == config.TransportBluetooth && cfg.Connection.BluetoothAddress == "" {
+			status.SetText("Save failed: choose a Bluetooth node first")
+
+			return
+		}
 
 		saveConfig := func(clearDatabase bool) {
 			settingsLogger.Info("applying settings", "clear_database", clearDatabase, "transport", cfg.Connection.Transport)
@@ -822,77 +709,6 @@ func intPtr(v int) *int {
 	value := v
 
 	return &value
-}
-
-func showBluetoothScanDialog(window fyne.Window, devices []DiscoveredBluetoothDevice, onSelect func(DiscoveredBluetoothDevice)) {
-	settingsLogger.Debug("showing Bluetooth scan dialog", "device_count", len(devices))
-	selected := 0
-
-	list := widget.NewList(
-		func() int {
-			return len(devices)
-		},
-		func() fyne.CanvasObject {
-			title := widget.NewLabel(" ")
-			title.Truncation = fyne.TextTruncateEllipsis
-			details := widget.NewLabel(" ")
-			details.Truncation = fyne.TextTruncateEllipsis
-
-			return container.NewVBox(title, details)
-		},
-		func(id widget.ListItemID, object fyne.CanvasObject) {
-			row, ok := object.(*fyne.Container)
-			if !ok || len(row.Objects) < 2 {
-				return
-			}
-			title, titleOK := row.Objects[0].(*widget.Label)
-			details, detailsOK := row.Objects[1].(*widget.Label)
-			if !titleOK || !detailsOK {
-				return
-			}
-			device, ok := bluetoothScanDeviceAt(devices, id)
-			if !ok {
-				title.SetText("")
-				details.SetText("")
-
-				return
-			}
-			title.SetText(bluetoothScanDeviceTitle(device))
-			details.SetText(bluetoothScanDeviceDetails(device))
-		},
-	)
-	list.OnSelected = func(id widget.ListItemID) {
-		selected = id
-	}
-	if len(devices) > 0 {
-		list.Select(0)
-	}
-
-	dialogContent := container.NewBorder(nil, nil, nil, nil, list)
-	scanDialog := dialog.NewCustomConfirm(
-		"Bluetooth devices",
-		"Select",
-		"Cancel",
-		dialogContent,
-		func(ok bool) {
-			if !ok {
-				settingsLogger.Debug("Bluetooth scan dialog canceled")
-
-				return
-			}
-			device, ok := bluetoothScanDeviceAt(devices, selected)
-			if !ok {
-				settingsLogger.Debug("Bluetooth scan dialog selection ignored: invalid index", "selected", selected)
-
-				return
-			}
-			settingsLogger.Info("Bluetooth device selected", "address", strings.TrimSpace(device.Address), "name", strings.TrimSpace(device.Name))
-			onSelect(device)
-		},
-		window,
-	)
-	scanDialog.Resize(fyne.NewSize(560, 420))
-	scanDialog.Show()
 }
 
 func setVisible(visible bool, objects ...fyne.CanvasObject) {

@@ -1,0 +1,260 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"fyne.io/fyne/v2"
+	fynetest "fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
+
+	"github.com/skobkin/meshgo/internal/config"
+)
+
+var (
+	nearNode  = DiscoveredBluetoothDevice{Name: "Near", Address: "AA:00:00:00:00:01", RSSI: -50, HasMeshtasticService: true}
+	farNode   = DiscoveredBluetoothDevice{Name: "Far", Address: "AA:00:00:00:00:02", RSSI: -90, HasMeshtasticService: true}
+	headphone = DiscoveredBluetoothDevice{Name: "Headphones", Address: "AA:00:00:00:00:03", RSSI: -40}
+)
+
+// fakeBluetoothScan plays the scanner and the UI thread of a node dialog.
+type fakeBluetoothScan struct {
+	ui       chan func()
+	onDevice func(DiscoveredBluetoothDevice)
+	ctx      context.Context
+	result   chan error
+	started  chan struct{}
+}
+
+func newFakeBluetoothScan() *fakeBluetoothScan {
+	return &fakeBluetoothScan{ui: make(chan func(), 100), result: make(chan error, 1), started: make(chan struct{}, 10)}
+}
+
+func (s *fakeBluetoothScan) scan(ctx context.Context, onDevice func(DiscoveredBluetoothDevice)) error {
+	s.ctx, s.onDevice = ctx, onDevice
+	s.started <- struct{}{}
+	select {
+	case err := <-s.result:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *fakeBluetoothScan) show(t *testing.T, window fyne.Window, onChoose func(DiscoveredBluetoothDevice)) *bluetoothNodeDialog {
+	t.Helper()
+	d := showBluetoothNodeDialog(window, s.scan, func(fn func()) { go fn() }, func(fn func()) { s.ui <- fn }, onChoose)
+	t.Cleanup(d.close)
+	<-s.started
+
+	return d
+}
+
+// end finishes the scan and lets the dialog show that.
+func (s *fakeBluetoothScan) end(t *testing.T, d *bluetoothNodeDialog, err error) {
+	t.Helper()
+	s.result <- err
+	timeout := time.After(5 * time.Second)
+	for !d.scanAgain.Visible() {
+		select {
+		case fn := <-s.ui:
+			fn()
+		case <-timeout:
+			t.Fatal("the dialog didn't notice the end of the scan")
+		}
+	}
+}
+
+func TestBluetoothNodeDialogChoosesNode(t *testing.T) {
+	skipGUIUnderRace(t)
+	window := fynetest.NewTempWindow(t, widget.NewLabel(""))
+	scan := newFakeBluetoothScan()
+	var chosen []DiscoveredBluetoothDevice
+	d := scan.show(t, window, func(device DiscoveredBluetoothDevice) { chosen = append(chosen, device) })
+	if d.status.Text != bluetoothNodeScanningStatus || d.scanAgain.Visible() {
+		t.Fatalf("unexpected state while scanning: %q", d.status.Text)
+	}
+
+	for _, device := range []DiscoveredBluetoothDevice{headphone, farNode} {
+		scan.onDevice(device)
+	}
+	d.refresh()
+	if len(d.visible) != 1 || !d.choose.Disabled() {
+		t.Fatalf("want only the node and no selection, got %+v", d.visible)
+	}
+
+	// The selection stays with the node when a closer one appears above it.
+	d.list.Select(0)
+	scan.onDevice(nearNode)
+	d.refresh()
+	if len(d.visible) != 2 || d.visible[0].Address != nearNode.Address {
+		t.Fatalf("unexpected order: %+v", d.visible)
+	}
+	if device, ok := d.selectedDevice(); !ok || device.Address != farNode.Address || d.choose.Disabled() {
+		t.Fatalf("the selection was lost: %+v", device)
+	}
+
+	fynetest.Tap(d.choose)
+	if len(chosen) != 1 || chosen[0].Address != farNode.Address {
+		t.Fatalf("unexpected choice: %+v", chosen)
+	}
+	<-scan.ctx.Done()
+	if window.Canvas().Overlays().Top() != nil {
+		t.Fatal("the dialog is still open")
+	}
+}
+
+func TestBluetoothNodeDialogFilter(t *testing.T) {
+	skipGUIUnderRace(t)
+	scan := newFakeBluetoothScan()
+	d := scan.show(t, fynetest.NewTempWindow(t, widget.NewLabel("")), nil)
+	scan.onDevice(headphone)
+	scan.onDevice(nearNode)
+	d.showAll.SetChecked(true)
+	if len(d.visible) != 2 || d.visible[0].Address != nearNode.Address {
+		t.Fatalf("unexpected list of all devices: %+v", d.visible)
+	}
+	d.list.Select(1)
+	d.showAll.SetChecked(false)
+	if _, ok := d.selectedDevice(); ok || !d.choose.Disabled() {
+		t.Fatal("a hidden device is still selected")
+	}
+}
+
+func TestBluetoothNodeDialogEndOfScan(t *testing.T) {
+	skipGUIUnderRace(t)
+	scan := newFakeBluetoothScan()
+	window := fynetest.NewTempWindow(t, widget.NewLabel(""))
+	d := scan.show(t, window, nil)
+	scan.end(t, d, nil)
+	if d.status.Text != "No nodes found. Check that the node is on, in range and not connected to another device." {
+		t.Fatalf("unexpected status: %q", d.status.Text)
+	}
+
+	fynetest.Tap(d.scanAgain)
+	<-scan.started
+	scan.end(t, d, errors.New("adapter is broken"))
+	if d.status.Text != "Adapter is broken." {
+		t.Fatalf("unexpected status: %q", d.status.Text)
+	}
+
+	fynetest.Tap(d.scanAgain)
+	<-scan.started
+	tapInDialog(t, window, "Cancel")
+	<-scan.ctx.Done()
+}
+
+func TestUpdateBluetoothNodeRow(t *testing.T) {
+	row := newBluetoothNodeRow()
+	updateBluetoothNodeRow(row, DiscoveredBluetoothDevice{Address: "AA:00:00:00:00:04"})
+	for _, text := range []string{"(unnamed)", "connected", "AA:00:00:00:00:04"} {
+		mustFindLabelByPrefix(t, row, text)
+	}
+	updateBluetoothNodeRow(row, nearNode)
+	for _, text := range []string{"Near", "-50 dBm", nearNode.Address} {
+		mustFindLabelByPrefix(t, row, text)
+	}
+}
+
+func bluetoothFormDependencies(list func(context.Context) ([]BluetoothAdapter, error)) RuntimeDependencies {
+	return RuntimeDependencies{
+		Platform: PlatformDependencies{ListBluetoothAdapters: list},
+		UIHooks:  UIHooks{RunOnUI: func(fn func()) { fn() }, RunAsync: func(fn func()) { fn() }},
+	}
+}
+
+func TestBluetoothSettingsFormNode(t *testing.T) {
+	fynetest.NewTempApp(t)
+	form := newBluetoothSettingsForm(bluetoothFormDependencies(nil), func(string) {})
+	stored := func() config.ConnectionConfig {
+		var cfg config.ConnectionConfig
+		form.store(&cfg)
+
+		return cfg
+	}
+	if form.nameText.Text != noBluetoothNodeText {
+		t.Fatalf("unexpected text without a node: %q", form.nameText.Text)
+	}
+
+	saved := config.ConnectionConfig{BluetoothName: "Near", BluetoothAddress: nearNode.Address, BluetoothAdapter: "hci1"}
+	form.load(saved)
+	if got := stored(); got != saved {
+		t.Fatalf("got %+v, want %+v", got, saved)
+	}
+	if want := "Near\n" + nearNode.Address; form.nameText.Text != want {
+		t.Fatalf("got text %q, want %q", form.nameText.Text, want)
+	}
+
+	form.address.SetText(farNode.Address)
+	if got := stored(); got.BluetoothName != "" || got.BluetoothAddress != farNode.Address {
+		t.Fatalf("the name of another node was kept: %+v", got)
+	}
+	if form.nameText.Text != farNode.Address {
+		t.Fatalf("unexpected text without a name: %q", form.nameText.Text)
+	}
+}
+
+func TestBluetoothAdapterSelect(t *testing.T) {
+	fynetest.NewTempApp(t)
+	var listErr error
+	form := newBluetoothSettingsForm(bluetoothFormDependencies(func(context.Context) ([]BluetoothAdapter, error) {
+		return []BluetoothAdapter{{ID: "hci0", Name: "laptop"}, {ID: "hci1"}}, listErr
+	}), func(string) {})
+	field, ok := form.adapter.(*bluetoothAdapterSelect)
+	if !ok {
+		t.Fatalf("unexpected adapter field %T", form.adapter)
+	}
+	if field.id() != "" || field.widget.Selected != automaticAdapterLabel {
+		t.Fatalf("unexpected default adapter %q, %q", field.id(), field.widget.Selected)
+	}
+
+	// A missing adapter stays selected and is not replaced silently.
+	field.setID("hci7")
+	field.refresh()
+	if field.id() != "hci7" || field.widget.Selected != "hci7" || len(field.widget.Options) != 4 {
+		t.Fatalf("unexpected missing adapter: %q in %v", field.widget.Selected, field.widget.Options)
+	}
+	field.widget.SetSelected("hci0 (laptop)")
+	if field.id() != "hci0" {
+		t.Fatalf("unexpected adapter %q", field.id())
+	}
+
+	listErr = errors.New("no BlueZ")
+	field.refresh()
+	if field.id() != "hci0" || field.widget.Selected != "hci0 (laptop)" {
+		t.Fatalf("a failed refresh changed the adapter to %q", field.id())
+	}
+	field.widget.SetSelected(automaticAdapterLabel)
+	if field.id() != "" {
+		t.Fatalf("unexpected automatic adapter %q", field.id())
+	}
+}
+
+func TestSettingsTabBluetoothNeedsNode(t *testing.T) {
+	cfg := config.Default()
+	cfg.Connection.BluetoothTestingEnabled = true
+	dep := bluetoothFormDependencies(nil)
+	dep.Data.Config = cfg
+	dep.Actions.OnSave = func(config.AppConfig) error {
+		t.Error("saved without a node")
+
+		return nil
+	}
+	tab := newSettingsTab(dep, widget.NewLabel(""))
+	_ = fynetest.NewTempWindow(t, tab)
+	mustSelectAppTabByText(t, tab, "Connection")
+	mustFindTransportSelect(t, tab).SetSelected(transportOptionBluetooth)
+	fynetest.Tap(mustFindButtonByText(t, tab, "Save"))
+	mustFindLabelByPrefix(t, tab, "Save failed: choose a Bluetooth node first")
+}
+
+func TestBluetoothAdapterEntry(t *testing.T) {
+	fynetest.NewTempApp(t)
+	form := newBluetoothSettingsForm(bluetoothFormDependencies(nil), func(string) {})
+	mustFindEntryByPlaceholder(t, form.adapter.object(), "hci0 (optional)").SetText(" hci1 ")
+	if form.adapter.id() != "hci1" {
+		t.Fatalf("unexpected adapter %q", form.adapter.id())
+	}
+}

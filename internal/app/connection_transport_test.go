@@ -157,6 +157,15 @@ func TestConnectionTransportStatusTarget(t *testing.T) {
 			},
 			want: "AA:BB:CC:DD:EE:FF",
 		},
+		{
+			name: "bluetooth with a name",
+			cfg: config.ConnectionConfig{
+				Transport:        config.TransportBluetooth,
+				BluetoothAddress: "AA:BB:CC:DD:EE:FF",
+				BluetoothName:    "Meshtastic_1a2b",
+			},
+			want: "Meshtastic_1a2b",
+		},
 	}
 
 	for _, tc := range tests {

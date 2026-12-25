@@ -1,6 +1,10 @@
 package bluetoothutil
 
-import "tinygo.org/x/bluetooth"
+import (
+	"strings"
+
+	"tinygo.org/x/bluetooth"
+)
 
 func StopScan(adapter *bluetooth.Adapter) error {
 	err := adapter.StopScan()
@@ -17,4 +21,10 @@ func NormalizeScanError(err error) error {
 	}
 
 	return err
+}
+
+// IsScanInterruptedError tells whether the scan was ended by something else than
+// StopScan. tinygo.org/x/bluetooth doesn't export the error.
+func IsScanInterruptedError(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "scan was stopped unexpectedly")
 }

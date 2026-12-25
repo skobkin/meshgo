@@ -37,7 +37,8 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 	}
 
 	dep.Platform = PlatformDependencies{
-		BluetoothScanner:      NewTinyGoBluetoothScanner(defaultBluetoothScanDuration),
+		BluetoothScanner:      NewTinyGoBluetoothScanner(),
+		ListBluetoothAdapters: listBluetoothAdapters,
 		OpenBluetoothSettings: systemActions.OpenBluetoothSettings,
 	}
 

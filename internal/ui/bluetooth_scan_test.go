@@ -1,30 +1,79 @@
 package ui
 
-import "testing"
+import (
+	"context"
+	"errors"
+	"testing"
+	"testing/synctest"
+	"time"
+)
 
 func TestMergeBluetoothScanDevice(t *testing.T) {
-	existing := DiscoveredBluetoothDevice{
-		Name:                 "T",
-		Address:              "AA:BB:CC:DD:EE:FF",
-		RSSI:                 -80,
-		HasMeshtasticService: false,
+	known := DiscoveredBluetoothDevice{Name: "T-Echo", Address: "AA:BB:CC:DD:EE:FF", RSSI: -60, HasMeshtasticService: true}
+	tests := []struct {
+		name string
+		next DiscoveredBluetoothDevice
+		want DiscoveredBluetoothDevice
+	}{
+		{
+			name: "newer signal wins even if weaker",
+			next: DiscoveredBluetoothDevice{Name: "T-Echo", Address: known.Address, RSSI: -80, HasMeshtasticService: true},
+			want: DiscoveredBluetoothDevice{Name: "T-Echo", Address: known.Address, RSSI: -80, HasMeshtasticService: true},
+		},
+		{name: "missing data keeps what is known", next: DiscoveredBluetoothDevice{Address: known.Address}, want: known},
 	}
-	next := DiscoveredBluetoothDevice{
-		Name:                 "T-Echo",
-		Address:              "AA:BB:CC:DD:EE:FF",
-		RSSI:                 -62,
-		HasMeshtasticService: true,
+	for _, tc := range tests {
+		if got := mergeBluetoothScanDevice(known, tc.next); got != tc.want {
+			t.Errorf("%s: got %+v, want %+v", tc.name, got, tc.want)
+		}
 	}
+}
 
-	merged := mergeBluetoothScanDevice(existing, next)
-	if merged.Name != "T-Echo" {
-		t.Fatalf("unexpected merged name: %q", merged.Name)
+func TestScanUntilDone(t *testing.T) {
+	broken := errors.New("broken")
+	interrupted := errors.New("bluetooth: scan was stopped unexpectedly")
+	waitForEnd := func(ctx context.Context) error {
+		<-ctx.Done()
+
+		return nil
 	}
-	if merged.RSSI != -62 {
-		t.Fatalf("unexpected merged RSSI: %d", merged.RSSI)
+	tests := []struct {
+		name   string
+		scans  []func(context.Context) error
+		cancel bool // instead of reaching the deadline
+		want   error
+	}{
+		{name: "deadline is not an error", scans: []func(context.Context) error{waitForEnd}},
+		{name: "canceled", scans: []func(context.Context) error{waitForEnd}, cancel: true, want: context.Canceled},
+		{name: "failure", scans: []func(context.Context) error{func(context.Context) error { return broken }}, want: broken},
+		{
+			name: "interrupted scan is repeated",
+			scans: []func(context.Context) error{
+				func(context.Context) error { return interrupted },
+				func(context.Context) error { return interrupted },
+				waitForEnd,
+			},
+		},
 	}
-	if !merged.HasMeshtasticService {
-		t.Fatalf("expected meshtastic marker to be merged")
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+				defer cancel()
+				if tc.cancel {
+					time.AfterFunc(time.Second, cancel)
+				}
+				calls := 0
+				err := scanUntilDone(ctx, func(ctx context.Context) error {
+					calls++
+
+					return tc.scans[calls-1](ctx)
+				})
+				if !errors.Is(err, tc.want) || calls != len(tc.scans) {
+					t.Fatalf("got error %v after %d scans, want %v after %d", err, calls, tc.want, len(tc.scans))
+				}
+			})
+		})
 	}
 }
 
@@ -45,37 +94,5 @@ func TestSortBluetoothScanDevices(t *testing.T) {
 	}
 	if devices[2].Name != "Gamma" {
 		t.Fatalf("expected third device Gamma, got %q", devices[2].Name)
-	}
-}
-
-func TestFormatBluetoothScanDevice(t *testing.T) {
-	formatted := formatBluetoothScanDevice(DiscoveredBluetoothDevice{
-		Name:                 "T-Echo",
-		Address:              "AA:BB:CC:DD:EE:FF",
-		RSSI:                 -63,
-		HasMeshtasticService: true,
-	})
-	want := "T-Echo [Meshtastic]\nAA:BB:CC:DD:EE:FF RSSI: -63"
-	if formatted != want {
-		t.Fatalf("unexpected formatted value:\nwant: %q\ngot:  %q", want, formatted)
-	}
-}
-
-func TestBluetoothScanDeviceAt(t *testing.T) {
-	devices := []DiscoveredBluetoothDevice{{Address: "A"}, {Address: "B"}}
-
-	if _, ok := bluetoothScanDeviceAt(devices, -1); ok {
-		t.Fatalf("expected invalid index for -1")
-	}
-	if _, ok := bluetoothScanDeviceAt(devices, 2); ok {
-		t.Fatalf("expected invalid index for 2")
-	}
-
-	device, ok := bluetoothScanDeviceAt(devices, 1)
-	if !ok {
-		t.Fatalf("expected valid index")
-	}
-	if device.Address != "B" {
-		t.Fatalf("unexpected selected address: %q", device.Address)
 	}
 }

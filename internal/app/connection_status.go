@@ -31,6 +31,10 @@ func ConnectionTarget(cfg config.ConnectionConfig) string {
 	case config.TransportSerial:
 		return strings.TrimSpace(cfg.SerialPort)
 	case config.TransportBluetooth:
+		if name := strings.TrimSpace(cfg.BluetoothName); name != "" {
+			return name
+		}
+
 		return strings.TrimSpace(cfg.BluetoothAddress)
 	default:
 		return ""

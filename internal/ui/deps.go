@@ -133,18 +133,19 @@ type ActionDependencies struct {
 
 // PlatformDependencies contains OS-specific helpers used by UI actions.
 type PlatformDependencies struct {
-	BluetoothScanner      BluetoothScanner
+	BluetoothScanner BluetoothScanner
+	// ListBluetoothAdapters is nil where the system has no choice of adapters.
+	ListBluetoothAdapters func(ctx context.Context) ([]BluetoothAdapter, error)
 	OpenBluetoothSettings func() error
 }
 
 // UIHooks overrides default UI interactions for tests and custom embedding.
 type UIHooks struct {
-	CurrentWindow           func() fyne.Window
-	RunOnUI                 func(func())
-	RunAsync                func(func())
-	ShowBluetoothScanDialog func(window fyne.Window, devices []DiscoveredBluetoothDevice, onSelect func(DiscoveredBluetoothDevice))
-	ShowErrorDialog         func(err error, window fyne.Window)
-	ShowInfoDialog          func(title, message string, window fyne.Window)
+	CurrentWindow   func() fyne.Window
+	RunOnUI         func(func())
+	RunAsync        func(func())
+	ShowErrorDialog func(err error, window fyne.Window)
+	ShowInfoDialog  func(title, message string, window fyne.Window)
 }
 
 // LaunchOptions carries what is known about this launch.
