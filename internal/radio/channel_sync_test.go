@@ -235,7 +235,9 @@ func TestServiceSyncsChannelsBeforeTheCompletionAndTheNextFrame(t *testing.T) {
 
 func TestServiceRefusesChannelMessagesBeforeTheFirstSync(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		// The first request is lost, while heartbeats are answered.
 		node := newFakeNode()
+		node.answersHeartbeats = true
 		hook := &fakeSync{revision: 2, next: 2}
 		run := startSynced(t, node, hook)
 		synctest.Wait()
