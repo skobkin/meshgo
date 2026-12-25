@@ -60,8 +60,8 @@ func buildMainView(
 		dmOpenRequests,
 		dep.Actions.OnChatSelected,
 		dep.Actions.OnDeleteChat,
-		func(chat domain.Chat) {
-			handleChannelShareAction(window, dep, chat)
+		func(chat domain.Chat, revision uint64) {
+			handleChannelShareAction(window, dep, chat, revision)
 		},
 		func() bool {
 			if dep.Data.CurrentConfig != nil {

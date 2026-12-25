@@ -16,13 +16,17 @@ import (
 	"github.com/skobkin/meshgo/internal/domain"
 )
 
+const removedChannelShareMessage = "This channel was removed from the device, so it can't be shared."
+
 type channelShareOption struct {
 	Index    int
 	Title    string
 	Settings meshapp.NodeChannelSettings
 }
 
-func handleChannelShareAction(window fyne.Window, dep RuntimeDependencies, chat domain.Chat) {
+// handleChannelShareAction shares the channel of chat, whose key is the one it had
+// at revision of the chat store.
+func handleChannelShareAction(window fyne.Window, dep RuntimeDependencies, chat domain.Chat, revision uint64) {
 	if window == nil {
 		window = currentRuntimeWindow(dep)
 	}
@@ -79,6 +83,15 @@ func handleChannelShareAction(window fyne.Window, dep RuntimeDependencies, chat 
 		fyne.Do(func() {
 			if loading != nil {
 				loading.Hide()
+			}
+			// The preselected slot must be where the channel is now.
+			if dep.Data.ChatStore != nil {
+				chat.Key, _ = dep.Data.ChatStore.ResolveChatKey(chat.Key, revision)
+			}
+			if domain.IsRetiredKey(chat.Key) {
+				showInfoModal(dep, "Channel sharing", removedChannelShareMessage)
+
+				return
 			}
 			showChannelShareConfigDialog(window, dep, chat, loadedChannels, loraSettings)
 		})

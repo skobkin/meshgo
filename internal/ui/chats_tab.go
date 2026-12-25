@@ -64,7 +64,7 @@ func newChatsTab(
 	openRequests <-chan string,
 	onChatSelected func(string),
 	onDeleteDMChat func(string) error,
-	onShareChannel func(domain.Chat),
+	onShareChannel func(domain.Chat, uint64),
 	compactCyrillicEncodingEnabled func() bool,
 ) fyne.CanvasObject {
 	// Without a bus the node store cannot report changes, so nothing is tracked.
@@ -75,11 +75,14 @@ func newChatsTab(
 		nodeNameByID = nodeNames.nameByID
 		relayNodeNameByLastByte = nodeNames.relayNameByLastByte
 	}
-	chats := store.ChatListSorted()
-	previewsByKey := chatPreviewByKey(store, chats, nodeNameByID)
+	// Everything on screen comes from shown, so it belongs to one revision.
+	shown := readShownChats(store, 0)
+	chats := shown.Chats
+	chatRevision := shown.Revision
+	previewsByKey := chatPreviewByKey(shown, chats, nodeNameByID)
 	selectedKey := strings.TrimSpace(initialSelectedKey)
-	readIncomingUpToByKey := initialReadIncomingByChat(store, chats)
-	unreadByKey := chatUnreadByKey(store, chats, readIncomingUpToByKey)
+	readIncomingUpToByKey := initialReadIncomingByChat(shown, chats)
+	unreadByKey := chatUnreadByKey(shown, chats, readIncomingUpToByKey)
 	if selectedKey != "" && len(chats) > 0 && !hasChat(chats, selectedKey) {
 		selectedKey = ""
 	}
@@ -91,9 +94,9 @@ func newChatsTab(
 		"chat_count", len(chats),
 		"initial_selected_chat", selectedKey,
 	)
-	markChatRead(store, readIncomingUpToByKey, selectedKey)
-	unreadByKey = chatUnreadByKey(store, chats, readIncomingUpToByKey)
-	messageView := buildChatMessageView(store.Messages(selectedKey), nodeNameByID, localNodeID)
+	markChatRead(shown, readIncomingUpToByKey, selectedKey)
+	unreadByKey = chatUnreadByKey(shown, chats, readIncomingUpToByKey)
+	messageView := buildChatMessageView(shown.Messages(selectedKey), nodeNameByID, localNodeID)
 	var messageList *escList
 	var chatTitle *widget.Label
 	var entry *escEntry
@@ -145,11 +148,13 @@ func newChatsTab(
 				chatList.Select(id)
 			}
 			rowItem.onSecondary = func(position fyne.Position) {
+				// The menu may outlive the revision its chat was taken from.
+				menuRevision := chatRevision
 				showChatListContextMenu(canvasForObject(rowItem), position, chat, func(selected domain.Chat, action chatListAction) {
 					switch action {
 					case chatListActionShare:
 						if onShareChannel != nil {
-							onShareChannel(selected)
+							onShareChannel(selected, menuRevision)
 						}
 					case chatListActionDelete:
 						if !domain.IsDMChat(selected) || onDeleteDMChat == nil {
@@ -215,15 +220,18 @@ func newChatsTab(
 			"chat_title", chats[id].Title,
 		)
 		tooltipManager.Hide(nil)
+		// A refresh selects the open chat again when its row has moved.
+		if chats[id].Key != selectedKey {
+			replyToDeviceMessageID = ""
+		}
 		selectedKey = chats[id].Key
 		chatClosedByUser = false
-		markChatRead(store, readIncomingUpToByKey, selectedKey)
-		unreadByKey = chatUnreadByKey(store, chats, readIncomingUpToByKey)
+		markChatRead(shown, readIncomingUpToByKey, selectedKey)
+		unreadByKey = chatUnreadByKey(shown, chats, readIncomingUpToByKey)
 		if onChatSelected != nil {
 			onChatSelected(selectedKey)
 		}
-		messageView = buildChatMessageView(store.Messages(selectedKey), nodeNameByID, localNodeID)
-		replyToDeviceMessageID = ""
+		messageView = buildChatMessageView(shown.Messages(selectedKey), nodeNameByID, localNodeID)
 		hoveredReplyTargetDeviceMessageID = ""
 		clear(messageItemHeightByID)
 		clear(messageItemWidthByID)
@@ -566,17 +574,19 @@ func newChatsTab(
 		pendingScrollChatKey = selectedKey
 		pendingScrollMinCount = len(messageView.Timeline) + 1
 		sendStatusLabel.SetText("")
-		opts := radio.TextSendOptions{ReplyToDeviceMessageID: strings.TrimSpace(replyToDeviceMessageID)}
+		opts := radio.TextSendOptions{
+			ReplyToDeviceMessageID: strings.TrimSpace(replyToDeviceMessageID),
+			ChatRevision:           chatRevision,
+		}
 		setSending(true)
 		go func(chatKey, body string, sendOpts radio.TextSendOptions) {
 			res := <-sender.SendText(chatKey, body, sendOpts)
 			if res.Err != nil {
 				fyne.Do(func() {
 					chatsLogger.Warn("chat message send failed", "chat_key", chatKey, "bytes", len([]byte(body)), "error", res.Err)
-					if pendingScrollChatKey == chatKey {
-						pendingScrollChatKey = ""
-						pendingScrollMinCount = 0
-					}
+					// Not compared with chatKey: the chat may have moved since.
+					pendingScrollChatKey = ""
+					pendingScrollMinCount = 0
 					sendStatusLabel.SetText("Send failed: " + res.Err.Error())
 					setSending(false)
 				})
@@ -684,8 +694,16 @@ func newChatsTab(
 			"selected_chat", selectedKey,
 			"chat_count", len(chats),
 		)
-		updatedChats := store.ChatListSorted()
-		nextSelectedKey := selectedKey
+		updated := readShownChats(store, chatRevision)
+		updatedChats := updated.Chats
+		openKey := selectedKey
+		if updated.Revision != chatRevision {
+			openKey = followOpenChat(store, updated, selectedKey, chatRevision)
+			pendingScrollChatKey = followKey(updated.Moves, pendingScrollChatKey)
+			pendingRequestedChatKey = followKey(updated.Moves, pendingRequestedChatKey)
+			readIncomingUpToByKey = followReadMarks(readIncomingUpToByKey, unreadByKey, updated.Moves)
+		}
+		nextSelectedKey := openKey
 		requestedChatKey := strings.TrimSpace(pendingRequestedChatKey)
 		switch {
 		case requestedChatKey != "" && hasChat(updatedChats, requestedChatKey):
@@ -698,15 +716,19 @@ func newChatsTab(
 			nextSelectedKey = updatedChats[0].Key
 		}
 		if nextSelectedKey != "" && !hasChat(updatedChats, nextSelectedKey) {
-			wasSelectedDM := domain.IsDMKey(nextSelectedKey)
+			// A deleted DM or removed channel is not replaced by another chat.
+			wasDeleted := domain.IsDMKey(nextSelectedKey) || domain.IsRetiredKey(nextSelectedKey)
 			nextSelectedKey = ""
-			if len(updatedChats) > 0 && !clearSelectionOnRefresh && !wasSelectedDM {
+			if len(updatedChats) > 0 && !clearSelectionOnRefresh && !wasDeleted {
 				nextSelectedKey = updatedChats[0].Key
 			}
 			clearSelectionOnRefresh = false
 		}
-		updatedView := buildChatMessageView(store.Messages(nextSelectedKey), nodeNameByID, localNodeID)
-		if slices.Equal(chats, updatedChats) &&
+		updatedView := buildChatMessageView(updated.Messages(nextSelectedKey), nodeNameByID, localNodeID)
+		unchanged := updated.Revision == chatRevision
+		shown, chatRevision = updated, updated.Revision
+		if unchanged &&
+			slices.Equal(chats, updatedChats) &&
 			nextSelectedKey == selectedKey &&
 			slices.Equal(messageView.Timeline, updatedView.Timeline) &&
 			reactionMapEqual(messageView.ReactionsByTargetDeviceID, updatedView.ReactionsByTargetDeviceID) {
@@ -722,8 +744,8 @@ func newChatsTab(
 		tooltipManager.Hide(nil)
 		chats = updatedChats
 		pruneReadIncomingByChat(readIncomingUpToByKey, chats)
-		previewsByKey = chatPreviewByKey(store, chats, nodeNameByID)
-		if nextSelectedKey != selectedKey {
+		previewsByKey = chatPreviewByKey(shown, chats, nodeNameByID)
+		if nextSelectedKey != openKey {
 			replyToDeviceMessageID = ""
 			hoveredReplyTargetDeviceMessageID = ""
 		}
@@ -732,8 +754,8 @@ func newChatsTab(
 		messageView = updatedView
 		clear(messageItemHeightByID)
 		clear(messageItemWidthByID)
-		markChatRead(store, readIncomingUpToByKey, selectedKey)
-		unreadByKey = chatUnreadByKey(store, chats, readIncomingUpToByKey)
+		markChatRead(shown, readIncomingUpToByKey, selectedKey)
+		unreadByKey = chatUnreadByKey(shown, chats, readIncomingUpToByKey)
 		if selectedKey == "" {
 			chatTitle.SetText("No chat selected")
 			// A closed chat keeps its draft, only a deleted one loses it.
@@ -813,10 +835,10 @@ func newChatsTab(
 			return
 		}
 		tooltipManager.Hide(nil)
-		previewsByKey = chatPreviewByKey(store, chats, nodeNameByID)
+		previewsByKey = chatPreviewByKey(shown, chats, nodeNameByID)
 		// Reaction sender names are resolved when the view is built.
 		messageView.ReactionsByTargetDeviceID = buildChatMessageView(
-			store.Messages(selectedKey), nodeNameByID, localNodeID,
+			shown.Messages(selectedKey), nodeNameByID, localNodeID,
 		).ReactionsByTargetDeviceID
 		chatTitle.SetText(chatTitleByKey(chats, selectedKey, nodeNameByID))
 		refreshReplyIndicator()
@@ -894,7 +916,7 @@ func chatUnreadMarker(hasUnread bool) string {
 	return " "
 }
 
-func chatPreviewByKey(store *domain.ChatStore, chats []domain.Chat, nodeNameByID func(string) string) map[string]string {
+func chatPreviewByKey(store chatMessageSource, chats []domain.Chat, nodeNameByID func(string) string) map[string]string {
 	previews := make(map[string]string, len(chats))
 	for _, chat := range chats {
 		previews[chat.Key] = chatPreviewLine(store.Messages(chat.Key), nodeNameByID)
@@ -1740,7 +1762,7 @@ func chatIndexByKey(chats []domain.Chat, key string) int {
 	return -1
 }
 
-func initialReadIncomingByChat(store *domain.ChatStore, chats []domain.Chat) map[string]time.Time {
+func initialReadIncomingByChat(store chatMessageSource, chats []domain.Chat) map[string]time.Time {
 	readIncomingUpToByKey := make(map[string]time.Time, len(chats))
 	for _, chat := range chats {
 		readIncomingUpToByKey[chat.Key] = latestIncomingAt(store.Messages(chat.Key))
@@ -1749,7 +1771,7 @@ func initialReadIncomingByChat(store *domain.ChatStore, chats []domain.Chat) map
 	return readIncomingUpToByKey
 }
 
-func markChatRead(store *domain.ChatStore, readIncomingUpToByKey map[string]time.Time, chatKey string) {
+func markChatRead(store chatMessageSource, readIncomingUpToByKey map[string]time.Time, chatKey string) {
 	chatKey = strings.TrimSpace(chatKey)
 	if chatKey == "" {
 		return
@@ -1770,7 +1792,7 @@ func pruneReadIncomingByChat(readIncomingUpToByKey map[string]time.Time, chats [
 	}
 }
 
-func chatUnreadByKey(store *domain.ChatStore, chats []domain.Chat, readIncomingUpToByKey map[string]time.Time) map[string]bool {
+func chatUnreadByKey(store chatMessageSource, chats []domain.Chat, readIncomingUpToByKey map[string]time.Time) map[string]bool {
 	unreadByKey := make(map[string]bool, len(chats))
 	for _, chat := range chats {
 		latestIncoming := latestIncomingAt(store.Messages(chat.Key))

@@ -55,6 +55,8 @@ func openReactionPicker(
 		opts := radio.TextSendOptions{
 			Emoji:                  1,
 			ReplyToDeviceMessageID: targetID,
+			// The revision the message was shown at: the chat may have moved since.
+			ChatRevision: message.ChatRevision,
 		}
 		logger.Info("sending reaction", "chat_key", chatKey, "emoji", emoji, "target_message_id", targetID)
 		go func() {
