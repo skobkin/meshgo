@@ -156,7 +156,11 @@ func (b *IconNavButton) MouseIn(_ *desktop.MouseEvent) {
 	b.showTooltip()
 }
 
-func (b *IconNavButton) MouseMoved(_ *desktop.MouseEvent) {}
+func (b *IconNavButton) MouseMoved(_ *desktop.MouseEvent) {
+	if !b.focused {
+		b.tooltips.PointerMoved(b, b.showTooltip)
+	}
+}
 
 func (b *IconNavButton) MouseOut() {
 	b.hovered = false
@@ -176,7 +180,11 @@ func (b *IconNavButton) activate() {
 
 // hideTooltipIfLeft keeps the tooltip while the pointer or the focus is on the button.
 func (b *IconNavButton) hideTooltipIfLeft() {
-	if !b.hovered && !b.focused {
+	switch {
+	case b.focused:
+	case b.hovered:
+		b.tooltips.HideWhenIdle(b)
+	default:
 		b.HideTooltip()
 	}
 }
@@ -186,6 +194,9 @@ func (b *IconNavButton) showTooltip() {
 		return
 	}
 	b.tooltips.ShowBeside(b, widget.NewLabel(b.label))
+	if !b.focused {
+		b.tooltips.HideWhenIdle(b)
+	}
 }
 
 func (b *IconNavButton) CreateRenderer() fyne.WidgetRenderer {

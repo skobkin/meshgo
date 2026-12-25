@@ -23,6 +23,9 @@ const (
 // TooltipHideDelay is the delay before hiding a tooltip after the mouse leaves the widget.
 const TooltipHideDelay = 200 * time.Millisecond
 
+// TooltipIdleTime is how long HideWhenIdle keeps a tooltip while the pointer rests.
+const TooltipIdleTime = 5 * time.Second
+
 // TooltipWidget is a widget that displays a tooltip on hover.
 type TooltipWidget struct {
 	widget.BaseWidget
@@ -268,6 +271,11 @@ func HideTooltipWidgets(objects []fyne.CanvasObject) {
 type HoverTooltipManager struct {
 	layer *fyne.Container
 	owner fyne.CanvasObject
+
+	// expired is the owner whose tooltip was closed by Expire. It is still hovered.
+	expired fyne.CanvasObject
+	idle    *time.Timer
+	idleRun int // tells a stopped timer which has already fired from the current one
 }
 
 // NewHoverTooltipManager creates a new HoverTooltipManager with the specified overlay layer.
@@ -290,27 +298,50 @@ func (m *HoverTooltipManager) ShowBeside(owner, content fyne.CanvasObject) {
 	m.show(owner, content, tooltipBesidePosition)
 }
 
+// Update replaces the content of the tooltip which Show has open for the owner,
+// and leaves its idle time running. It doesn't open one.
+func (m *HoverTooltipManager) Update(owner, content fyne.CanvasObject) {
+	if m == nil || owner == nil || owner != m.owner {
+		return
+	}
+	m.place(owner, content, tooltipPopupPosition)
+}
+
 func (m *HoverTooltipManager) show(
 	owner, content fyne.CanvasObject,
 	position func(anchorPos fyne.Position, anchorSize, popupSize, canvasSize fyne.Size) fyne.Position,
 ) {
+	if m.place(owner, content, position) {
+		m.stopIdle()
+		// Another owner's expired tooltip is still to come back on a move.
+		if owner == m.expired {
+			m.expired = nil
+		}
+	}
+}
+
+// place puts the content into the layer and tells whether it could.
+func (m *HoverTooltipManager) place(
+	owner, content fyne.CanvasObject,
+	position func(anchorPos fyne.Position, anchorSize, popupSize, canvasSize fyne.Size) fyne.Position,
+) bool {
 	if m == nil || m.layer == nil || owner == nil || content == nil {
-		return
+		return false
 	}
 
 	app := fyne.CurrentApp()
 	if app == nil {
-		return
+		return false
 	}
 
 	driver := app.Driver()
 	if driver == nil {
-		return
+		return false
 	}
 
 	cnv := driver.CanvasForObject(owner)
 	if cnv == nil {
-		return
+		return false
 	}
 	layerSize := m.layer.Size()
 	layerPos := driver.AbsolutePositionForObject(m.layer)
@@ -331,16 +362,72 @@ func (m *HoverTooltipManager) show(
 	m.layer.Objects = []fyne.CanvasObject{bubble}
 	m.owner = owner
 	m.layer.Refresh()
+
+	return true
+}
+
+// HideWhenIdle closes the owner's tooltip after TooltipIdleTime, unless it is
+// called again before. Fyne doesn't tell when the pointer leaves the window, so
+// an owner at the window's edge would otherwise keep its tooltip for as long as
+// the pointer is outside.
+func (m *HoverTooltipManager) HideWhenIdle(owner fyne.CanvasObject) {
+	if m == nil || owner == nil || owner != m.owner {
+		return
+	}
+	m.stopIdle()
+	run := m.idleRun
+	m.idle = time.AfterFunc(TooltipIdleTime, func() {
+		fyne.Do(func() {
+			if run == m.idleRun {
+				m.Expire()
+			}
+		})
+	})
+}
+
+// Expire closes the tooltip until the pointer moves again.
+func (m *HoverTooltipManager) Expire() {
+	if m == nil || m.owner == nil {
+		return
+	}
+	owner := m.owner
+	m.Hide(owner)
+	m.expired = owner
+}
+
+// PointerMoved keeps the owner's tooltip open, or calls show if it has expired.
+func (m *HoverTooltipManager) PointerMoved(owner fyne.CanvasObject, show func()) {
+	if m != nil && owner != nil && m.expired == owner {
+		show()
+
+		return
+	}
+	m.HideWhenIdle(owner)
+}
+
+func (m *HoverTooltipManager) stopIdle() {
+	m.idleRun++
+	if m.idle != nil {
+		m.idle.Stop()
+		m.idle = nil
+	}
 }
 
 func (m *HoverTooltipManager) Hide(owner fyne.CanvasObject) {
-	if m == nil || m.layer == nil || m.owner == nil {
+	if m == nil {
+		return
+	}
+	if owner == nil || owner == m.expired {
+		m.expired = nil
+	}
+	if m.layer == nil || m.owner == nil {
 		return
 	}
 	if owner != nil && owner != m.owner {
 		return
 	}
 
+	m.stopIdle()
 	m.layer.Objects = nil
 	m.owner = nil
 	m.layer.Refresh()

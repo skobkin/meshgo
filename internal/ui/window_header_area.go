@@ -25,6 +25,7 @@ type headerArea struct {
 	// is closed, or nil.
 	activate func(restore fyne.Focusable)
 	hover    func(bool)
+	moved    func() // the pointer moved over the area
 
 	hovered, focused bool
 	beforePress      fyne.Focusable
@@ -106,7 +107,11 @@ func (a *headerArea) MouseIn(*desktop.MouseEvent) {
 	}
 }
 
-func (a *headerArea) MouseMoved(*desktop.MouseEvent) {}
+func (a *headerArea) MouseMoved(*desktop.MouseEvent) {
+	if a.moved != nil {
+		a.moved()
+	}
+}
 
 func (a *headerArea) MouseOut() {
 	a.hovered = false

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -53,6 +55,8 @@ func newHeaderWindow(t *testing.T) (*windowHeader, *widget.Entry, fyne.Window, *
 	))
 	window.Resize(fyne.NewSize(998, 200))
 	t.Cleanup(header.stop)
+	// No idle timer may fire during another test.
+	t.Cleanup(func() { header.tooltips.Hide(nil) })
 
 	return header, entry, window, calls
 }
@@ -696,6 +700,85 @@ func TestWindowHeaderTooltip(t *testing.T) {
 	if got := shown(); got != "" {
 		t.Fatalf("expected no tooltip, got %q", got)
 	}
+}
+
+// Fyne doesn't report that the pointer has left the window over the header.
+func TestWindowHeaderTooltipExpires(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	header, _, window, _ := newHeaderWindow(t)
+	header.SetState(headerNodesState(1, 120))
+	header.statusArea.MouseIn(&desktop.MouseEvent{})
+	header.tooltips.Expire()
+	header.SetState(headerNodesState(2, 120))
+	if got := headerTooltip(window); got != "" {
+		t.Fatalf("expected a change not to bring the tooltip back, got %q", got)
+	}
+	header.statusArea.MouseMoved(&desktop.MouseEvent{})
+	if got := headerTooltip(window); !strings.Contains(got, "2 / 120") {
+		t.Fatalf("expected the pointer to bring the tooltip back, got %q", got)
+	}
+}
+
+// Another owner's tooltip, as of a focused sidebar button, stays where it is.
+func TestWindowHeaderStateChangeKeepsOtherTooltip(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	for name, expired := range map[string]bool{"before idle time": false, "after idle time": true} {
+		t.Run(name, func(t *testing.T) {
+			header, entry, window, _ := newHeaderWindow(t)
+			header.SetState(headerNodesState(1, 120))
+			header.statusArea.MouseIn(&desktop.MouseEvent{})
+			if expired {
+				header.tooltips.Expire()
+			}
+			header.tooltips.ShowBeside(entry, widget.NewLabel("other"))
+
+			header.SetState(headerNodesState(2, 120))
+
+			if got := headerTooltip(window); got != "other" {
+				t.Fatalf("expected the other tooltip to stay, got %q", got)
+			}
+		})
+	}
+}
+
+// The idle time is written out here, so that changing it needs a look.
+const tooltipIdle = 5 * time.Second
+
+func TestWindowHeaderTooltipIdleTime(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	header, _, window, _ := newHeaderWindow(t)
+	header.SetState(headerNodesState(1, 120))
+	synctest.Test(t, func(t *testing.T) {
+		defer header.tooltips.Hide(nil) // stops the timer inside the bubble
+		assertTip := func(want string) {
+			t.Helper()
+			synctest.Wait()
+			if got := headerTooltip(window); (want == "") != (got == "") || !strings.Contains(got, want) {
+				t.Fatalf("tooltip %q, want %q", got, want)
+			}
+		}
+
+		header.statusArea.MouseIn(&desktop.MouseEvent{})
+		time.Sleep(tooltipIdle - time.Second)
+		header.SetState(headerNodesState(2, 120))
+		assertTip("2 / 120")
+		time.Sleep(time.Second) // a state change doesn't extend the time
+		assertTip("")
+
+		header.statusArea.MouseMoved(&desktop.MouseEvent{})
+		time.Sleep(tooltipIdle - time.Second)
+		header.statusArea.MouseMoved(&desktop.MouseEvent{})
+		time.Sleep(tooltipIdle - time.Second)
+		assertTip("2 / 120")
+		time.Sleep(time.Second)
+		assertTip("")
+	})
 }
 
 // headerTooltip is the text in the tooltip layer of a newHeaderWindow.

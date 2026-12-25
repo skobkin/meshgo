@@ -4,6 +4,8 @@ import (
 	"image/color"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -341,7 +343,8 @@ func TestSidebarTooltips(t *testing.T) {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 	f := newSidebarFixture(t)
-	f.layout.SetTooltips(widgets.NewHoverTooltipManager(f.tips))
+	tooltips := widgets.NewHoverTooltipManager(f.tips)
+	f.layout.SetTooltips(tooltips)
 	button := f.layout.nav["Node"]
 	assertTip := func(want string) {
 		t.Helper()
@@ -380,6 +383,28 @@ func TestSidebarTooltips(t *testing.T) {
 	assertTip("Node settings")
 	button.MouseIn(nil)
 	f.focus(f.outside)
+	assertTip("Node settings")
+	button.MouseOut()
+	assertTip("")
+
+	// A move brings an expired tooltip back, but not one closed by a click.
+	button.MouseIn(nil)
+	tooltips.Expire()
+	assertTip("")
+	button.MouseMoved(nil)
+	assertTip("Node settings")
+	button.Tapped(nil)
+	button.MouseMoved(nil)
+	assertTip("")
+	button.MouseOut()
+
+	// Another button's focus tooltip doesn't make the expired one forgotten.
+	button.MouseIn(nil)
+	tooltips.Expire()
+	f.focus(f.layout.nav["Map"])
+	f.focus(f.outside)
+	assertTip("")
+	button.MouseMoved(nil)
 	assertTip("Node settings")
 	button.MouseOut()
 	assertTip("")
@@ -462,4 +487,46 @@ func (t backgroundTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVaria
 	}
 
 	return t.Theme.Color(name, variant)
+}
+
+func TestSidebarTooltipIdleTime(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	f := newSidebarFixture(t)
+	tooltips := widgets.NewHoverTooltipManager(f.tips)
+	f.layout.SetTooltips(tooltips)
+	button := f.layout.nav["Node"]
+	synctest.Test(t, func(t *testing.T) {
+		defer tooltips.Hide(nil) // stops the timer inside the bubble
+		assertShown := func(want bool) {
+			t.Helper()
+			synctest.Wait()
+			if got := len(f.tips.Objects) != 0; got != want {
+				t.Fatalf("tooltip shown: %v, want %v", got, want)
+			}
+		}
+
+		button.MouseIn(nil)
+		time.Sleep(tooltipIdle - time.Second)
+		assertShown(true)
+		time.Sleep(time.Second)
+		assertShown(false)
+
+		// The focus keeps the tooltip, also with a timer running before it.
+		button.MouseMoved(nil)
+		f.focus(button)
+		time.Sleep(time.Hour)
+		assertShown(true)
+		button.MouseMoved(nil)
+		time.Sleep(time.Hour)
+		assertShown(true)
+
+		// Without the focus the resting pointer has the idle time again.
+		f.focus(f.outside)
+		time.Sleep(tooltipIdle - time.Second)
+		assertShown(true)
+		time.Sleep(time.Second)
+		assertShown(false)
+	})
 }

@@ -110,6 +110,9 @@ func newWindowHeader(
 		return headerStatusTitle + ": " + strings.ReplaceAll(h.state.fullText(), "\n", ", ") + ". Show details"
 	}, h.showStatus)
 	h.statusArea.hover = h.hoverStatus
+	h.statusArea.moved = func() {
+		h.tooltips.PointerMoved(h.statusArea, func() { h.hoverStatus(true) })
+	}
 	h.nodeArea = newHeaderArea(func() string {
 		return "Open local node " + h.state.nodeName + " " + h.state.nodeID
 	}, h.openNode)
@@ -142,7 +145,7 @@ func (h *windowHeader) SetState(state windowHeaderState) {
 	h.layout(h.Size())
 	h.rescueFocus()
 	if h.statusArea.hovered {
-		h.hoverStatus(true)
+		h.changeStatusTooltip()
 	}
 }
 
@@ -431,19 +434,37 @@ func (h *windowHeader) hoverStatus(in bool) {
 
 		return
 	}
+	if content := h.statusTooltip(); content != nil {
+		h.tooltips.Show(h.statusArea, content)
+		h.tooltips.HideWhenIdle(h.statusArea)
+	}
+}
+
+// changeStatusTooltip follows a new state. It never opens the tooltip: the
+// pointer may have left the window.
+func (h *windowHeader) changeStatusTooltip() {
+	if content := h.statusTooltip(); content != nil {
+		h.tooltips.Update(h.statusArea, content)
+	}
+}
+
+// statusTooltip is the tooltip of the current state. If there must be none, it
+// hides the open one and returns nil.
+func (h *windowHeader) statusTooltip() fyne.CanvasObject {
 	text := h.state.fullText()
 	// A state change must not bring the tooltip up behind a dialog.
 	covered := h.window != nil && h.window.Canvas().Overlays().Top() != nil
 	if text == "" || covered {
 		h.tooltips.Hide(h.statusArea)
 
-		return
+		return nil
 	}
 	label := widget.NewLabel(text)
 	width := min(label.MinSize().Width, headerTooltipWidth)
 	label.Wrapping = fyne.TextWrapWord
 	label.Resize(fyne.NewSize(width, 0))
-	h.tooltips.Show(h.statusArea, container.NewGridWrap(fyne.NewSize(width, label.MinSize().Height), label))
+
+	return container.NewGridWrap(fyne.NewSize(width, label.MinSize().Height), label)
 }
 
 // showStatus opens the full status in a dialog.

@@ -416,3 +416,89 @@ func TestHoverTooltipManagerShowBeside(t *testing.T) {
 		t.Fatalf("expected tooltip to be hidden, got %d objects", len(layer.Objects))
 	}
 }
+
+func TestHoverTooltipManagerExpiresUntilThePointerMoves(t *testing.T) {
+	app := fynetest.NewApp()
+	t.Cleanup(app.Quit)
+
+	layer := container.NewWithoutLayout()
+	manager := NewHoverTooltipManager(layer)
+	owner, other := widget.NewLabel("owner"), widget.NewLabel("other")
+	win := app.NewWindow("tooltip")
+	win.SetContent(container.NewStack(container.NewHBox(owner, other), layer))
+	win.Resize(fyne.NewSize(320, 200))
+
+	shows := 0
+	show := func() {
+		shows++
+		manager.Show(owner, widget.NewLabel("tip"))
+		manager.HideWhenIdle(owner)
+	}
+	show()
+	if manager.idle == nil {
+		t.Fatal("expected a timer for the tooltip")
+	}
+	manager.PointerMoved(owner, show)
+	if shows != 1 || len(layer.Objects) != 1 || manager.idle == nil {
+		t.Fatal("expected a move to keep the open tooltip")
+	}
+
+	manager.Expire()
+	if len(layer.Objects) != 0 || manager.expired != owner || manager.idle != nil {
+		t.Fatal("expected the owner's tooltip to be closed as expired")
+	}
+	manager.PointerMoved(other, show)
+	if shows != 1 {
+		t.Fatal("expected only the owner to show its tooltip again")
+	}
+	manager.PointerMoved(owner, show)
+	if shows != 2 || len(layer.Objects) != 1 || manager.expired != nil {
+		t.Fatal("expected a move to show the expired tooltip again")
+	}
+
+	// Leaving or using the owner forgets that its tooltip has expired.
+	manager.Expire()
+	manager.Hide(owner)
+	manager.PointerMoved(owner, show)
+	if shows != 2 || len(layer.Objects) != 0 || manager.idle != nil {
+		t.Fatal("expected no tooltip after the owner was left")
+	}
+}
+
+func TestHoverTooltipManagerUpdateKeepsIdleTime(t *testing.T) {
+	app := fynetest.NewApp()
+	t.Cleanup(app.Quit)
+
+	layer := container.NewWithoutLayout()
+	manager := NewHoverTooltipManager(layer)
+	owner, other := widget.NewLabel("owner"), widget.NewLabel("other")
+	win := app.NewWindow("tooltip")
+	win.SetContent(container.NewStack(container.NewHBox(owner, other), layer))
+	win.Resize(fyne.NewSize(320, 200))
+
+	manager.Update(owner, widget.NewLabel("tip"))
+	if len(layer.Objects) != 0 {
+		t.Fatal("expected an update not to open a tooltip")
+	}
+	manager.Show(owner, widget.NewLabel("tip"))
+	manager.HideWhenIdle(owner)
+	timer, run, bubble := manager.idle, manager.idleRun, layer.Objects[0]
+
+	manager.Update(other, widget.NewLabel("tip"))
+	if layer.Objects[0] != bubble {
+		t.Fatal("expected only the owner to update its tooltip")
+	}
+	manager.Update(owner, widget.NewLabel("new tip"))
+	if layer.Objects[0] == bubble {
+		t.Fatal("expected the open tooltip to be replaced")
+	}
+	if manager.idle != timer || manager.idleRun != run {
+		t.Fatal("expected an update to leave the idle timer alone")
+	}
+
+	manager.Expire()
+	manager.Update(owner, widget.NewLabel("tip"))
+	if len(layer.Objects) != 0 || manager.expired != owner {
+		t.Fatal("expected an update not to reopen an expired tooltip")
+	}
+}

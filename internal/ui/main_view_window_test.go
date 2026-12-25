@@ -82,6 +82,7 @@ func TestMainViewShowsTooltipsOfHeaderAndSidebarInOneLayer(t *testing.T) {
 	localID := windowTestLocalID
 	view, _, window := newLongChatView(t, withLocalNode(&localID))
 	layer := window.Content().(*fyne.Container).Objects[1].(*fyne.Container)
+	t.Cleanup(func() { view.header.tooltips.Hide(nil) })
 
 	view.header.statusArea.MouseIn(&desktop.MouseEvent{})
 	if len(layer.Objects) != 1 {
