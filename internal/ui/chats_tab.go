@@ -83,7 +83,10 @@ func newChatsTab(
 	selectedKey := strings.TrimSpace(initialSelectedKey)
 	readIncomingUpToByKey := initialReadIncomingByChat(shown, chats)
 	unreadByKey := chatUnreadByKey(shown, chats, readIncomingUpToByKey)
-	if selectedKey != "" && len(chats) > 0 && !hasChat(chats, selectedKey) {
+	// The saved chat can be missing only because the store is not filled yet, as
+	// after "Clear database". A chat opened by itself must not replace it then.
+	savedChatMissing := selectedKey != "" && !hasChat(chats, selectedKey)
+	if savedChatMissing {
 		selectedKey = ""
 	}
 	if selectedKey == "" && len(chats) > 0 {
@@ -122,6 +125,8 @@ func newChatsTab(
 	keepNoChatOpen := false
 	// Set while a refresh selects the row of the chat that is already open.
 	reselectingOpenChat := false
+	// Set while the tab opens a chat the user did not ask for.
+	openingByItself := false
 
 	var chatList *escList
 	chatList = newEscList(
@@ -245,8 +250,12 @@ func newChatsTab(
 		unreadByKey = chatUnreadByKey(shown, chats, readIncomingUpToByKey)
 		// Whoever moves the channels moves the saved selection too, so saving a
 		// followed chat here could move it twice.
-		if onChatSelected != nil && !reselectingOpenChat {
-			onChatSelected(selectedKey)
+		keepSaved := reselectingOpenChat || (openingByItself && savedChatMissing)
+		if !keepSaved {
+			savedChatMissing = false
+			if onChatSelected != nil {
+				onChatSelected(selectedKey)
+			}
 		}
 		messageView = buildChatMessageView(shown.Messages(selectedKey), nodeNameByID, localNodeID)
 		hoveredReplyTargetDeviceMessageID = ""
@@ -555,6 +564,16 @@ func newChatsTab(
 	}
 	entry.OnChanged = updateCounter
 	isSending := false
+	var tab *fyne.Container
+	// A hidden tab keeps its focus, and a dialog keeps the chat behind it.
+	chatsInFront := func() bool {
+		if tab == nil || !tab.Visible() {
+			return false
+		}
+		fyneCanvas := canvasForObject(entry)
+
+		return fyneCanvas == nil || fyneCanvas.Overlays().Top() == nil
+	}
 	// Says why the composer is disabled.
 	removedNotice := widget.NewLabel(removedChannelNotice)
 	removedNotice.Wrapping = fyne.TextWrapWord
@@ -630,6 +649,10 @@ func newChatsTab(
 				entry.SetText("")
 				clearReplyTarget()
 				setSending(false)
+				// The button took the focus away from the composer.
+				if selectedKey == chatKey && chatsInFront() {
+					focusEntry(entry)
+				}
 			})
 		}(selectedKey, prepared.body, opts)
 	}
@@ -658,13 +681,8 @@ func newChatsTab(
 		}
 	}
 
-	var tab *fyne.Container
 	handleEscape := func() {
-		// A hidden tab keeps its focus, and a dialog keeps the chat behind it.
-		if !tab.Visible() || selectedKey == "" {
-			return
-		}
-		if fyneCanvas := canvasForObject(entry); fyneCanvas != nil && fyneCanvas.Overlays().Top() != nil {
+		if !chatsInFront() || selectedKey == "" {
 			return
 		}
 		if replyToDeviceMessageID != "" {
@@ -737,6 +755,7 @@ func newChatsTab(
 		}
 		nextSelectedKey := openKey
 		deletedByUser := false
+		selfOpened := false
 		requestedChatKey := strings.TrimSpace(pendingRequestedChatKey)
 		switch {
 		case requestedChatKey != "" && hasChat(updatedChats, requestedChatKey):
@@ -748,14 +767,11 @@ func newChatsTab(
 			deletedByUser = true
 		case nextSelectedKey == "" && !keepNoChatOpen && len(updatedChats) > 0:
 			nextSelectedKey = updatedChats[0].Key
+			selfOpened = true
 		}
+		// A chat that vanished while open is not replaced by another one.
 		if nextSelectedKey != "" && !hasChat(updatedChats, nextSelectedKey) {
-			// A deleted DM or removed channel is not replaced by another chat.
-			wasDeleted := domain.IsDMKey(nextSelectedKey) || domain.IsRetiredKey(nextSelectedKey)
 			nextSelectedKey = ""
-			if len(updatedChats) > 0 && !clearSelectionOnRefresh && !wasDeleted {
-				nextSelectedKey = updatedChats[0].Key
-			}
 			clearSelectionOnRefresh = false
 		}
 		// The open chat is gone: nothing may take its place under the user's hands.
@@ -764,6 +780,9 @@ func newChatsTab(
 		// and chats open again when they come back.
 		if deleted && (deletedByUser || updated.Revision != chatRevision || len(updatedChats) > 0) {
 			keepNoChatOpen = true
+		} else if deleted {
+			// The emptied store will bring the chats back, the saved one among them.
+			savedChatMissing = true
 		}
 		updatedView := buildChatMessageView(updated.Messages(nextSelectedKey), nodeNameByID, localNodeID)
 		unchanged := updated.Revision == chatRevision
@@ -821,8 +840,9 @@ func newChatsTab(
 		ensureReplyShortcut()
 		if selectedIndex >= 0 {
 			reselectingOpenChat = nextSelectedKey == openKey
+			openingByItself = selfOpened
 			chatList.Select(selectedIndex)
-			reselectingOpenChat = false
+			reselectingOpenChat, openingByItself = false, false
 		} else {
 			chatList.UnselectAll()
 		}
@@ -840,6 +860,7 @@ func newChatsTab(
 		}
 	}
 
+	openingByItself = true
 	if selectedIndex := chatIndexByKey(chats, selectedKey); selectedIndex >= 0 {
 		chatList.Select(selectedIndex)
 		fyne.Do(func() {
@@ -863,6 +884,8 @@ func newChatsTab(
 			messageList.Refresh()
 		})
 	}
+
+	openingByItself = false
 
 	chatsLogger.Debug("starting chat store change listener")
 	go func() {

@@ -36,10 +36,10 @@ type sentText struct {
 
 type movesTestTab struct {
 	*closeTestTab
-	ui        *uiQueue
-	shortcuts *fyne.ShortcutHandler
-	known     []domain.ChannelSlot
-	sent      chan sentText
+	ui     *uiQueue
+	canvas *canvasRecord
+	known  []domain.ChannelSlot
+	sent   chan sentText
 	// sendErr is what every send is answered with.
 	sendErr error
 }
@@ -63,46 +63,57 @@ func incomingMessage(chatKey, id, body string, at time.Time) domain.ChatMessage 
 	}
 }
 
-// The test canvas has no way to type a shortcut, so the registered ones are also
-// recorded here.
-type shortcutDriver struct {
-	fyne.Driver
-	handler *fyne.ShortcutHandler
+// canvasRecord keeps what the tab asks of the canvas where the test canvas cannot
+// show it: it has no way to type a shortcut, and unlike the desktop one it never
+// focuses anything behind an overlay.
+type canvasRecord struct {
+	shortcuts     fyne.ShortcutHandler
+	focusRequests int
 }
 
-func (d shortcutDriver) CanvasForObject(object fyne.CanvasObject) fyne.Canvas {
+type recordingDriver struct {
+	fyne.Driver
+	record *canvasRecord
+}
+
+func (d recordingDriver) CanvasForObject(object fyne.CanvasObject) fyne.Canvas {
 	c := d.Driver.CanvasForObject(object)
 	if c == nil {
 		return nil
 	}
 
-	return shortcutCanvas{Canvas: c, handler: d.handler}
+	return recordingCanvas{Canvas: c, record: d.record}
 }
 
-type shortcutCanvas struct {
+type recordingCanvas struct {
 	fyne.Canvas
-	handler *fyne.ShortcutHandler
+	record *canvasRecord
 }
 
-func (c shortcutCanvas) AddShortcut(shortcut fyne.Shortcut, handler func(fyne.Shortcut)) {
-	c.handler.AddShortcut(shortcut, handler)
+func (c recordingCanvas) AddShortcut(shortcut fyne.Shortcut, handler func(fyne.Shortcut)) {
+	c.record.shortcuts.AddShortcut(shortcut, handler)
 	c.Canvas.AddShortcut(shortcut, handler)
 }
 
-type shortcutApp struct {
-	fyne.App
-	driver shortcutDriver
+func (c recordingCanvas) Focus(object fyne.Focusable) {
+	c.record.focusRequests++
+	c.Canvas.Focus(object)
 }
 
-func (a shortcutApp) Driver() fyne.Driver { return a.driver }
+type recordingApp struct {
+	fyne.App
+	driver recordingDriver
+}
 
-// recordShortcuts wraps the current test app, which useQueuedUI restores.
-func recordShortcuts() *fyne.ShortcutHandler {
+func (a recordingApp) Driver() fyne.Driver { return a.driver }
+
+// recordCanvas wraps the current test app, which useQueuedUI restores.
+func recordCanvas() *canvasRecord {
 	app := fyne.CurrentApp()
-	handler := &fyne.ShortcutHandler{}
-	fyne.SetCurrentApp(shortcutApp{App: app, driver: shortcutDriver{Driver: app.Driver(), handler: handler}})
+	record := &canvasRecord{}
+	fyne.SetCurrentApp(recordingApp{App: app, driver: recordingDriver{Driver: app.Driver(), record: record}})
 
-	return handler
+	return record
 }
 
 type movesTabOptions struct {
@@ -137,7 +148,7 @@ func newMovesTestTab(t *testing.T, options movesTabOptions) *movesTestTab {
 	if options.deleteChat != nil {
 		deleteChat = func(key string) error { return options.deleteChat(h.store, key) }
 	}
-	h.shortcuts = recordShortcuts()
+	h.canvas = recordCanvas()
 	h.window = fynetest.NewTempWindow(t, widget.NewLabel(""))
 	h.tab = newChatsTab(
 		h.window,
@@ -367,7 +378,7 @@ func TestChatsTabOpenChannelRemovedWithoutMessages(t *testing.T) {
 
 func (h *movesTestTab) replyShortcut(t *testing.T) {
 	t.Helper()
-	h.shortcuts.TypedShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyR, Modifier: fyne.KeyModifierControl})
+	h.canvas.shortcuts.TypedShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyR, Modifier: fyne.KeyModifierControl})
 }
 
 func (h *movesTestTab) noticeShown() bool {
@@ -763,6 +774,7 @@ func TestChatsTabOpensChatAfterDatabaseClear(t *testing.T) {
 	h.store.UpsertChat(domain.Chat{Key: "dm:!00000001", Title: "Carol", Type: domain.ChatTypeDM})
 	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "Carol") != nil })
 	h.tapChat(t, "Carol")
+	selections := len(h.selected)
 
 	h.store.Reset()
 	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "No chat selected") != nil })
@@ -770,6 +782,9 @@ func TestChatsTabOpensChatAfterDatabaseClear(t *testing.T) {
 
 	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "No chat selected") == nil })
 	h.assertOpen(t)
+	if len(h.selected) != selections {
+		t.Fatalf("expected a chat opened by itself not to replace the saved one, got %v", h.selected[selections:])
+	}
 }
 
 func TestChatsTabDeleteConfirmedBeforeRedrawOfReturnedChannel(t *testing.T) {
@@ -854,5 +869,135 @@ func TestChatsTabScrollsToSentMessageAfterMove(t *testing.T) {
 
 	if messages.GetScrollOffset() == 0 {
 		t.Fatalf("expected the list to scroll to the sent message")
+	}
+}
+
+func TestChatsTabStartsBeforeSavedChatExists(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	ui := useQueuedUI(t)
+	h := &closeTestTab{store: domain.NewChatStore()}
+	h.window = fynetest.NewTempWindow(t, widget.NewLabel(""))
+	h.tab = newChatsTab(
+		h.window,
+		h.store,
+		sendTextFunc(func(string, string, radio.TextSendOptions) <-chan radio.SendResult {
+			return make(chan radio.SendResult)
+		}),
+		nil, nil, nil, nil,
+		"channel:1",
+		nil,
+		func(key string) { h.selected = append(h.selected, key) },
+		nil, nil, nil,
+	)
+	h.window.SetContent(h.tab)
+	h.window.Resize(fyne.NewSize(900, 600))
+	ui.run()
+	h.entry = mustFindEntryByPlaceholder(t, h.tab, closeTestPlaceholder)
+
+	// Nothing can be typed for a chat that is not there.
+	if !h.entry.Disabled() || !mustFindButtonByText(t, h.tab, "Send").Disabled() {
+		t.Fatalf("expected the composer to be disabled without chats")
+	}
+
+	h.store.UpsertChat(domain.Chat{Key: "dm:!00000001", Title: "Carol", Type: domain.ChatTypeDM})
+	ui.waitFor(t, func() bool { return !h.entry.Disabled() })
+
+	h.assertOpen(t)
+	if len(h.selected) != 0 {
+		t.Fatalf("expected the saved selection to be kept, got %v", h.selected)
+	}
+	// A chat the user picks is saved again.
+	h.store.UpsertChat(domain.Chat{Key: "dm:!00000002", Title: "Dave", Type: domain.ChatTypeDM})
+	ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "Dave") != nil })
+	h.tapChat(t, "Dave")
+	if !slices.Equal(h.selected, []string{"dm:!00000002"}) {
+		t.Fatalf("expected the picked chat to be saved, got %v", h.selected)
+	}
+}
+
+func TestChatsTabResetAndNewChatInOneRedraw(t *testing.T) {
+	h := newMovesTestTab(t, movesTabOptions{})
+	h.entry.SetText("secret")
+
+	h.store.Reset()
+	h.store.UpsertChat(domain.Chat{Key: "dm:!00000001", Title: "Carol", Type: domain.ChatTypeDM})
+	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "Carol") != nil })
+
+	if findLabelByPrefix(h.tab, "No chat selected") == nil {
+		t.Fatalf("expected no chat to take over")
+	}
+	if !h.entry.Disabled() || h.entry.Text != "" {
+		t.Fatalf("expected an empty, disabled composer, got %q", h.entry.Text)
+	}
+}
+
+func (h *movesTestTab) composerFocused() bool {
+	focused, ok := h.window.Canvas().Focused().(*escEntry)
+
+	return ok && &focused.Entry == h.entry
+}
+
+// tapSend sends with the button, which leaves the composer without focus. The
+// result is still waiting in the UI queue on return.
+func (h *movesTestTab) tapSend(t *testing.T) {
+	t.Helper()
+	h.entry.SetText("hello")
+	h.window.Canvas().Unfocus()
+	fynetest.Tap(mustFindButtonByText(t, h.tab, "Send"))
+	h.awaitSent(t)
+}
+
+func (h *movesTestTab) awaitSendDone(t *testing.T) {
+	t.Helper()
+	h.ui.waitFor(t, func() bool { return h.entry.Text == "" })
+}
+
+func TestChatsTabComposerFocusAfterSend(t *testing.T) {
+	for _, moving := range []bool{false, true} {
+		t.Run(fmt.Sprintf("row moves %t", moving), func(t *testing.T) {
+			h := newMovesTestTab(t, movesTabOptions{})
+			h.tapSend(t)
+			h.awaitSendDone(t)
+			if moving {
+				// The sent message puts the open chat above Beta.
+				h.store.AppendMessage(domain.ChatMessage{
+					ChatKey: "channel:0", DeviceMessageID: "sent", Direction: domain.MessageDirectionOut,
+					Body: "hello", At: time.Now(),
+				})
+				h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "you: hello") != nil })
+			}
+
+			if !h.composerFocused() {
+				t.Fatalf("expected the composer to be focused, got %T", h.window.Canvas().Focused())
+			}
+		})
+	}
+}
+
+func TestChatsTabSendLeavesFocusBehind(t *testing.T) {
+	tests := []struct {
+		name  string
+		cover func(*movesTestTab)
+	}{
+		{name: "another tab", cover: func(h *movesTestTab) { h.tab.Hide() }},
+		{name: "overlay", cover: func(h *movesTestTab) {
+			widget.NewModalPopUp(widget.NewLabel("dialog"), h.window.Canvas()).Show()
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newMovesTestTab(t, movesTabOptions{})
+			h.tapSend(t)
+			tc.cover(h)
+			requests := h.canvas.focusRequests
+
+			h.awaitSendDone(t)
+
+			if got := h.canvas.focusRequests - requests; got != 0 {
+				t.Fatalf("expected no focus to be asked for, got %d requests", got)
+			}
+		})
 	}
 }
