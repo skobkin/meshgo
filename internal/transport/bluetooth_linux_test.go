@@ -70,6 +70,41 @@ func TestBluezTransportReconnectsAfterDisconnect(t *testing.T) {
 	}
 }
 
+// A drop fails a running read before BlueZ reports the reason. The reason is what
+// helps to understand the problem.
+func TestBluezTransportReportsWhyLinkWasLostWhileReading(t *testing.T) {
+	service := bluezfake.Start(t)
+	node := newBluezNode()
+	node.LostWhileReading = true
+	service.AddNode(node)
+	tr := newBluezTransport(defaultBluezLimits)
+	if err := tr.Connect(t.Context()); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	_, err := readBluetoothFrame(t, tr)
+	reason := new(bluez.DisconnectError)
+	if !errors.As(err, reason) || reason.Reason != "Timeout" {
+		t.Fatalf("unexpected read error: %v", err)
+	}
+	_ = tr.Close()
+}
+
+// An error of the node itself must not be delayed or replaced for long.
+func TestBluezLinkKeepsErrorOfLiveConnection(t *testing.T) {
+	want := errors.New("read failed")
+	link := &bluezLink{connection: t.Context()}
+	if err := link.explain(t.Context(), want); !errors.Is(err, want) {
+		t.Fatalf("got %v, want %v", err, want)
+	}
+
+	started := time.Now()
+	denied := bluez.ErrAccessDenied
+	if err := link.explain(t.Context(), denied); !errors.Is(err, denied) || time.Since(started) >= lossReasonTimeout {
+		t.Fatalf("got %v after %s", err, time.Since(started))
+	}
+}
+
 func TestBluezTransportConnectFailures(t *testing.T) {
 	short := defaultBluezLimits
 	short.find, short.connect = 200*time.Millisecond, 200*time.Millisecond

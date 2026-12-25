@@ -22,6 +22,33 @@ var (
 	ErrAccessDenied = errors.New("the node refused access without a valid pairing")
 )
 
+// DisconnectError is ErrDisconnected with the reason reported by BlueZ 5.83 and
+// later, for example "Timeout".
+type DisconnectError struct {
+	Reason string
+}
+
+func (e DisconnectError) Error() string {
+	switch e.Reason {
+	case "Timeout":
+		return "the connection was lost: the node stopped responding"
+	case "Remote":
+		return "the node ended the connection"
+	case "Local":
+		return "this computer ended the connection"
+	case "Suspend":
+		return "the connection was closed because the computer is going to sleep"
+	case "Authentication":
+		return "the connection was closed because authentication failed"
+	default:
+		return fmt.Sprintf("%s (reason: %s)", ErrDisconnected, e.Reason)
+	}
+}
+
+func (e DisconnectError) Unwrap() error {
+	return ErrDisconnected
+}
+
 const (
 	errorServiceUnknown = "org.freedesktop.DBus.Error.ServiceUnknown"
 	errorNameHasNoOwner = "org.freedesktop.DBus.Error.NameHasNoOwner"

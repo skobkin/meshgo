@@ -39,6 +39,10 @@ const passkeyTimeout = 30 * time.Second
 // single time may be a radio problem.
 const maxLostAccessChecks = 2
 
+// lossReasonTimeout is how long a failed operation waits for BlueZ to report that
+// the connection was lost, and why.
+const lossReasonTimeout = 500 * time.Millisecond
+
 // bluezDialer connects to a node through BlueZ.
 type bluezDialer struct {
 	address   string
@@ -366,11 +370,31 @@ func (l *bluezLink) notify() {
 }
 
 func (l *bluezLink) Write(ctx context.Context, payload []byte) error {
-	return l.toRadio.Write(ctx, payload)
+	return l.explain(ctx, l.toRadio.Write(ctx, payload))
 }
 
 func (l *bluezLink) Read(ctx context.Context) ([]byte, error) {
-	return l.fromRadio.Read(ctx)
+	payload, err := l.fromRadio.Read(ctx)
+
+	return payload, l.explain(ctx, err)
+}
+
+// explain replaces an error caused by a lost connection with the reason of the
+// loss. BlueZ fails running operations a little before it reports the reason.
+func (l *bluezLink) explain(ctx context.Context, err error) error {
+	if err == nil || ctx.Err() != nil || errors.Is(err, bluez.ErrAccessDenied) {
+		return err
+	}
+	timer := time.NewTimer(lossReasonTimeout)
+	defer timer.Stop()
+	select {
+	case <-l.connection.Done():
+		return context.Cause(l.connection)
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+
+	return err
 }
 
 func (l *bluezLink) Notifications() <-chan struct{} {

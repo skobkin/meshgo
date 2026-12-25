@@ -27,6 +27,12 @@ const (
 	objectManager = "org.freedesktop.DBus.ObjectManager"
 )
 
+// Reasons for a disconnect as BlueZ reports them.
+const (
+	ReasonRemote  = "org.bluez.Reason.Remote"
+	ReasonTimeout = "org.bluez.Reason.Timeout"
+)
+
 // UUIDs are the UUIDs of the Meshtastic service.
 var UUIDs = struct{ Service, ToRadio, FromRadio, FromNum string }{
 	Service:   "6ba1b218-15a8-461f-9fa8-5dcae273eafd",
@@ -64,6 +70,9 @@ type Node struct {
 	DisconnectDelay time.Duration
 	// Refuse makes the node refuse to give access to its data.
 	Refuse bool
+	// LostWhileReading makes the connection time out while FromRadio is read. As in
+	// BlueZ, the read fails before the reason is reported.
+	LostWhileReading bool
 	// OnWrite returns the frames the node sends in reply to a write.
 	OnWrite func(payload []byte) [][]byte
 
@@ -183,6 +192,15 @@ func (s *Service) RemoveAdapter() {
 
 // Drop disconnects the node from its side.
 func (s *Service) Drop(node *Node) {
+	s.DropFor(node, ReasonRemote)
+}
+
+// DropFor disconnects the node with the given reason. BlueZ before 5.83 doesn't
+// report reasons, which an empty one stands for.
+func (s *Service) DropFor(node *Node, reason string) {
+	if reason != "" {
+		s.must(s.conn.Emit(node.path, deviceIface+".Disconnected", reason, "message"))
+	}
 	s.disconnect(node)
 }
 
@@ -498,6 +516,11 @@ func (m charMethods) ReadValue(_ props) ([]byte, *dbus.Error) {
 	}
 	if err := m.check(); err != nil {
 		return nil, err
+	}
+	if m.node.LostWhileReading && m.name == fromRadioChar {
+		time.AfterFunc(50*time.Millisecond, func() { m.s.DropFor(m.node, ReasonTimeout) })
+
+		return nil, bluezError("Failed", "Operation failed with ATT error: 0x0e")
 	}
 	m.s.mu.Lock()
 	defer m.s.mu.Unlock()

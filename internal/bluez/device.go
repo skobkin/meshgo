@@ -191,6 +191,12 @@ func (d *Device) disconnectReason(signal *dbus.Signal) error {
 	switch signal.Name {
 	case signalNameOwnerChanged:
 		return ErrNotRunning
+	case signalDisconnected:
+		// BlueZ sends it before it changes Connected, which has no reason.
+		var reason, message string
+		if signal.Path == d.path && dbus.Store(signal.Body, &reason, &message) == nil {
+			return DisconnectError{Reason: strings.TrimPrefix(reason, "org.bluez.Reason.")}
+		}
 	case signalInterfacesRemoved:
 		if path, interfaces, ok := removedInterfaces(signal); ok && path == d.path && slices.Contains(interfaces, deviceInterface) {
 			return ErrDisconnected

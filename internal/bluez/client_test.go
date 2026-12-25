@@ -220,7 +220,9 @@ func TestWatchReportsLostConnection(t *testing.T) {
 		lose func(service *bluezfake.Service, node *bluezfake.Node)
 		want error
 	}{
-		{name: "node disconnects", want: ErrDisconnected, lose: func(s *bluezfake.Service, n *bluezfake.Node) { s.Drop(n) }},
+		{name: "node times out", want: DisconnectError{Reason: "Timeout"}, lose: func(s *bluezfake.Service, n *bluezfake.Node) { s.DropFor(n, bluezfake.ReasonTimeout) }},
+		{name: "node disconnects without a reason", want: ErrDisconnected, lose: func(s *bluezfake.Service, n *bluezfake.Node) { s.DropFor(n, "") }},
+		{name: "node disconnects", want: DisconnectError{Reason: "Remote"}, lose: func(s *bluezfake.Service, n *bluezfake.Node) { s.Drop(n) }},
 		{name: "adapter turned off", want: ErrAdapterOff, lose: func(s *bluezfake.Service, _ *bluezfake.Node) { s.SetPowered(false) }},
 		{name: "BlueZ stops", want: ErrNotRunning, lose: func(s *bluezfake.Service, _ *bluezfake.Node) { s.Stop() }},
 	}
@@ -272,6 +274,20 @@ func TestCloseLeavesNoGoroutines(t *testing.T) {
 			t.Fatalf("goroutines grew from %d to %d", before, runtime.NumGoroutine())
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestDisconnectError(t *testing.T) {
+	seen := make(map[string]string)
+	for _, reason := range []string{"Timeout", "Remote", "Local", "Suspend", "Authentication", "Unknown", "Something new"} {
+		err := DisconnectError{Reason: reason}
+		if !errors.Is(err, ErrDisconnected) {
+			t.Errorf("%s is not ErrDisconnected", reason)
+		}
+		if other, ok := seen[err.Error()]; ok {
+			t.Errorf("%s and %s have the same text %q", reason, other, err)
+		}
+		seen[err.Error()] = reason
 	}
 }
 

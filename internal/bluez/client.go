@@ -27,6 +27,7 @@ const (
 
 	signalPropertiesChanged = propertiesInterface + ".PropertiesChanged"
 	signalInterfacesRemoved = objectManager + ".InterfacesRemoved"
+	signalDisconnected      = deviceInterface + ".Disconnected"
 	signalNameOwnerChanged  = "org.freedesktop.DBus.NameOwnerChanged"
 )
 
