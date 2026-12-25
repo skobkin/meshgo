@@ -110,6 +110,8 @@ type DataDependencies struct {
 	LocalNodeSnapshot func() app.LocalNodeSnapshot
 	CurrentConfig     func() config.AppConfig
 	CurrentConnStatus func() (busmsg.ConnectionStatus, bool)
+	// CurrentDownloadStatus is nil without a radio service.
+	CurrentDownloadStatus func() busmsg.DownloadStatus
 }
 
 // ActionDependencies contains user-triggered operations invoked from UI.

@@ -58,6 +58,7 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 
 	if rt.Connectivity.Radio != nil {
 		dep.Actions.Sender = rt.Connectivity.Radio
+		dep.Data.CurrentDownloadStatus = rt.Connectivity.Radio.DownloadStatus
 		var overviewLoggerArg = (*slog.Logger)(nil)
 		if rt.Core.LogManager != nil {
 			overviewLoggerArg = rt.Core.LogManager.Logger("ui.node_overview")

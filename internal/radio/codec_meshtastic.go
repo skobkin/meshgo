@@ -299,6 +299,7 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 		if my.GetMyNodeNum() != 0 {
 			c.localNodeNum.Store(my.GetMyNodeNum())
 		}
+		out.DownloadStart = &DownloadStart{NodesTotal: int(my.GetNodedbCount())}
 	}
 	if lora := wire.GetConfig().GetLora(); lora != nil {
 		if channels, ok := c.channels.applyLoRa(lora); ok {
@@ -317,6 +318,10 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 	}
 
 	if nodeInfo := wire.GetNodeInfo(); nodeInfo != nil {
+		out.NodeInfo = NodeInfoOwnerOther
+		if nodeInfo.GetNum() == c.localNodeNum.Load() {
+			out.NodeInfo = NodeInfoOwnerLocal
+		}
 		nodeUpdate := decodeNodeInfo(nodeInfo, now)
 		assignSplitNodeUpdates(&out, nodeUpdate)
 	}

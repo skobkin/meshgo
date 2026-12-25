@@ -69,7 +69,7 @@ func (f *fakeSync) count() int {
 // is the primary channel.
 func download(preset generated.Config_LoRaConfig_ModemPreset, names ...string) func(*fakeNode, uint32) {
 	return func(node *fakeNode, id uint32) {
-		node.sendMyInfo()
+		node.sendMyInfo(0)
 		for i, name := range names {
 			role := generated.Channel_SECONDARY
 			if i == 0 {
@@ -116,6 +116,7 @@ func (n *fakeNode) sendText(channel uint32, text string) {
 type syncRun struct {
 	svc    *Service
 	cancel context.CancelFunc
+	bus    *tapBus
 
 	mu        sync.Mutex
 	completed int
@@ -131,8 +132,8 @@ func startSynced(t *testing.T, node *fakeNode, hook ChannelSync) *syncRun {
 		t.Fatalf("create codec: %v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	messageBus := bus.New(slog.New(slog.DiscardHandler))
-	run := &syncRun{cancel: cancel}
+	messageBus := &tapBus{MessageBus: bus.New(slog.New(slog.DiscardHandler))}
+	run := &syncRun{cancel: cancel, bus: messageBus}
 	frames := messageBus.Subscribe(bus.TopicRadioFrom)
 	texts := messageBus.Subscribe(bus.TopicTextMessage)
 	go func() {
@@ -152,7 +153,11 @@ func startSynced(t *testing.T, node *fakeNode, hook ChannelSync) *syncRun {
 			run.mu.Unlock()
 		}
 	}()
-	run.svc = NewService(slog.New(slog.DiscardHandler), messageBus, node, codec, WithChannelSync(hook))
+	var options []ServiceOption
+	if hook != nil {
+		options = append(options, WithChannelSync(hook))
+	}
+	run.svc = NewService(slog.New(slog.DiscardHandler), messageBus, node, codec, options...)
 	run.svc.Start(ctx)
 	t.Cleanup(func() {
 		cancel()
@@ -330,7 +335,7 @@ func TestServiceRepeatsADownloadWithoutLoRaConfig(t *testing.T) {
 		node := newFakeNode()
 		node.answersHeartbeats = true
 		node.onWantConfig = func(node *fakeNode, id uint32) {
-			node.sendMyInfo()
+			node.sendMyInfo(0)
 			node.send(wireChannel(0, generated.Channel_PRIMARY, "A"))
 			node.sendConfigComplete(id)
 		}

@@ -2,6 +2,7 @@ package bus
 
 const (
 	TopicConnStatus       = "conn.status"
+	TopicDownloadStatus   = "download.status"
 	TopicUpdateSnapshot   = "update.snapshot"
 	TopicRadioFrom        = "radio.from"
 	TopicNodeCore         = "node.core"

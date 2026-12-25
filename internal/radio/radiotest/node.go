@@ -29,8 +29,13 @@ const (
 type Node struct {
 	transport.Transport
 	frames chan []byte
+	drops  chan struct{}
 
 	mu sync.Mutex
+	// nodeCount and peers make up the node list, which is left out while the
+	// count is 0.
+	nodeCount uint32
+	peers     []uint32
 	// channels has the names of the used slots; the first is the primary.
 	channels []string
 	preset   generated.Config_LoRaConfig_ModemPreset
@@ -43,10 +48,13 @@ type Node struct {
 
 // NewNode makes a node with channels of the given names.
 func NewNode(channels ...string) *Node {
-	return &Node{frames: make(chan []byte, 1024), channels: channels}
+	return &Node{frames: make(chan []byte, 1024), drops: make(chan struct{}, 1), channels: channels}
 }
 
 func (n *Node) Name() string { return "test" }
+
+// StatusTarget is what a configured transport reports.
+func (n *Node) StatusTarget() string { return "test-node" }
 
 func (n *Node) Connect(context.Context) error { return nil }
 
@@ -56,6 +64,8 @@ func (n *Node) ReadFrame(ctx context.Context) ([]byte, error) {
 	select {
 	case frame := <-n.frames:
 		return frame, nil
+	case <-n.drops:
+		return nil, errors.New("connection dropped")
 	case <-ctx.Done():
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, fmt.Errorf("%w: %w", transport.ErrIdle, ctx.Err())
@@ -105,6 +115,19 @@ func (n *Node) AfterDownload(frames ...*generated.FromRadio) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.queued = append(n.queued, frames...)
+}
+
+// SetNodes gives downloads a node list: the node itself and the peers, out of
+// count entries which the node announces.
+func (n *Node) SetNodes(count uint32, peers ...uint32) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.nodeCount, n.peers = count, peers
+}
+
+// Drop makes the current connection fail. The next one works again.
+func (n *Node) Drop() {
+	n.drops <- struct{}{}
 }
 
 // Hold keeps downloads from completing until Release.
@@ -182,19 +205,35 @@ func (n *Node) download(id uint32) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.requests = append(n.requests, id)
-	n.Send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{MyInfo: &generated.MyNodeInfo{MyNodeNum: NodeNum}}})
+	n.Send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{MyInfo: &generated.MyNodeInfo{
+		MyNodeNum: NodeNum, NodedbCount: n.nodeCount,
+	}}})
+	// As in firmware, the node's own entry comes before the channels and the
+	// others after the config.
+	if n.nodeCount > 0 {
+		n.sendNodeInfo(NodeNum)
+	}
 	for index := range slotCount {
 		n.Send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_Channel{Channel: n.channelLocked(index)}})
 	}
 	n.Send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_Config{Config: &generated.Config{
 		PayloadVariant: &generated.Config_Lora{Lora: &generated.Config_LoRaConfig{UsePreset: true, ModemPreset: n.preset}},
 	}}})
+	if n.nodeCount > 0 {
+		for _, peer := range n.peers {
+			n.sendNodeInfo(peer)
+		}
+	}
 	if n.held {
 		n.heldID = id
 
 		return
 	}
 	n.completeLocked(id)
+}
+
+func (n *Node) sendNodeInfo(num uint32) {
+	n.Send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_NodeInfo{NodeInfo: &generated.NodeInfo{Num: num}}})
 }
 
 func (n *Node) completeLocked(id uint32) {

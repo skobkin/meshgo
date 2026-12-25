@@ -138,8 +138,10 @@ func (c *channelState) forgetWrites() {
 }
 
 // newEpoch makes the slots unknown until a list asked for from now on is synced.
+// The caller announces the download status.
 func (s *Service) newEpoch() {
 	s.channels.epoch.Add(1)
+	s.progress.restart()
 }
 
 // syncDownload hands the channel list to the hook and reports whether that list
@@ -149,7 +151,16 @@ func (s *Service) syncDownload(ctx context.Context, download *ChannelDownload, e
 	if !state.lock.lock(ctx) {
 		return false
 	}
+	// Deferred calls run last in, first out: the status is taken under the lock,
+	// where set_channel can't move the epoch, and announced after it.
+	var changed bool
+	defer func() {
+		if changed {
+			s.announceDownload()
+		}
+	}()
 	defer state.lock.unlock()
+	defer func() { changed = s.progress.setReady(state.syncedEpoch == state.epoch.Load()) }()
 
 	if epoch != state.epoch.Load() {
 		s.logger.Info("ignoring a channel list which was requested before the channels changed")
@@ -182,6 +193,7 @@ func (s *Service) confirmWrite(ctx context.Context, id string) {
 		return
 	}
 	s.newEpoch()
+	s.announceDownload()
 	s.download.requireFull()
 	// Without a request since the write, whoever saves will make one.
 	if s.download.requestCount() > write.requests {

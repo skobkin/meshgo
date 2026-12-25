@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"math"
+	"reflect"
 	"strconv"
 	"testing"
 
@@ -1350,6 +1351,38 @@ func TestMeshtasticCodec_MarksDownloadFrames(t *testing.T) {
 		frame, err := codec.DecodeFromRadio(payload)
 		if err != nil || frame.DownloadFrame != tc.want {
 			t.Fatalf("%s: got download frame %t, error %v", tc.name, frame.DownloadFrame, err)
+		}
+	}
+}
+
+func TestMeshtasticCodec_TellsHowADownloadProgresses(t *testing.T) {
+	codec, err := NewMeshtasticCodec()
+	if err != nil {
+		t.Fatalf("create codec: %v", err)
+	}
+	nodeInfo := func(num uint32) *generated.FromRadio {
+		return &generated.FromRadio{PayloadVariant: &generated.FromRadio_NodeInfo{NodeInfo: &generated.NodeInfo{Num: num}}}
+	}
+	myInfo := func(nodes uint32) *generated.FromRadio {
+		return &generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{MyInfo: &generated.MyNodeInfo{MyNodeNum: 7, NodedbCount: nodes}}}
+	}
+	// In order: MyInfo tells which entry is the node's own.
+	tests := []struct {
+		name  string
+		wire  *generated.FromRadio
+		start *DownloadStart
+		entry NodeInfoOwner
+	}{
+		{name: "my info", wire: myInfo(120), start: &DownloadStart{NodesTotal: 120}},
+		{name: "my info without a count", wire: myInfo(0), start: &DownloadStart{}},
+		{name: "own node info", wire: nodeInfo(7), entry: NodeInfoOwnerLocal},
+		{name: "another node info", wire: nodeInfo(8), entry: NodeInfoOwnerOther},
+		{name: "metadata", wire: &generated.FromRadio{PayloadVariant: &generated.FromRadio_Metadata{Metadata: &generated.DeviceMetadata{}}}},
+	}
+	for _, tc := range tests {
+		frame := decodeWire(t, codec, tc.wire)
+		if !reflect.DeepEqual(frame.DownloadStart, tc.start) || frame.NodeInfo != tc.entry {
+			t.Fatalf("%s: got start %+v and node info %d", tc.name, frame.DownloadStart, frame.NodeInfo)
 		}
 	}
 }

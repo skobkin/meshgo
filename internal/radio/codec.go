@@ -26,7 +26,27 @@ type DecodedFrame struct {
 	ChannelDownload *ChannelDownload
 	// DownloadFrame marks a part of the data sent in reply to want_config.
 	DownloadFrame bool
+	// DownloadStart is set on MyInfo, with which a node starts a download.
+	DownloadStart *DownloadStart
+	// NodeInfo tells whose entry of the node database the frame has, if any.
+	NodeInfo NodeInfoOwner
 }
+
+// DownloadStart is what a node announces about a download which it starts.
+type DownloadStart struct {
+	// NodesTotal is the size of the node database, or 0 with older firmware.
+	NodesTotal int
+}
+
+// NodeInfoOwner tells which node an entry of the node database describes.
+type NodeInfoOwner int
+
+const (
+	NodeInfoOwnerNone NodeInfoOwner = iota
+	// NodeInfoOwnerLocal is the node which the app is connected to.
+	NodeInfoOwnerLocal
+	NodeInfoOwnerOther
+)
 
 // ChannelDownload is the channel list of one complete download.
 type ChannelDownload struct {

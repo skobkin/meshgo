@@ -69,6 +69,7 @@ type Service struct {
 	fullDownloadDone atomic.Bool
 	download         downloadState
 	channels         channelState
+	progress         downloadProgress
 	// requestLock is held from encoding a want_config until it is written, so
 	// that the last one written is the one which is awaited.
 	requestLock chanLock
@@ -273,6 +274,7 @@ func (s *Service) runTransport(ctx context.Context) {
 		s.fullDownloadDone.Store(false)
 		s.download.reset()
 		s.newEpoch()
+		s.announceDownload()
 		s.channels.forgetWrites()
 		// Whatever was asked for before is covered by the request below.
 		select {
@@ -294,6 +296,9 @@ func (s *Service) runTransport(ctx context.Context) {
 			silent = dropped
 		}
 		s.bus.Publish(bus.TopicConnStatus, dropped)
+		// After the status, so that the UI doesn't take the download which now
+		// has to be made for one which is under way.
+		s.announceDownload()
 
 		var ok bool
 		if backoff, ok = s.waitForRetry(ctx, backoff); !ok {
@@ -361,6 +366,11 @@ func (s *Service) runReader(ctx context.Context) error {
 		}
 		if repeat {
 			s.logger.Info("download is incomplete, asking again", "silence", time.Since(lastFrame))
+			// Nothing is being loaded until the node starts to answer. Without
+			// this, a node which only passes on mesh traffic seems to load for ever.
+			if s.progress.retry() {
+				s.announceDownload()
+			}
 		}
 		if probe || repeat {
 			s.requestConfig(ctx)
@@ -380,6 +390,10 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 	if decoded.DownloadFrame {
 		s.download.progressed()
 	}
+	// Before the completion below, which ends the progress.
+	if s.progress.apply(decoded) {
+		s.announceDownload()
+	}
 	if decoded.WantConfigReady {
 		// Only full requests are sent until the first one completes.
 		if s.fullDownloadDone.CompareAndSwap(false, true) {
@@ -393,6 +407,7 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 		// The node sends nothing after a reboot until it is asked.
 		s.logger.Info("node has rebooted, asking it for data")
 		s.newEpoch()
+		s.announceDownload()
 		s.download.expect()
 		s.requestConfig(ctx)
 	}
@@ -447,19 +462,27 @@ func (s *Service) finishDownload(ctx context.Context, decoded DecodedFrame) {
 	if s.channels.sync != nil {
 		if decoded.ChannelDownload == nil {
 			s.logger.Warn("download has no complete channel list or no LoRa config, asking again later")
-			s.download.failed()
+			s.downloadFailed()
 
 			return
 		}
 		if !s.syncDownload(ctx, decoded.ChannelDownload, epoch) {
 			s.channels.unsynced = &unsyncedList{download: decoded.ChannelDownload, number: number, epoch: epoch}
-			s.download.failed()
+			s.downloadFailed()
 
 			return
 		}
 		s.channels.unsynced = nil
 	}
 	s.download.completed(number)
+}
+
+// downloadFailed keeps a download which was of no use to be repeated.
+func (s *Service) downloadFailed() {
+	s.download.failed()
+	if s.progress.retry() {
+		s.announceDownload()
+	}
 }
 
 func (s *Service) runKeepAlive(ctx context.Context) {
@@ -633,6 +656,8 @@ func (s *Service) invalidateChannels(ctx context.Context, writeID string) error 
 	if !s.channels.lock.lock(ctx) {
 		return fmt.Errorf("wait for the channel list: %w", ctx.Err())
 	}
+	// Deferred first, to announce after the lock is free.
+	defer s.announceDownload()
 	defer s.channels.lock.unlock()
 	s.newEpoch()
 	// Should nobody ask for the new list, the request is repeated.

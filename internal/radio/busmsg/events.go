@@ -47,6 +47,34 @@ type ConnectionStatus struct {
 	Paused ConnectionPause
 }
 
+// DownloadStage tells which part of the node's data is awaited.
+type DownloadStage string
+
+const (
+	// DownloadStageConfig covers everything that comes before the node list.
+	DownloadStageConfig DownloadStage = "config"
+	DownloadStageNodes  DownloadStage = "nodes"
+	// DownloadStageRetry means that a download was of no use and will be repeated.
+	DownloadStageRetry DownloadStage = "retry"
+)
+
+// DownloadStatus tells whether the node's channels are known, and how far the
+// download which brings them has come.
+type DownloadStatus struct {
+	// ChannelsReady is false while channel messages are refused because it is not
+	// known what the node's channel slots hold. The other fields only have a
+	// meaning until it is true.
+	ChannelsReady bool
+	Stage         DownloadStage
+	NodesReceived int
+	// NodesTotal is 0 if the node didn't announce it.
+	NodesTotal int
+}
+
+// DownloadStatusChanged tells that the radio service has a new DownloadStatus. It
+// carries no value, because events may be merged or arrive late.
+type DownloadStatusChanged struct{}
+
 // RawFrame carries frame diagnostics for debug/log views.
 type RawFrame struct {
 	Hex string

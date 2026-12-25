@@ -138,12 +138,14 @@ func (n *fakeNode) sendConfigComplete(id uint32) {
 	n.send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_ConfigCompleteId{ConfigCompleteId: id}})
 }
 
-func (n *fakeNode) sendMyInfo() {
-	n.send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{MyInfo: &generated.MyNodeInfo{MyNodeNum: 1}}})
+// sendMyInfo starts a download of a node database with this many entries.
+func (n *fakeNode) sendMyInfo(nodes uint32) {
+	n.send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{MyInfo: &generated.MyNodeInfo{MyNodeNum: 1, NodedbCount: nodes}}})
 }
 
-func (n *fakeNode) sendNodeInfo() {
-	n.send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_NodeInfo{NodeInfo: &generated.NodeInfo{Num: 2}}})
+// sendNodeInfo sends a node database entry; number 1 is the node itself.
+func (n *fakeNode) sendNodeInfo(num uint32) {
+	n.send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_NodeInfo{NodeInfo: &generated.NodeInfo{Num: num}}})
 }
 
 func (n *fakeNode) sendQueueStatus() {
@@ -284,7 +286,7 @@ func TestServiceClearsTheSilenceErrorOnceTheNodeIsHeard(t *testing.T) {
 		node.mu.Lock()
 		node.onWantConfig = answerEveryRequest
 		node.mu.Unlock()
-		node.sendMyInfo()
+		node.sendMyInfo(0)
 		synctest.Wait()
 		node.fail <- errors.New("cable pulled")
 		time.Sleep(2 * time.Second)
@@ -371,7 +373,7 @@ func TestServiceCountsOnlyIdleReadsInARow(t *testing.T) {
 		node.onWantConfig = answerEveryRequest
 		run := runService(t, node)
 		for range 10 {
-			node.sendMyInfo()
+			node.sendMyInfo(0)
 			time.Sleep(80 * time.Second)
 		}
 
@@ -410,7 +412,7 @@ func TestServiceRepeatsTheFullRequestUntilADownloadCompletes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		node := newFakeNode()
 		// The download starts and never ends.
-		node.onWantConfig = func(node *fakeNode, _ uint32) { node.sendMyInfo() }
+		node.onWantConfig = func(node *fakeNode, _ uint32) { node.sendMyInfo(0) }
 		runService(t, node)
 
 		time.Sleep(31 * time.Second)
@@ -482,7 +484,7 @@ func TestServiceRepeatsAnIgnoredRequestWhileHeartbeatsAreAnswered(t *testing.T) 
 		node.onWantConfig = func(node *fakeNode, id uint32) {
 			asked++
 			if asked > 1 {
-				node.sendMyInfo()
+				node.sendMyInfo(0)
 				node.sendConfigComplete(id)
 			}
 		}
@@ -508,7 +510,7 @@ func TestServiceWaitsForADownloadWhichMakesProgress(t *testing.T) {
 		runService(t, node)
 		for range 30 {
 			time.Sleep(20 * time.Second)
-			node.sendNodeInfo()
+			node.sendNodeInfo(2)
 		}
 		expectRequestTimes(t, node, 0)
 
