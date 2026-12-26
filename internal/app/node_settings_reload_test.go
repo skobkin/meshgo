@@ -40,7 +40,11 @@ func (s *reloadingSender) SendAdmin(to, _ uint32, _ bool, payload *generated.Adm
 			return "", err
 		}
 	}
-	if index := payload.GetGetChannelRequest(); index != 0 {
+	if _, ok := payload.GetPayloadVariant().(*generated.AdminMessage_GetConfigRequest); ok {
+		publishAdminReply(s.bus, to, s.packetID, &generated.AdminMessage{PayloadVariant: &generated.AdminMessage_GetConfigResponse{
+			GetConfigResponse: emptySectionReply(payload).GetGetConfigResponse(),
+		}})
+	} else if index := payload.GetGetChannelRequest(); index != 0 {
 		channel := &generated.Channel{Index: int32(index) - 1, Settings: &generated.ChannelSettings{}} //nolint:gosec // a slot number
 		if index == 1 {
 			channel.Role = generated.Channel_PRIMARY

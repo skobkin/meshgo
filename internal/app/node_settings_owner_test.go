@@ -128,7 +128,7 @@ func TestNodeSettingsServiceSaveUserSettings_ImmediateStatusEvents(t *testing.T)
 	}
 	service := NewNodeSettingsService(
 		messageBus,
-		sender,
+		answeringReads(&messageBus, sender),
 		func() (busmsg.ConnectionStatus, bool) {
 			return busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}, true
 		},

@@ -107,7 +107,7 @@ func TestNodeSettingsServiceSaveNetworkSettings_ImmediateStatusEvents(t *testing
 			return stringFromUint32(packetIDs[call-1]), nil
 		},
 	}
-	service, busRef := newTestNodeSettingsService(t, sender, true)
+	service, busRef := newTestNodeSettingsService(t, answeringReads(&messageBus, sender), true)
 	messageBus = busRef
 
 	ctx, cancel := contextWithTimeout(t)

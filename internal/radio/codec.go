@@ -18,6 +18,8 @@ type DecodedFrame struct {
 	ConfigSnapshot      *busmsg.ConfigSnapshot
 	AdminMessage        *busmsg.AdminMessageEvent
 	Traceroute          *busmsg.TracerouteEvent
+	LocalNode           *busmsg.LocalNodeInfo
+	ClientNotification  *busmsg.ClientNotification
 	ConfigCompleteID    uint32
 	WantConfigReady     bool
 	Rebooted            bool

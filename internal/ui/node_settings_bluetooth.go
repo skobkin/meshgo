@@ -289,7 +289,7 @@ func newNodeBluetoothSettingsPage(dep RuntimeDependencies, saveGate *nodeSetting
 		updateButtons()
 
 		go func(settings app.NodeBluetoothSettings) {
-			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
+			ctx, cancel, report := newNodeSettingsSaveContext(nodeSettingsSaveTimeout)
 			defer cancel()
 			err := dep.Actions.NodeSettings.SaveBluetoothSettings(ctx, target, settings)
 			fyne.Do(func() {
@@ -300,7 +300,7 @@ func newNodeBluetoothSettingsPage(dep RuntimeDependencies, saveGate *nodeSetting
 				}
 				if err != nil {
 					nodeSettingsTabLogger.Warn("saving node bluetooth settings failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
-					controls.SetStatus("Save failed: "+err.Error(), 0, 3)
+					controls.SetStatus(withSaveWarnings("Save failed: "+err.Error(), report), 0, 3)
 					mu.Unlock()
 					updateButtons()
 
@@ -314,7 +314,7 @@ func newNodeBluetoothSettingsPage(dep RuntimeDependencies, saveGate *nodeSetting
 
 				applyForm(applied)
 				nodeSettingsTabLogger.Info("saved node bluetooth settings", "page_id", pageID, "node_id", target.NodeID)
-				controls.SetStatus("Saved bluetooth settings.", 3, 3)
+				controls.SetStatus(withSaveWarnings("Saved bluetooth settings.", report), 3, 3)
 				updateButtons()
 			})
 		}(next)

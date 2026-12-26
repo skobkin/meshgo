@@ -709,7 +709,7 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		updateButtons()
 
 		go func(settings app.NodeLoRaSettings) {
-			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
+			ctx, cancel, report := newNodeSettingsSaveContext(nodeSettingsSaveTimeout)
 			defer cancel()
 			err := dep.Actions.NodeSettings.SaveLoRaSettings(ctx, target, settings)
 			fyne.Do(func() {
@@ -720,7 +720,7 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 				}
 				if err != nil {
 					nodeSettingsTabLogger.Warn("saving node LoRa settings failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
-					controls.SetStatus("Save failed: "+err.Error(), 0, 3)
+					controls.SetStatus(withSaveWarnings("Save failed: "+err.Error(), report), 0, 3)
 					mu.Unlock()
 					updateButtons()
 
@@ -734,7 +734,7 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 
 				applyForm(applied)
 				nodeSettingsTabLogger.Info("saved node LoRa settings", "page_id", pageID, "node_id", target.NodeID)
-				controls.SetStatus("Saved LoRa settings.", 3, 3)
+				controls.SetStatus(withSaveWarnings("Saved LoRa settings.", report), 3, 3)
 				updateButtons()
 			})
 		}(next)

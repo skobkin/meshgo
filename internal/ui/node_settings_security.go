@@ -326,7 +326,7 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		updateButtons()
 
 		go func(settings app.NodeSecuritySettings) {
-			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
+			ctx, cancel, report := newNodeSettingsSaveContext(nodeSettingsSaveTimeout)
 			defer cancel()
 			err := dep.Actions.NodeSettings.SaveSecuritySettings(ctx, target, settings)
 			fyne.Do(func() {
@@ -337,7 +337,7 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 				}
 				if err != nil {
 					nodeSettingsTabLogger.Warn("saving node security settings failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
-					controls.SetStatus("Save failed: "+err.Error(), 0, 3)
+					controls.SetStatus(withSaveWarnings("Save failed: "+err.Error(), report), 0, 3)
 					mu.Unlock()
 					updateButtons()
 
@@ -351,7 +351,7 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 
 				applyForm(applied)
 				nodeSettingsTabLogger.Info("saved node security settings", "page_id", pageID, "node_id", target.NodeID)
-				controls.SetStatus("Saved security settings.", 3, 3)
+				controls.SetStatus(withSaveWarnings("Saved security settings.", report), 3, 3)
 				updateButtons()
 			})
 		}(next)

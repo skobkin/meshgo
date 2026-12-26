@@ -32,18 +32,15 @@ func (s *NodeSettingsService) LoadSerialSettings(ctx context.Context, target Nod
 }
 
 func (s *NodeSettingsService) SaveSerialSettings(ctx context.Context, target NodeSettingsTarget, settings NodeSerialSettings) error {
-	return s.saveModuleConfig(ctx, target, "set_module_config.serial", &generated.ModuleConfig{
-		PayloadVariant: &generated.ModuleConfig_Serial{
-			Serial: &generated.ModuleConfig_SerialConfig{
-				Enabled:                   settings.Enabled,
-				Echo:                      settings.EchoEnabled,
-				Rxd:                       settings.RXGPIO,
-				Txd:                       settings.TXGPIO,
-				Baud:                      generated.ModuleConfig_SerialConfig_Serial_Baud(settings.Baud),
-				Timeout:                   settings.Timeout,
-				Mode:                      generated.ModuleConfig_SerialConfig_Serial_Mode(settings.Mode),
-				OverrideConsoleSerialPort: settings.OverrideConsoleSerialPort,
-			},
-		},
-	})
+	return updateModuleConfig(ctx, s, target, "set_module_config.serial", generated.AdminMessage_SERIAL_CONFIG,
+		(*generated.ModuleConfig).GetSerial, func(serial *generated.ModuleConfig_SerialConfig) {
+			serial.Enabled = settings.Enabled
+			serial.Echo = settings.EchoEnabled
+			serial.Rxd = settings.RXGPIO
+			serial.Txd = settings.TXGPIO
+			serial.Baud = generated.ModuleConfig_SerialConfig_Serial_Baud(settings.Baud)
+			serial.Timeout = settings.Timeout
+			serial.Mode = generated.ModuleConfig_SerialConfig_Serial_Mode(settings.Mode)
+			serial.OverrideConsoleSerialPort = settings.OverrideConsoleSerialPort
+		})
 }

@@ -304,8 +304,14 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 		if my.GetMyNodeNum() != 0 {
 			c.localNodeNum.Store(my.GetMyNodeNum())
 			out.DownloadStart.NodeID = formatNodeNum(my.GetMyNodeNum())
+			out.LocalNode = &busmsg.LocalNodeInfo{NodeNum: my.GetMyNodeNum()}
 		}
 		out.MyInfo = &MyInfo{NodeNum: my.GetMyNodeNum(), DeviceID: my.GetDeviceId()}
+	}
+	if notification := wire.GetClientNotification(); notification != nil {
+		out.ClientNotification = &busmsg.ClientNotification{
+			Level: notification.GetLevel(), Message: notification.GetMessage(), ReplyID: notification.GetReplyId(),
+		}
 	}
 	if lora := wire.GetConfig().GetLora(); lora != nil {
 		if channels, ok := c.channels.applyLoRa(lora); ok {

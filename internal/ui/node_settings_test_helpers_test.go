@@ -32,6 +32,21 @@ type nodeSettingsActionSpy struct {
 	loadDetectionCalls     atomic.Int32
 	loadPaxCalls           atomic.Int32
 	loadStatusMessageCalls atomic.Int32
+
+	user      app.NodeUserSettings
+	userErr   error
+	savedUser atomic.Pointer[app.NodeUserSettings]
+	// userLoads, if set, holds every load until it gets its result from here, and
+	// userSaves every save until it gets a value.
+	userLoads     chan app.NodeUserSettings
+	userSaves     chan struct{}
+	userLoadCalls atomic.Int32
+
+	// lacksStrings is a node without the ringtone and the canned messages.
+	lacksStrings bool
+
+	channels      []app.NodeChannelSettings
+	savedChannels atomic.Pointer[[]app.NodeChannelSettings]
 }
 
 func newNodeSettingsRuntimeDeps(spy *nodeSettingsActionSpy) RuntimeDependencies {
@@ -49,10 +64,22 @@ func newNodeSettingsRuntimeDeps(spy *nodeSettingsActionSpy) RuntimeDependencies 
 }
 
 func (s *nodeSettingsActionSpy) LoadUserSettings(_ context.Context, target app.NodeSettingsTarget) (app.NodeUserSettings, error) {
-	return app.NodeUserSettings{NodeID: target.NodeID}, nil
+	s.userLoadCalls.Add(1)
+	user := s.user
+	if s.userLoads != nil {
+		user = <-s.userLoads
+	}
+	user.NodeID = target.NodeID
+
+	return user, s.userErr
 }
 
-func (s *nodeSettingsActionSpy) SaveUserSettings(_ context.Context, _ app.NodeSettingsTarget, _ app.NodeUserSettings) error {
+func (s *nodeSettingsActionSpy) SaveUserSettings(_ context.Context, _ app.NodeSettingsTarget, settings app.NodeUserSettings) error {
+	s.savedUser.Store(&settings)
+	if s.userSaves != nil {
+		<-s.userSaves
+	}
+
 	return nil
 }
 
@@ -79,10 +106,12 @@ func (s *nodeSettingsActionSpy) SaveLoRaSettings(_ context.Context, _ app.NodeSe
 func (s *nodeSettingsActionSpy) LoadChannelSettings(_ context.Context, target app.NodeSettingsTarget) (app.NodeChannelSettingsList, error) {
 	s.loadChannelsCalls.Add(1)
 
-	return app.NodeChannelSettingsList{NodeID: target.NodeID, MaxSlots: app.NodeChannelMaxSlots}, nil
+	return app.NodeChannelSettingsList{NodeID: target.NodeID, MaxSlots: app.NodeChannelMaxSlots, Channels: s.channels}, nil
 }
 
-func (s *nodeSettingsActionSpy) SaveChannelSettings(_ context.Context, _ app.NodeSettingsTarget, _ app.NodeChannelSettingsList) error {
+func (s *nodeSettingsActionSpy) SaveChannelSettings(_ context.Context, _ app.NodeSettingsTarget, list app.NodeChannelSettingsList) error {
+	s.savedChannels.Store(&list.Channels)
+
 	return nil
 }
 
@@ -167,7 +196,7 @@ func (s *nodeSettingsActionSpy) SaveSerialSettings(_ context.Context, _ app.Node
 func (s *nodeSettingsActionSpy) LoadExternalNotificationSettings(_ context.Context, target app.NodeSettingsTarget) (app.NodeExternalNotificationSettings, error) {
 	s.loadExternalCalls.Add(1)
 
-	return app.NodeExternalNotificationSettings{NodeID: target.NodeID}, nil
+	return app.NodeExternalNotificationSettings{NodeID: target.NodeID, RingtoneUnsupported: s.lacksStrings}, nil
 }
 
 func (s *nodeSettingsActionSpy) SaveExternalNotificationSettings(_ context.Context, _ app.NodeSettingsTarget, _ app.NodeExternalNotificationSettings) error {
@@ -207,7 +236,7 @@ func (s *nodeSettingsActionSpy) SaveTelemetrySettings(_ context.Context, _ app.N
 func (s *nodeSettingsActionSpy) LoadCannedMessageSettings(_ context.Context, target app.NodeSettingsTarget) (app.NodeCannedMessageSettings, error) {
 	s.loadCannedMessageCalls.Add(1)
 
-	return app.NodeCannedMessageSettings{NodeID: target.NodeID}, nil
+	return app.NodeCannedMessageSettings{NodeID: target.NodeID, MessagesUnsupported: s.lacksStrings}, nil
 }
 
 func (s *nodeSettingsActionSpy) SaveCannedMessageSettings(_ context.Context, _ app.NodeSettingsTarget, _ app.NodeCannedMessageSettings) error {

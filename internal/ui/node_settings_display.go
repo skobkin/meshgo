@@ -333,7 +333,7 @@ func newNodeDisplaySettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsS
 		updateButtons()
 
 		go func(settings app.NodeDisplaySettings) {
-			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
+			ctx, cancel, report := newNodeSettingsSaveContext(nodeSettingsSaveTimeout)
 			defer cancel()
 			err := dep.Actions.NodeSettings.SaveDisplaySettings(ctx, target, settings)
 			fyne.Do(func() {
@@ -344,7 +344,7 @@ func newNodeDisplaySettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsS
 				}
 				if err != nil {
 					nodeSettingsTabLogger.Warn("saving node display settings failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
-					controls.SetStatus("Save failed: "+err.Error(), 0, 3)
+					controls.SetStatus(withSaveWarnings("Save failed: "+err.Error(), report), 0, 3)
 					mu.Unlock()
 					updateButtons()
 
@@ -358,7 +358,7 @@ func newNodeDisplaySettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsS
 
 				applyForm(applied)
 				nodeSettingsTabLogger.Info("saved node display settings", "page_id", pageID, "node_id", target.NodeID)
-				controls.SetStatus("Saved display settings.", 3, 3)
+				controls.SetStatus(withSaveWarnings("Saved display settings.", report), 3, 3)
 				updateButtons()
 			})
 		}(next)

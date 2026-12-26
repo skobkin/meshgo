@@ -125,3 +125,20 @@ type AdminMessageEvent struct {
 	ReplyID   uint32
 	Message   *generated.AdminMessage
 }
+
+// LocalNodeInfo tells the number of the node which the app is connected to. The
+// node sends it when a download starts, and again when its number changes.
+type LocalNodeInfo struct {
+	NodeNum uint32
+	// PreviousNum is the number which the node has had until now on this
+	// connection. It is zero unless the number has changed.
+	PreviousNum uint32
+}
+
+// ClientNotification is a message from the node's firmware to the user.
+type ClientNotification struct {
+	Level   generated.LogRecord_Level
+	Message string
+	// ReplyID is the ID of the message which caused it, or zero.
+	ReplyID uint32
+}

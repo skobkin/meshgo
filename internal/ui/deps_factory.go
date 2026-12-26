@@ -84,18 +84,21 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 			rt.CurrentConnStatus,
 			overviewLoggerArg,
 		)
-		var settingsLogger *slog.Logger
+		var settingsLoggerArg = (*slog.Logger)(nil)
 		if rt.Core.LogManager != nil {
-			settingsLogger = rt.Core.LogManager.Logger("ui.node_settings")
+			settingsLoggerArg = rt.Core.LogManager.Logger("ui.node_settings")
 		}
-		settings := meshapp.NewNodeSettingsService(
+		nodeSettings := meshapp.NewNodeSettingsService(
 			rt.Domain.Bus,
 			rt.Connectivity.Radio,
 			rt.CurrentConnStatus,
-			settingsLogger,
+			settingsLoggerArg,
 		)
-		settings.TrackCapabilities(rt.Domain.Capabilities)
-		dep.Actions.NodeSettings = settings
+		nodeSettings.TrackCapabilities(rt.Domain.Capabilities)
+		if rt.Ctx != nil && rt.Domain.Bus != nil {
+			nodeSettings.Start(rt.Ctx)
+		}
+		dep.Actions.NodeSettings = nodeSettings
 	}
 	if rt.Connectivity.Traceroute != nil {
 		dep.Actions.Traceroute = rt.Connectivity.Traceroute

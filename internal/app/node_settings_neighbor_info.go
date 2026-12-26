@@ -27,13 +27,10 @@ func (s *NodeSettingsService) LoadNeighborInfoSettings(ctx context.Context, targ
 }
 
 func (s *NodeSettingsService) SaveNeighborInfoSettings(ctx context.Context, target NodeSettingsTarget, settings NodeNeighborInfoSettings) error {
-	return s.saveModuleConfig(ctx, target, "set_module_config.neighbor_info", &generated.ModuleConfig{
-		PayloadVariant: &generated.ModuleConfig_NeighborInfo{
-			NeighborInfo: &generated.ModuleConfig_NeighborInfoConfig{
-				Enabled:          settings.Enabled,
-				UpdateInterval:   settings.UpdateIntervalSecs,
-				TransmitOverLora: settings.TransmitOverLoRa,
-			},
-		},
-	})
+	return updateModuleConfig(ctx, s, target, "set_module_config.neighbor_info", generated.AdminMessage_NEIGHBORINFO_CONFIG,
+		(*generated.ModuleConfig).GetNeighborInfo, func(neighbor *generated.ModuleConfig_NeighborInfoConfig) {
+			neighbor.Enabled = settings.Enabled
+			neighbor.UpdateInterval = settings.UpdateIntervalSecs
+			neighbor.TransmitOverLora = settings.TransmitOverLoRa
+		})
 }

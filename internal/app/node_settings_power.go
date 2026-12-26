@@ -33,19 +33,16 @@ func (s *NodeSettingsService) LoadPowerSettings(ctx context.Context, target Node
 }
 
 func (s *NodeSettingsService) SavePowerSettings(ctx context.Context, target NodeSettingsTarget, settings NodePowerSettings) error {
-	return s.saveConfig(ctx, target, "set_config.power", &generated.Config{
-		PayloadVariant: &generated.Config_Power{
-			Power: &generated.Config_PowerConfig{
-				IsPowerSaving:              settings.IsPowerSaving,
-				OnBatteryShutdownAfterSecs: settings.OnBatteryShutdownAfterSecs,
-				AdcMultiplierOverride:      settings.AdcMultiplierOverride,
-				WaitBluetoothSecs:          settings.WaitBluetoothSecs,
-				SdsSecs:                    settings.SdsSecs,
-				LsSecs:                     settings.LsSecs,
-				MinWakeSecs:                settings.MinWakeSecs,
-				DeviceBatteryInaAddress:    settings.DeviceBatteryInaAddress,
-				PowermonEnables:            settings.PowermonEnables,
-			},
-		},
-	})
+	return updateConfig(ctx, s, target, "set_config.power", generated.AdminMessage_POWER_CONFIG,
+		(*generated.Config).GetPower, func(power *generated.Config_PowerConfig) {
+			power.IsPowerSaving = settings.IsPowerSaving
+			power.OnBatteryShutdownAfterSecs = settings.OnBatteryShutdownAfterSecs
+			power.AdcMultiplierOverride = settings.AdcMultiplierOverride
+			power.WaitBluetoothSecs = settings.WaitBluetoothSecs
+			power.SdsSecs = settings.SdsSecs
+			power.LsSecs = settings.LsSecs
+			power.MinWakeSecs = settings.MinWakeSecs
+			power.DeviceBatteryInaAddress = settings.DeviceBatteryInaAddress
+			power.PowermonEnables = settings.PowermonEnables
+		})
 }

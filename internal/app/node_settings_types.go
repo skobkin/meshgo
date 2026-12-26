@@ -1,5 +1,7 @@
 package app
 
+import generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
+
 // NodeSettingsTarget identifies which node should be read/modified.
 // IsLocal is reserved for future remote editing support.
 type NodeSettingsTarget struct {
@@ -9,11 +11,14 @@ type NodeSettingsTarget struct {
 
 // NodeUserSettings contains editable owner/user settings.
 type NodeUserSettings struct {
-	NodeID          string
-	LongName        string
-	ShortName       string
-	HamLicensed     bool
-	IsUnmessageable bool
+	NodeID      string
+	LongName    string
+	ShortName   string
+	HamLicensed bool
+	// HamLicensedUnknown keeps the node's HAM flag on save; HamLicensed is for
+	// after it has been loaded.
+	HamLicensedUnknown bool
+	IsUnmessageable    bool
 }
 
 // NodeSecuritySettings contains editable security config settings.
@@ -208,7 +213,9 @@ type NodeExternalNotificationSettings struct {
 	UsePWMBuzzer       bool
 	NagTimeoutSecs     uint32
 	Ringtone           string
-	UseI2SAsBuzzer     bool
+	// RingtoneUnsupported is set on load. A save leaves the ringtone alone then.
+	RingtoneUnsupported bool
+	UseI2SAsBuzzer      bool
 }
 
 // NodeStoreForwardSettings contains editable Store & Forward module settings.
@@ -257,6 +264,8 @@ type NodeCannedMessageSettings struct {
 	AllowInputSource      string
 	SendBell              bool
 	Messages              string
+	// MessagesUnsupported is set on load. A save leaves the messages alone then.
+	MessagesUnsupported bool
 }
 
 // NodeAudioSettings contains editable Audio module settings.
@@ -334,6 +343,9 @@ type NodeChannelSettings struct {
 	DownlinkEnabled   bool
 	PositionPrecision uint32
 	Muted             bool
+	// source is the message from the node, or nil for a new channel. It holds
+	// what has no field here; the fields above always win over it.
+	source *generated.ChannelSettings
 }
 
 // NodeChannelSettingsList contains editable channel list settings.

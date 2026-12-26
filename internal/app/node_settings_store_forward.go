@@ -30,16 +30,13 @@ func (s *NodeSettingsService) LoadStoreForwardSettings(ctx context.Context, targ
 }
 
 func (s *NodeSettingsService) SaveStoreForwardSettings(ctx context.Context, target NodeSettingsTarget, settings NodeStoreForwardSettings) error {
-	return s.saveModuleConfig(ctx, target, "set_module_config.store_forward", &generated.ModuleConfig{
-		PayloadVariant: &generated.ModuleConfig_StoreForward{
-			StoreForward: &generated.ModuleConfig_StoreForwardConfig{
-				Enabled:             settings.Enabled,
-				Heartbeat:           settings.Heartbeat,
-				Records:             settings.Records,
-				HistoryReturnMax:    settings.HistoryReturnMax,
-				HistoryReturnWindow: settings.HistoryReturnWindow,
-				IsServer:            settings.IsServer,
-			},
-		},
-	})
+	return updateModuleConfig(ctx, s, target, "set_module_config.store_forward", generated.AdminMessage_STOREFORWARD_CONFIG,
+		(*generated.ModuleConfig).GetStoreForward, func(storeForward *generated.ModuleConfig_StoreForwardConfig) {
+			storeForward.Enabled = settings.Enabled
+			storeForward.Heartbeat = settings.Heartbeat
+			storeForward.Records = settings.Records
+			storeForward.HistoryReturnMax = settings.HistoryReturnMax
+			storeForward.HistoryReturnWindow = settings.HistoryReturnWindow
+			storeForward.IsServer = settings.IsServer
+		})
 }

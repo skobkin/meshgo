@@ -16,8 +16,12 @@ const (
 	TopicMessageStatus    = "message.status"
 	TopicConfigSnapshot   = "config.snapshot"
 	TopicAdminMessage     = "admin.message"
-	TopicTraceroute       = "traceroute"
-	TopicTracerouteUpdate = "traceroute.update"
-	TopicRawFrameIn       = "raw.frame.in"
-	TopicRawFrameOut      = "raw.frame.out"
+	// TopicLocalNode carries busmsg.LocalNodeInfo, and TopicClientNotification
+	// busmsg.ClientNotification.
+	TopicLocalNode          = "node.local"
+	TopicClientNotification = "client.notification"
+	TopicTraceroute         = "traceroute"
+	TopicTracerouteUpdate   = "traceroute.update"
+	TopicRawFrameIn         = "raw.frame.in"
+	TopicRawFrameOut        = "raw.frame.out"
 )

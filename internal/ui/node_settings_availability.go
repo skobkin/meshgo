@@ -3,6 +3,8 @@ package ui
 import (
 	"fmt"
 
+	"fyne.io/fyne/v2/widget"
+
 	"github.com/skobkin/meshgo/internal/app"
 )
 
@@ -14,6 +16,18 @@ func nodeCapabilitiesOf(dep RuntimeDependencies) app.NodeCapabilities {
 	}
 
 	return dep.Data.CurrentNodeCapabilities()
+}
+
+// firmwareLackedEntry says in an empty entry that the node's firmware doesn't
+// have the value. It returns whether the entry is to stay disabled.
+func firmwareLackedEntry(entry *widget.Entry, lacked bool) bool {
+	note := ""
+	if lacked {
+		note = availabilityNote(app.Availability{Reason: app.UnavailableUnsupported})
+	}
+	entry.SetPlaceHolder(note)
+
+	return lacked
 }
 
 // availabilityNote tells the user why a setting is disabled. It is empty if the

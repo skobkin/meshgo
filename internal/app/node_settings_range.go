@@ -29,14 +29,11 @@ func (s *NodeSettingsService) LoadRangeTestSettings(ctx context.Context, target 
 
 //nolint:staticcheck // firmware before 2.8 still runs Range Test
 func (s *NodeSettingsService) SaveRangeTestSettings(ctx context.Context, target NodeSettingsTarget, settings NodeRangeTestSettings) error {
-	return s.saveModuleConfig(ctx, target, "set_module_config.range_test", &generated.ModuleConfig{
-		PayloadVariant: &generated.ModuleConfig_RangeTest{
-			RangeTest: &generated.ModuleConfig_RangeTestConfig{
-				Enabled:       settings.Enabled,
-				Sender:        settings.Sender,
-				Save:          settings.Save,
-				ClearOnReboot: settings.ClearOnReboot,
-			},
-		},
-	})
+	return updateModuleConfig(ctx, s, target, "set_module_config.range_test", generated.AdminMessage_RANGETEST_CONFIG,
+		(*generated.ModuleConfig).GetRangeTest, func(rangeTest *generated.ModuleConfig_RangeTestConfig) {
+			rangeTest.Enabled = settings.Enabled
+			rangeTest.Sender = settings.Sender
+			rangeTest.Save = settings.Save
+			rangeTest.ClearOnReboot = settings.ClearOnReboot
+		})
 }

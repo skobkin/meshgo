@@ -34,22 +34,19 @@ func (s *NodeSettingsService) LoadDeviceSettings(ctx context.Context, target Nod
 }
 
 func (s *NodeSettingsService) SaveDeviceSettings(ctx context.Context, target NodeSettingsTarget, settings NodeDeviceSettings) error {
-	err := s.saveConfig(ctx, target, "set_config.device", &generated.Config{
-		PayloadVariant: &generated.Config_Device{
-			Device: &generated.Config_DeviceConfig{
-				Role:                   generated.Config_DeviceConfig_Role(settings.Role),
-				ButtonGpio:             settings.ButtonGPIO,
-				BuzzerGpio:             settings.BuzzerGPIO,
-				RebroadcastMode:        generated.Config_DeviceConfig_RebroadcastMode(settings.RebroadcastMode),
-				NodeInfoBroadcastSecs:  settings.NodeInfoBroadcastSecs,
-				DoubleTapAsButtonPress: settings.DoubleTapAsButtonPress,
-				DisableTripleClick:     settings.DisableTripleClick,
-				Tzdef:                  strings.TrimSpace(settings.Tzdef),
-				LedHeartbeatDisabled:   settings.LedHeartbeatDisabled,
-				BuzzerMode:             generated.Config_DeviceConfig_BuzzerMode(settings.BuzzerMode),
-			},
-		},
-	})
+	err := updateConfig(ctx, s, target, "set_config.device", generated.AdminMessage_DEVICE_CONFIG,
+		(*generated.Config).GetDevice, func(device *generated.Config_DeviceConfig) {
+			device.Role = generated.Config_DeviceConfig_Role(settings.Role)
+			device.ButtonGpio = settings.ButtonGPIO
+			device.BuzzerGpio = settings.BuzzerGPIO
+			device.RebroadcastMode = generated.Config_DeviceConfig_RebroadcastMode(settings.RebroadcastMode)
+			device.NodeInfoBroadcastSecs = settings.NodeInfoBroadcastSecs
+			device.DoubleTapAsButtonPress = settings.DoubleTapAsButtonPress
+			device.DisableTripleClick = settings.DisableTripleClick
+			device.Tzdef = strings.TrimSpace(settings.Tzdef)
+			device.LedHeartbeatDisabled = settings.LedHeartbeatDisabled
+			device.BuzzerMode = generated.Config_DeviceConfig_BuzzerMode(settings.BuzzerMode)
+		})
 	if err == nil {
 		s.capabilities.RecordDeviceRole(target.NodeID, generated.Config_DeviceConfig_Role(settings.Role))
 	}

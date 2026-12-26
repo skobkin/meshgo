@@ -213,7 +213,7 @@ func TestNodeSettingsServiceSavePositionSettings_ImmediateStatusEvents(t *testin
 	}
 	service := NewNodeSettingsService(
 		messageBus,
-		sender,
+		answeringReads(&messageBus, sender),
 		func() (busmsg.ConnectionStatus, bool) {
 			return busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}, true
 		},
@@ -303,7 +303,7 @@ func TestNodeSettingsServiceSavePositionSettings_RemoveFixedPosition_ImmediateSt
 	}
 	service := NewNodeSettingsService(
 		messageBus,
-		sender,
+		answeringReads(&messageBus, sender),
 		func() (busmsg.ConnectionStatus, bool) {
 			return busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}, true
 		},

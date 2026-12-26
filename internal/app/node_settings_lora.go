@@ -48,47 +48,69 @@ func nodeLoRaSettingsFromProto(target NodeSettingsTarget, lora *generated.Config
 }
 
 func (s *NodeSettingsService) SaveLoRaSettings(ctx context.Context, target NodeSettingsTarget, settings NodeLoRaSettings) error {
-	config := &generated.Config{
-		PayloadVariant: &generated.Config_Lora{
-			Lora: &generated.Config_LoRaConfig{
-				UsePreset:           settings.UsePreset,
-				ModemPreset:         generated.Config_LoRaConfig_ModemPreset(settings.ModemPreset),
-				Bandwidth:           settings.Bandwidth,
-				SpreadFactor:        settings.SpreadFactor,
-				CodingRate:          settings.CodingRate,
-				FrequencyOffset:     settings.FrequencyOffset,
-				Region:              generated.Config_LoRaConfig_RegionCode(settings.Region),
-				HopLimit:            settings.HopLimit,
-				TxEnabled:           settings.TxEnabled,
-				TxPower:             settings.TxPower,
-				ChannelNum:          settings.ChannelNum,
-				OverrideDutyCycle:   settings.OverrideDutyCycle,
-				Sx126XRxBoostedGain: settings.Sx126XRxBoostedGain,
-				OverrideFrequency:   settings.OverrideFrequency,
-				PaFanDisabled:       settings.PaFanDisabled,
-				IgnoreIncoming:      cloneUint32Slice(settings.IgnoreIncoming),
-				IgnoreMqtt:          settings.IgnoreMqtt,
-				ConfigOkToMqtt:      settings.ConfigOkToMqtt,
-				FemLnaMode:          generated.Config_LoRaConfig_FEM_LNA_Mode(settings.FemLnaMode),
-				SerialHalOnly:       settings.SerialHalOnly,
-			},
+	var (
+		message *generated.AdminMessage
+		// newRegion is set when the save changes the region.
+		newRegion generated.Config_LoRaConfig_RegionCode
+	)
+
+	return s.editSettings(ctx, target, "set_config.lora", nodeSettingsOpTimeout,
+		func(readCtx context.Context, node *nodeLink) (err error) {
+			message, err = configUpdate(readCtx, s, node, "set_config.lora", generated.AdminMessage_LORA_CONFIG,
+				(*generated.Config).GetLora, func(lora *generated.Config_LoRaConfig) {
+					lora.UsePreset = settings.UsePreset
+					lora.ModemPreset = generated.Config_LoRaConfig_ModemPreset(settings.ModemPreset)
+					lora.Bandwidth = settings.Bandwidth
+					lora.SpreadFactor = settings.SpreadFactor
+					lora.CodingRate = settings.CodingRate
+					lora.FrequencyOffset = settings.FrequencyOffset
+					if region := generated.Config_LoRaConfig_RegionCode(settings.Region); region != lora.Region {
+						newRegion = region
+					}
+					lora.Region = generated.Config_LoRaConfig_RegionCode(settings.Region)
+					lora.HopLimit = settings.HopLimit
+					lora.TxEnabled = settings.TxEnabled
+					lora.TxPower = settings.TxPower
+					lora.ChannelNum = settings.ChannelNum
+					lora.OverrideDutyCycle = settings.OverrideDutyCycle
+					lora.Sx126XRxBoostedGain = settings.Sx126XRxBoostedGain
+					lora.OverrideFrequency = settings.OverrideFrequency
+					lora.PaFanDisabled = settings.PaFanDisabled
+					lora.IgnoreIncoming = cloneUint32Slice(settings.IgnoreIncoming)
+					lora.IgnoreMqtt = settings.IgnoreMqtt
+					lora.ConfigOkToMqtt = settings.ConfigOkToMqtt
+					lora.FemLnaMode = generated.Config_LoRaConfig_FEM_LNA_Mode(settings.FemLnaMode)
+					lora.SerialHalOnly = settings.SerialHalOnly
+				})
+
+			return err
 		},
+		func(saveCtx context.Context, node *nodeLink) error {
+			// The modem preset names the unnamed channels, and newer firmware
+			// applies a new one without a reboot.
+			node.reload = true
+			applied := s.regionApplied(node, newRegion)
+
+			return s.sendAdminUnlessApplied(saveCtx, node, "set_config.lora", message, applied)
+		},
+	)
+}
+
+// regionApplied tells whether the node has taken a new region. Firmware 2.8
+// changes its number while it applies the first one and doesn't acknowledge the
+// message. It also turns transmission on then, which a second copy would undo.
+// It returns nil if there is no new region to look for.
+func (s *NodeSettingsService) regionApplied(node *nodeLink, region generated.Config_LoRaConfig_RegionCode) func(context.Context) (bool, error) {
+	if region == generated.Config_LoRaConfig_UNSET {
+		return nil
 	}
 
-	// The modem preset names the unnamed channels, and newer firmware applies a
-	// new one without a reboot.
-	sent := false
-	defer func() {
-		if sent {
-			s.reloadChannels()
+	return func(ctx context.Context) (bool, error) {
+		cfg, err := s.readConfig(ctx, node, generated.AdminMessage_LORA_CONFIG, "get_config.lora after set_config.lora")
+		if err != nil {
+			return false, err
 		}
-	}()
 
-	return s.runEditSettingsWrite(ctx, target, "set_config.lora", func(saveCtx context.Context, nodeNum uint32) error {
-		sent = true
-
-		return s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_config.lora", &generated.AdminMessage{
-			PayloadVariant: &generated.AdminMessage_SetConfig{SetConfig: config},
-		})
-	})
+		return cfg.GetLora().GetRegion() == region, nil
+	}
 }

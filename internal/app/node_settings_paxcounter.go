@@ -28,14 +28,11 @@ func (s *NodeSettingsService) LoadPaxcounterSettings(ctx context.Context, target
 }
 
 func (s *NodeSettingsService) SavePaxcounterSettings(ctx context.Context, target NodeSettingsTarget, settings NodePaxcounterSettings) error {
-	return s.saveModuleConfig(ctx, target, "set_module_config.paxcounter", &generated.ModuleConfig{
-		PayloadVariant: &generated.ModuleConfig_Paxcounter{
-			Paxcounter: &generated.ModuleConfig_PaxcounterConfig{
-				Enabled:                  settings.Enabled,
-				PaxcounterUpdateInterval: settings.UpdateIntervalSecs,
-				WifiThreshold:            settings.WifiThreshold,
-				BleThreshold:             settings.BLEThreshold,
-			},
-		},
-	})
+	return updateModuleConfig(ctx, s, target, "set_module_config.paxcounter", generated.AdminMessage_PAXCOUNTER_CONFIG,
+		(*generated.ModuleConfig).GetPaxcounter, func(paxcounter *generated.ModuleConfig_PaxcounterConfig) {
+			paxcounter.Enabled = settings.Enabled
+			paxcounter.PaxcounterUpdateInterval = settings.UpdateIntervalSecs
+			paxcounter.WifiThreshold = settings.WifiThreshold
+			paxcounter.BleThreshold = settings.BLEThreshold
+		})
 }
