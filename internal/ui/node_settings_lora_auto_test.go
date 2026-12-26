@@ -39,7 +39,7 @@ func TestNodeLoRaSettingsCancelKeepsAutomaticValues(t *testing.T) {
 		if !ok {
 			t.Fatalf("expected region select")
 		}
-		region.SetSelected("United States (US)")
+		region.SetSelected("United States")
 		typeAndLeave(mustFindFormEntry(t, page, "Frequency slot"), "5")
 		fynetest.Tap(mustFindButtonByText(t, page, "Cancel"))
 		assertSettingsNotDirty(t, page)

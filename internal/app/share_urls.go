@@ -27,7 +27,7 @@ func BuildChannelShareURL(settings []NodeChannelSettings, lora NodeLoRaSettings,
 
 	channelSet := &generated.ChannelSet{
 		Settings:   make([]*generated.ChannelSettings, 0, len(settings)),
-		LoraConfig: cloneLoRaConfigForShare(settings, lora),
+		LoraConfig: cloneLoRaConfigForShare(lora),
 	}
 	for _, item := range settings {
 		channelSet.Settings = append(channelSet.Settings, cloneChannelSettingsForShare(item))
@@ -166,7 +166,7 @@ func cloneChannelSettingsForShare(settings NodeChannelSettings) *generated.Chann
 	return shared
 }
 
-func cloneLoRaConfigForShare(channels []NodeChannelSettings, settings NodeLoRaSettings) *generated.Config_LoRaConfig {
+func cloneLoRaConfigForShare(settings NodeLoRaSettings) *generated.Config_LoRaConfig {
 	shared := &generated.Config_LoRaConfig{
 		UsePreset:           settings.UsePreset,
 		ModemPreset:         generated.Config_LoRaConfig_ModemPreset(settings.ModemPreset),
@@ -188,33 +188,10 @@ func cloneLoRaConfigForShare(channels []NodeChannelSettings, settings NodeLoRaSe
 		ConfigOkToMqtt:      settings.ConfigOkToMqtt,
 	}
 
-	if !settings.UsePreset {
-		return shared
-	}
-
-	// Android share links normalize preset-based channel sets by omitting explicit coding rate
-	// and making the hashed channel slot explicit when the device config leaves it unset.
-	shared.CodingRate = 0
-	if shared.ChannelNum == 0 {
-		shared.ChannelNum = deriveShareChannelNum(channels, settings)
+	// An automatic slot stays automatic, so that it follows the channel name.
+	if settings.UsePreset {
+		shared.CodingRate = LoRaStoredCodingRate(settings.ModemPreset, settings.CodingRate)
 	}
 
 	return shared
-}
-
-func deriveShareChannelNum(channels []NodeChannelSettings, settings NodeLoRaSettings) uint32 {
-	primaryName := LoRaPrimaryChannelTitle(settings, "")
-	if len(channels) > 0 {
-		primaryName = LoRaPrimaryChannelTitle(settings, channels[0].Name)
-	}
-	if primaryName == "" {
-		return 0
-	}
-
-	numChannels := LoRaNumChannels(settings)
-	if numChannels <= 0 {
-		return 0
-	}
-
-	return LoRaEffectiveChannelNum(settings, primaryName)
 }

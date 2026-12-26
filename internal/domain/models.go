@@ -309,6 +309,8 @@ type ChannelList struct {
 type ChannelInfo struct {
 	Index int
 	Title string
+	// Named is set if Title is the channel's own name, not the preset's.
+	Named bool
 }
 
 // TracerouteRecord stores one traceroute run state for future history UI.

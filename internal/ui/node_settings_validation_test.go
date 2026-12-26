@@ -116,12 +116,12 @@ func TestValidateNodeLoRaFrequencySlot(t *testing.T) {
 		UsePreset:   true,
 		ModemPreset: app.LoRaModemPresetLongFast,
 	}
-	assertValidationMessage(t, validateNodeLoRaFrequencySlot(settings, 104), "")
-	assertValidationMessage(t, validateNodeLoRaFrequencySlot(settings, 105), "frequency slot must be between 0 and 104 for selected region/settings")
+	assertValidationMessage(t, validateNodeLoRaFrequencySlot(settings, 104, 0), "")
+	assertValidationMessage(t, validateNodeLoRaFrequencySlot(settings, 105, 0), "frequency slot must be between 0 and 104 for selected region/settings")
 
 	// An unknown region has no slot count to check against.
 	settings.Region = 9999
-	assertValidationMessage(t, validateNodeLoRaFrequencySlot(settings, 1000), "")
+	assertValidationMessage(t, validateNodeLoRaFrequencySlot(settings, 1000, 0), "")
 }
 
 func TestParseNodeSecurityAdminKeys(t *testing.T) {
