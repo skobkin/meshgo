@@ -848,7 +848,7 @@ var nodeLoRaRegionOptions = []nodeLoRaEnumOption{
 	{Label: "Thailand (TH)", Value: int32(generated.Config_LoRaConfig_TH)},
 	{Label: "2.4 GHz (LORA_24)", Value: int32(generated.Config_LoRaConfig_LORA_24)},
 	{Label: "Ukraine 433 MHz (UA_433)", Value: int32(generated.Config_LoRaConfig_UA_433)},
-	{Label: "Ukraine 868 MHz (UA_868)", Value: int32(generated.Config_LoRaConfig_UA_868)},
+	{Label: "Ukraine 868 MHz (UA_868)", Value: int32(generated.Config_LoRaConfig_UA_868)}, //nolint:staticcheck // still valid on firmware before 2.8
 	{Label: "Malaysia 433 MHz (MY_433)", Value: int32(generated.Config_LoRaConfig_MY_433)},
 	{Label: "Malaysia 919 MHz (MY_919)", Value: int32(generated.Config_LoRaConfig_MY_919)},
 	{Label: "Singapore 923 MHz (SG_923)", Value: int32(generated.Config_LoRaConfig_SG_923)},

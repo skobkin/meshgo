@@ -4,11 +4,12 @@ import (
 	"testing"
 
 	"fyne.io/fyne/v2/widget"
-
-	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
-func TestNodeLoRaUnsupportedSchemaEnumsRoundTrip(t *testing.T) {
+// Stands for a value added by a firmware newer than the schema.
+const unknownEnumValue int32 = 1000
+
+func TestNodeLoRaUnknownEnumsRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -18,12 +19,12 @@ func TestNodeLoRaUnsupportedSchemaEnumsRoundTrip(t *testing.T) {
 	}{
 		{
 			name:    "region",
-			value:   int32(generated.Config_LoRaConfig_ITU1_2M),
+			value:   unknownEnumValue,
 			options: nodeLoRaRegionOptions,
 		},
 		{
 			name:    "modem preset",
-			value:   int32(generated.Config_LoRaConfig_LITE_FAST),
+			value:   unknownEnumValue,
 			options: nodeLoRaModemPresetOptions,
 		},
 	}
@@ -45,18 +46,17 @@ func TestNodeLoRaUnsupportedSchemaEnumsRoundTrip(t *testing.T) {
 	}
 }
 
-func TestNodeDisplayUnsupportedRotatedOLEDTypeRoundTrips(t *testing.T) {
+func TestNodeDisplayUnknownOLEDTypeRoundTrips(t *testing.T) {
 	t.Parallel()
 
-	value := int32(generated.Config_DisplayConfig_OLED_SH1107_ROTATED)
 	selectWidget := widget.NewSelect(nil, nil)
-	nodeDisplaySetEnumSelect(selectWidget, nodeDisplayOledTypeOptions, value)
+	nodeDisplaySetEnumSelect(selectWidget, nodeDisplayOledTypeOptions, unknownEnumValue)
 
 	got, err := nodeDisplayParseEnumLabel("OLED type", selectWidget.Selected, nodeDisplayOledTypeOptions)
 	if err != nil {
 		t.Fatalf("parse unsupported value: %v", err)
 	}
-	if got != value {
-		t.Fatalf("round-trip value = %d, want %d", got, value)
+	if got != unknownEnumValue {
+		t.Fatalf("round-trip value = %d, want %d", got, unknownEnumValue)
 	}
 }

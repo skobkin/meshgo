@@ -25,10 +25,13 @@ const (
 type OTAMode int32
 
 const (
+	//
 	// Do not reboot into OTA mode
 	OTAMode_NO_REBOOT_OTA OTAMode = 0
+	//
 	// Reboot into OTA mode for BLE firmware update
 	OTAMode_OTA_BLE OTAMode = 1
+	//
 	// Reboot into OTA mode for WiFi firmware update
 	OTAMode_OTA_WIFI OTAMode = 2
 )
@@ -78,24 +81,34 @@ func (OTAMode) EnumDescriptor() ([]byte, []int) {
 type AdminMessage_ConfigType int32
 
 const (
+	//
 	// TODO: REPLACE
 	AdminMessage_DEVICE_CONFIG AdminMessage_ConfigType = 0
+	//
 	// TODO: REPLACE
 	AdminMessage_POSITION_CONFIG AdminMessage_ConfigType = 1
+	//
 	// TODO: REPLACE
 	AdminMessage_POWER_CONFIG AdminMessage_ConfigType = 2
+	//
 	// TODO: REPLACE
 	AdminMessage_NETWORK_CONFIG AdminMessage_ConfigType = 3
+	//
 	// TODO: REPLACE
 	AdminMessage_DISPLAY_CONFIG AdminMessage_ConfigType = 4
+	//
 	// TODO: REPLACE
 	AdminMessage_LORA_CONFIG AdminMessage_ConfigType = 5
+	//
 	// TODO: REPLACE
 	AdminMessage_BLUETOOTH_CONFIG AdminMessage_ConfigType = 6
+	//
 	// TODO: REPLACE
 	AdminMessage_SECURITY_CONFIG AdminMessage_ConfigType = 7
+	//
 	// Session key config
 	AdminMessage_SESSIONKEY_CONFIG AdminMessage_ConfigType = 8
+	//
 	// device-ui config
 	AdminMessage_DEVICEUI_CONFIG AdminMessage_ConfigType = 9
 )
@@ -159,38 +172,59 @@ func (AdminMessage_ConfigType) EnumDescriptor() ([]byte, []int) {
 type AdminMessage_ModuleConfigType int32
 
 const (
+	//
 	// TODO: REPLACE
 	AdminMessage_MQTT_CONFIG AdminMessage_ModuleConfigType = 0
+	//
 	// TODO: REPLACE
 	AdminMessage_SERIAL_CONFIG AdminMessage_ModuleConfigType = 1
+	//
 	// TODO: REPLACE
 	AdminMessage_EXTNOTIF_CONFIG AdminMessage_ModuleConfigType = 2
+	//
 	// TODO: REPLACE
 	AdminMessage_STOREFORWARD_CONFIG AdminMessage_ModuleConfigType = 3
-	// TODO: REPLACE
+	//
+	// Deprecated in 2.8: the Range Test module is compiled out of every firmware target.
+	//
+	// Deprecated: Marked as deprecated in meshtastic/admin.proto.
 	AdminMessage_RANGETEST_CONFIG AdminMessage_ModuleConfigType = 4
+	//
 	// TODO: REPLACE
 	AdminMessage_TELEMETRY_CONFIG AdminMessage_ModuleConfigType = 5
+	//
 	// TODO: REPLACE
 	AdminMessage_CANNEDMSG_CONFIG AdminMessage_ModuleConfigType = 6
+	//
 	// TODO: REPLACE
 	AdminMessage_AUDIO_CONFIG AdminMessage_ModuleConfigType = 7
+	//
 	// TODO: REPLACE
 	AdminMessage_REMOTEHARDWARE_CONFIG AdminMessage_ModuleConfigType = 8
+	//
 	// TODO: REPLACE
 	AdminMessage_NEIGHBORINFO_CONFIG AdminMessage_ModuleConfigType = 9
+	//
 	// TODO: REPLACE
 	AdminMessage_AMBIENTLIGHTING_CONFIG AdminMessage_ModuleConfigType = 10
+	//
 	// TODO: REPLACE
 	AdminMessage_DETECTIONSENSOR_CONFIG AdminMessage_ModuleConfigType = 11
+	//
 	// TODO: REPLACE
 	AdminMessage_PAXCOUNTER_CONFIG AdminMessage_ModuleConfigType = 12
+	//
 	// TODO: REPLACE
 	AdminMessage_STATUSMESSAGE_CONFIG AdminMessage_ModuleConfigType = 13
+	//
 	// Traffic management module config
 	AdminMessage_TRAFFICMANAGEMENT_CONFIG AdminMessage_ModuleConfigType = 14
+	//
 	// TAK module config
 	AdminMessage_TAK_CONFIG AdminMessage_ModuleConfigType = 15
+	//
+	// Mesh Beacon module config
+	AdminMessage_MESHBEACON_CONFIG AdminMessage_ModuleConfigType = 16
 )
 
 // Enum value maps for AdminMessage_ModuleConfigType.
@@ -212,6 +246,7 @@ var (
 		13: "STATUSMESSAGE_CONFIG",
 		14: "TRAFFICMANAGEMENT_CONFIG",
 		15: "TAK_CONFIG",
+		16: "MESHBEACON_CONFIG",
 	}
 	AdminMessage_ModuleConfigType_value = map[string]int32{
 		"MQTT_CONFIG":              0,
@@ -230,6 +265,7 @@ var (
 		"STATUSMESSAGE_CONFIG":     13,
 		"TRAFFICMANAGEMENT_CONFIG": 14,
 		"TAK_CONFIG":               15,
+		"MESHBEACON_CONFIG":        16,
 	}
 )
 
@@ -263,8 +299,10 @@ func (AdminMessage_ModuleConfigType) EnumDescriptor() ([]byte, []int) {
 type AdminMessage_BackupLocation int32
 
 const (
+	//
 	// Backup to the internal flash
 	AdminMessage_FLASH AdminMessage_BackupLocation = 0
+	//
 	// Backup to the SD card
 	AdminMessage_SD AdminMessage_BackupLocation = 1
 )
@@ -312,13 +350,17 @@ func (AdminMessage_BackupLocation) EnumDescriptor() ([]byte, []int) {
 type KeyVerificationAdmin_MessageType int32
 
 const (
+	//
 	// This is the first stage, where a client initiates
 	KeyVerificationAdmin_INITIATE_VERIFICATION KeyVerificationAdmin_MessageType = 0
+	//
 	// After the nonce has been returned over the mesh, the client prompts for the security number
 	// And uses this message to provide it to the node.
 	KeyVerificationAdmin_PROVIDE_SECURITY_NUMBER KeyVerificationAdmin_MessageType = 1
+	//
 	// Once the user has compared the verification message, this message notifies the node.
 	KeyVerificationAdmin_DO_VERIFY KeyVerificationAdmin_MessageType = 2
+	//
 	// This is the cancel path, can be taken at any point
 	KeyVerificationAdmin_DO_NOT_VERIFY KeyVerificationAdmin_MessageType = 3
 )
@@ -371,10 +413,12 @@ func (KeyVerificationAdmin_MessageType) EnumDescriptor() ([]byte, []int) {
 // (Prior to 1.2 these operations were done via special ToRadio operations)
 type AdminMessage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// The node generates this key and sends it with any get_x_response packets.
 	// The client MUST include the same key with any set_x commands. Key expires after 300 seconds.
 	// Prevents replay attacks for admin messages.
 	SessionPasskey []byte `protobuf:"bytes,101,opt,name=session_passkey,json=sessionPasskey,proto3" json:"session_passkey,omitempty"`
+	//
 	// TODO: REPLACE
 	//
 	// Types that are valid to be assigned to PayloadVariant:
@@ -423,6 +467,8 @@ type AdminMessage struct {
 	//	*AdminMessage_SetIgnoredNode
 	//	*AdminMessage_RemoveIgnoredNode
 	//	*AdminMessage_ToggleMutedNode
+	//	*AdminMessage_GetDisplayFrameRequest
+	//	*AdminMessage_SetDisplayMirror
 	//	*AdminMessage_BeginEditSettings
 	//	*AdminMessage_CommitEditSettings
 	//	*AdminMessage_AddContact
@@ -437,6 +483,7 @@ type AdminMessage struct {
 	//	*AdminMessage_OtaRequest
 	//	*AdminMessage_SensorConfig
 	//	*AdminMessage_LockdownAuth
+	//	*AdminMessage_PlayRingtoneRequest
 	PayloadVariant isAdminMessage_PayloadVariant `protobuf_oneof:"payload_variant"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
@@ -882,6 +929,24 @@ func (x *AdminMessage) GetToggleMutedNode() uint32 {
 	return 0
 }
 
+func (x *AdminMessage) GetGetDisplayFrameRequest() bool {
+	if x != nil {
+		if x, ok := x.PayloadVariant.(*AdminMessage_GetDisplayFrameRequest); ok {
+			return x.GetDisplayFrameRequest
+		}
+	}
+	return false
+}
+
+func (x *AdminMessage) GetSetDisplayMirror() bool {
+	if x != nil {
+		if x, ok := x.PayloadVariant.(*AdminMessage_SetDisplayMirror); ok {
+			return x.SetDisplayMirror
+		}
+	}
+	return false
+}
+
 func (x *AdminMessage) GetBeginEditSettings() bool {
 	if x != nil {
 		if x, ok := x.PayloadVariant.(*AdminMessage_BeginEditSettings); ok {
@@ -1009,149 +1074,186 @@ func (x *AdminMessage) GetLockdownAuth() *LockdownAuth {
 	return nil
 }
 
+func (x *AdminMessage) GetPlayRingtoneRequest() bool {
+	if x != nil {
+		if x, ok := x.PayloadVariant.(*AdminMessage_PlayRingtoneRequest); ok {
+			return x.PlayRingtoneRequest
+		}
+	}
+	return false
+}
+
 type isAdminMessage_PayloadVariant interface {
 	isAdminMessage_PayloadVariant()
 }
 
 type AdminMessage_GetChannelRequest struct {
+	//
 	// Send the specified channel in the response to this message
 	// NOTE: This field is sent with the channel index + 1 (to ensure we never try to send 'zero' - which protobufs treats as not present)
 	GetChannelRequest uint32 `protobuf:"varint,1,opt,name=get_channel_request,json=getChannelRequest,proto3,oneof"`
 }
 
 type AdminMessage_GetChannelResponse struct {
+	//
 	// TODO: REPLACE
 	GetChannelResponse *Channel `protobuf:"bytes,2,opt,name=get_channel_response,json=getChannelResponse,proto3,oneof"`
 }
 
 type AdminMessage_GetOwnerRequest struct {
+	//
 	// Send the current owner data in the response to this message.
 	GetOwnerRequest bool `protobuf:"varint,3,opt,name=get_owner_request,json=getOwnerRequest,proto3,oneof"`
 }
 
 type AdminMessage_GetOwnerResponse struct {
+	//
 	// TODO: REPLACE
 	GetOwnerResponse *User `protobuf:"bytes,4,opt,name=get_owner_response,json=getOwnerResponse,proto3,oneof"`
 }
 
 type AdminMessage_GetConfigRequest struct {
+	//
 	// Ask for the following config data to be sent
 	GetConfigRequest AdminMessage_ConfigType `protobuf:"varint,5,opt,name=get_config_request,json=getConfigRequest,proto3,enum=meshtastic.AdminMessage_ConfigType,oneof"`
 }
 
 type AdminMessage_GetConfigResponse struct {
+	//
 	// Send the current Config in the response to this message.
 	GetConfigResponse *Config `protobuf:"bytes,6,opt,name=get_config_response,json=getConfigResponse,proto3,oneof"`
 }
 
 type AdminMessage_GetModuleConfigRequest struct {
+	//
 	// Ask for the following config data to be sent
 	GetModuleConfigRequest AdminMessage_ModuleConfigType `protobuf:"varint,7,opt,name=get_module_config_request,json=getModuleConfigRequest,proto3,enum=meshtastic.AdminMessage_ModuleConfigType,oneof"`
 }
 
 type AdminMessage_GetModuleConfigResponse struct {
+	//
 	// Send the current Config in the response to this message.
 	GetModuleConfigResponse *ModuleConfig `protobuf:"bytes,8,opt,name=get_module_config_response,json=getModuleConfigResponse,proto3,oneof"`
 }
 
 type AdminMessage_GetCannedMessageModuleMessagesRequest struct {
+	//
 	// Get the Canned Message Module messages in the response to this message.
 	GetCannedMessageModuleMessagesRequest bool `protobuf:"varint,10,opt,name=get_canned_message_module_messages_request,json=getCannedMessageModuleMessagesRequest,proto3,oneof"`
 }
 
 type AdminMessage_GetCannedMessageModuleMessagesResponse struct {
+	//
 	// Get the Canned Message Module messages in the response to this message.
 	GetCannedMessageModuleMessagesResponse string `protobuf:"bytes,11,opt,name=get_canned_message_module_messages_response,json=getCannedMessageModuleMessagesResponse,proto3,oneof"`
 }
 
 type AdminMessage_GetDeviceMetadataRequest struct {
+	//
 	// Request the node to send device metadata (firmware, protobuf version, etc)
 	GetDeviceMetadataRequest bool `protobuf:"varint,12,opt,name=get_device_metadata_request,json=getDeviceMetadataRequest,proto3,oneof"`
 }
 
 type AdminMessage_GetDeviceMetadataResponse struct {
+	//
 	// Device metadata response
 	GetDeviceMetadataResponse *DeviceMetadata `protobuf:"bytes,13,opt,name=get_device_metadata_response,json=getDeviceMetadataResponse,proto3,oneof"`
 }
 
 type AdminMessage_GetRingtoneRequest struct {
+	//
 	// Get the Ringtone in the response to this message.
 	GetRingtoneRequest bool `protobuf:"varint,14,opt,name=get_ringtone_request,json=getRingtoneRequest,proto3,oneof"`
 }
 
 type AdminMessage_GetRingtoneResponse struct {
+	//
 	// Get the Ringtone in the response to this message.
 	GetRingtoneResponse string `protobuf:"bytes,15,opt,name=get_ringtone_response,json=getRingtoneResponse,proto3,oneof"`
 }
 
 type AdminMessage_GetDeviceConnectionStatusRequest struct {
+	//
 	// Request the node to send it's connection status
 	GetDeviceConnectionStatusRequest bool `protobuf:"varint,16,opt,name=get_device_connection_status_request,json=getDeviceConnectionStatusRequest,proto3,oneof"`
 }
 
 type AdminMessage_GetDeviceConnectionStatusResponse struct {
+	//
 	// Device connection status response
 	GetDeviceConnectionStatusResponse *DeviceConnectionStatus `protobuf:"bytes,17,opt,name=get_device_connection_status_response,json=getDeviceConnectionStatusResponse,proto3,oneof"`
 }
 
 type AdminMessage_SetHamMode struct {
+	//
 	// Setup a node for licensed amateur (ham) radio operation
 	SetHamMode *HamParameters `protobuf:"bytes,18,opt,name=set_ham_mode,json=setHamMode,proto3,oneof"`
 }
 
 type AdminMessage_GetNodeRemoteHardwarePinsRequest struct {
+	//
 	// Get the mesh's nodes with their available gpio pins for RemoteHardware module use
 	GetNodeRemoteHardwarePinsRequest bool `protobuf:"varint,19,opt,name=get_node_remote_hardware_pins_request,json=getNodeRemoteHardwarePinsRequest,proto3,oneof"`
 }
 
 type AdminMessage_GetNodeRemoteHardwarePinsResponse struct {
+	//
 	// Respond with the mesh's nodes with their available gpio pins for RemoteHardware module use
 	GetNodeRemoteHardwarePinsResponse *NodeRemoteHardwarePinsResponse `protobuf:"bytes,20,opt,name=get_node_remote_hardware_pins_response,json=getNodeRemoteHardwarePinsResponse,proto3,oneof"`
 }
 
 type AdminMessage_EnterDfuModeRequest struct {
+	//
 	// Enter (UF2) DFU mode
 	// Only implemented on NRF52 currently
 	EnterDfuModeRequest bool `protobuf:"varint,21,opt,name=enter_dfu_mode_request,json=enterDfuModeRequest,proto3,oneof"`
 }
 
 type AdminMessage_DeleteFileRequest struct {
+	//
 	// Delete the file by the specified path from the device
 	DeleteFileRequest string `protobuf:"bytes,22,opt,name=delete_file_request,json=deleteFileRequest,proto3,oneof"`
 }
 
 type AdminMessage_SetScale struct {
+	//
 	// Set zero and offset for scale chips
 	SetScale uint32 `protobuf:"varint,23,opt,name=set_scale,json=setScale,proto3,oneof"`
 }
 
 type AdminMessage_BackupPreferences struct {
+	//
 	// Backup the node's preferences
 	BackupPreferences AdminMessage_BackupLocation `protobuf:"varint,24,opt,name=backup_preferences,json=backupPreferences,proto3,enum=meshtastic.AdminMessage_BackupLocation,oneof"`
 }
 
 type AdminMessage_RestorePreferences struct {
+	//
 	// Restore the node's preferences
 	RestorePreferences AdminMessage_BackupLocation `protobuf:"varint,25,opt,name=restore_preferences,json=restorePreferences,proto3,enum=meshtastic.AdminMessage_BackupLocation,oneof"`
 }
 
 type AdminMessage_RemoveBackupPreferences struct {
+	//
 	// Remove backups of the node's preferences
 	RemoveBackupPreferences AdminMessage_BackupLocation `protobuf:"varint,26,opt,name=remove_backup_preferences,json=removeBackupPreferences,proto3,enum=meshtastic.AdminMessage_BackupLocation,oneof"`
 }
 
 type AdminMessage_SendInputEvent struct {
+	//
 	// Send an input event to the node.
 	// This is used to trigger physical input events like button presses, touch events, etc.
 	SendInputEvent *AdminMessage_InputEvent `protobuf:"bytes,27,opt,name=send_input_event,json=sendInputEvent,proto3,oneof"`
 }
 
 type AdminMessage_SetOwner struct {
+	//
 	// Set the owner for this node
 	SetOwner *User `protobuf:"bytes,32,opt,name=set_owner,json=setOwner,proto3,oneof"`
 }
 
 type AdminMessage_SetChannel struct {
+	//
 	// Set channels (using the new API).
 	// A special channel is the "primary channel".
 	// The other records are secondary channels.
@@ -1161,113 +1263,166 @@ type AdminMessage_SetChannel struct {
 }
 
 type AdminMessage_SetConfig struct {
+	//
 	// Set the current Config
 	SetConfig *Config `protobuf:"bytes,34,opt,name=set_config,json=setConfig,proto3,oneof"`
 }
 
 type AdminMessage_SetModuleConfig struct {
+	//
 	// Set the current Config
 	SetModuleConfig *ModuleConfig `protobuf:"bytes,35,opt,name=set_module_config,json=setModuleConfig,proto3,oneof"`
 }
 
 type AdminMessage_SetCannedMessageModuleMessages struct {
+	//
 	// Set the Canned Message Module messages text.
 	SetCannedMessageModuleMessages string `protobuf:"bytes,36,opt,name=set_canned_message_module_messages,json=setCannedMessageModuleMessages,proto3,oneof"`
 }
 
 type AdminMessage_SetRingtoneMessage struct {
+	//
 	// Set the ringtone for ExternalNotification.
 	SetRingtoneMessage string `protobuf:"bytes,37,opt,name=set_ringtone_message,json=setRingtoneMessage,proto3,oneof"`
 }
 
 type AdminMessage_RemoveByNodenum struct {
+	//
 	// Remove the node by the specified node-num from the NodeDB on the device
 	RemoveByNodenum uint32 `protobuf:"varint,38,opt,name=remove_by_nodenum,json=removeByNodenum,proto3,oneof"`
 }
 
 type AdminMessage_SetFavoriteNode struct {
+	//
 	// Set specified node-num to be favorited on the NodeDB on the device
 	SetFavoriteNode uint32 `protobuf:"varint,39,opt,name=set_favorite_node,json=setFavoriteNode,proto3,oneof"`
 }
 
 type AdminMessage_RemoveFavoriteNode struct {
+	//
 	// Set specified node-num to be un-favorited on the NodeDB on the device
 	RemoveFavoriteNode uint32 `protobuf:"varint,40,opt,name=remove_favorite_node,json=removeFavoriteNode,proto3,oneof"`
 }
 
 type AdminMessage_SetFixedPosition struct {
+	//
 	// Set fixed position data on the node and then set the position.fixed_position = true
 	SetFixedPosition *Position `protobuf:"bytes,41,opt,name=set_fixed_position,json=setFixedPosition,proto3,oneof"`
 }
 
 type AdminMessage_RemoveFixedPosition struct {
+	//
 	// Clear fixed position coordinates and then set position.fixed_position = false
 	RemoveFixedPosition bool `protobuf:"varint,42,opt,name=remove_fixed_position,json=removeFixedPosition,proto3,oneof"`
 }
 
 type AdminMessage_SetTimeOnly struct {
+	//
 	// Set time only on the node
 	// Convenience method to set the time on the node (as Net quality) without any other position data
 	SetTimeOnly uint32 `protobuf:"fixed32,43,opt,name=set_time_only,json=setTimeOnly,proto3,oneof"`
 }
 
 type AdminMessage_GetUiConfigRequest struct {
+	//
 	// Tell the node to send the stored ui data.
 	GetUiConfigRequest bool `protobuf:"varint,44,opt,name=get_ui_config_request,json=getUiConfigRequest,proto3,oneof"`
 }
 
 type AdminMessage_GetUiConfigResponse struct {
+	//
 	// Reply stored device ui data.
 	GetUiConfigResponse *DeviceUIConfig `protobuf:"bytes,45,opt,name=get_ui_config_response,json=getUiConfigResponse,proto3,oneof"`
 }
 
 type AdminMessage_StoreUiConfig struct {
+	//
 	// Tell the node to store UI data persistently.
 	StoreUiConfig *DeviceUIConfig `protobuf:"bytes,46,opt,name=store_ui_config,json=storeUiConfig,proto3,oneof"`
 }
 
 type AdminMessage_SetIgnoredNode struct {
+	//
 	// Set specified node-num to be ignored on the NodeDB on the device
 	SetIgnoredNode uint32 `protobuf:"varint,47,opt,name=set_ignored_node,json=setIgnoredNode,proto3,oneof"`
 }
 
 type AdminMessage_RemoveIgnoredNode struct {
+	//
 	// Set specified node-num to be un-ignored on the NodeDB on the device
 	RemoveIgnoredNode uint32 `protobuf:"varint,48,opt,name=remove_ignored_node,json=removeIgnoredNode,proto3,oneof"`
 }
 
 type AdminMessage_ToggleMutedNode struct {
+	//
 	// Set specified node-num to be muted
 	ToggleMutedNode uint32 `protobuf:"varint,49,opt,name=toggle_muted_node,json=toggleMutedNode,proto3,oneof"`
 }
 
+type AdminMessage_GetDisplayFrameRequest struct {
+	//
+	// Request a single frame of the device's display framebuffer.
+	// The frame is delivered to the local client as FromRadio.display_frame
+	// chunks (see DisplayFrame in mesh.proto). There is no AdminMessage
+	// response. With want_ack and a nonzero MeshPacket.id the device answers
+	// with a routing ACK, or a NAK: BAD_REQUEST before want_config_id,
+	// NOT_AUTHORIZED from a connection that has not passed client access
+	// control, NO_RESPONSE when every connection slot is in use. A build with
+	// encrypted storage drops an unauthorized request with no reply, so a
+	// client must also time out. Local connection only: a node
+	// receiving this over the mesh, or a build without mirroring, answers
+	// NOT_AUTHORIZED. During active mirroring it forces one frame on the next
+	// redraw even if the screen is unchanged.
+	GetDisplayFrameRequest bool `protobuf:"varint,50,opt,name=get_display_frame_request,json=getDisplayFrameRequest,proto3,oneof"`
+}
+
+type AdminMessage_SetDisplayMirror struct {
+	//
+	// Enable (true) or disable (false) continuous mirroring of the device
+	// display. Unlike most bool verbs in this oneof, false is meaningful.
+	// While enabled, the device sends a DisplayFrame after each screen
+	// redraw that changed the framebuffer, as FromRadio.display_frame
+	// chunks; the first frame arrives immediately, except while display
+	// redaction is active and the panel is asleep, when it arrives once the
+	// panel wakes. Replies and the
+	// local-only rule are as for get_display_frame_request. Not persisted
+	// across reboot.
+	SetDisplayMirror bool `protobuf:"varint,51,opt,name=set_display_mirror,json=setDisplayMirror,proto3,oneof"`
+}
+
 type AdminMessage_BeginEditSettings struct {
+	//
 	// Begins an edit transaction for config, module config, owner, and channel settings changes
 	// This will delay the standard *implicit* save to the file system and subsequent reboot behavior until committed (commit_edit_settings)
 	BeginEditSettings bool `protobuf:"varint,64,opt,name=begin_edit_settings,json=beginEditSettings,proto3,oneof"`
 }
 
 type AdminMessage_CommitEditSettings struct {
+	//
 	// Commits an open transaction for any edits made to config, module config, owner, and channel settings
 	CommitEditSettings bool `protobuf:"varint,65,opt,name=commit_edit_settings,json=commitEditSettings,proto3,oneof"`
 }
 
 type AdminMessage_AddContact struct {
+	//
 	// Add a contact (User) to the nodedb
 	AddContact *SharedContact `protobuf:"bytes,66,opt,name=add_contact,json=addContact,proto3,oneof"`
 }
 
 type AdminMessage_KeyVerification struct {
+	//
 	// Initiate or respond to a key verification request
 	KeyVerification *KeyVerificationAdmin `protobuf:"bytes,67,opt,name=key_verification,json=keyVerification,proto3,oneof"`
 }
 
 type AdminMessage_FactoryResetDevice struct {
+	//
 	// Tell the node to factory reset config everything; all device state and configuration will be returned to factory defaults and BLE bonds will be cleared.
 	FactoryResetDevice int32 `protobuf:"varint,94,opt,name=factory_reset_device,json=factoryResetDevice,proto3,oneof"`
 }
 
 type AdminMessage_RebootOtaSeconds struct {
+	//
 	// Tell the node to reboot into the OTA Firmware in this many seconds (or <0 to cancel reboot)
 	// Only Implemented for ESP32 Devices. This needs to be issued to send a new main firmware via bluetooth.
 	// Deprecated in favor of reboot_ota_mode in 2.7.17
@@ -1277,43 +1432,51 @@ type AdminMessage_RebootOtaSeconds struct {
 }
 
 type AdminMessage_ExitSimulator struct {
+	//
 	// This message is only supported for the simulator Portduino build.
 	// If received the simulator will exit successfully.
 	ExitSimulator bool `protobuf:"varint,96,opt,name=exit_simulator,json=exitSimulator,proto3,oneof"`
 }
 
 type AdminMessage_RebootSeconds struct {
+	//
 	// Tell the node to reboot in this many seconds (or <0 to cancel reboot)
 	RebootSeconds int32 `protobuf:"varint,97,opt,name=reboot_seconds,json=rebootSeconds,proto3,oneof"`
 }
 
 type AdminMessage_ShutdownSeconds struct {
+	//
 	// Tell the node to shutdown in this many seconds (or <0 to cancel shutdown)
 	ShutdownSeconds int32 `protobuf:"varint,98,opt,name=shutdown_seconds,json=shutdownSeconds,proto3,oneof"`
 }
 
 type AdminMessage_FactoryResetConfig struct {
+	//
 	// Tell the node to factory reset config; all device state and configuration will be returned to factory defaults; BLE bonds will be preserved.
 	FactoryResetConfig int32 `protobuf:"varint,99,opt,name=factory_reset_config,json=factoryResetConfig,proto3,oneof"`
 }
 
 type AdminMessage_NodedbReset struct {
+	//
 	// Tell the node to reset the nodedb.
 	// When true, favorites are preserved through reset.
 	NodedbReset bool `protobuf:"varint,100,opt,name=nodedb_reset,json=nodedbReset,proto3,oneof"`
 }
 
 type AdminMessage_OtaRequest struct {
+	//
 	// Tell the node to reset into the OTA Loader
 	OtaRequest *AdminMessage_OTAEvent `protobuf:"bytes,102,opt,name=ota_request,json=otaRequest,proto3,oneof"`
 }
 
 type AdminMessage_SensorConfig struct {
+	//
 	// Parameters and sensor configuration
 	SensorConfig *SensorConfig `protobuf:"bytes,103,opt,name=sensor_config,json=sensorConfig,proto3,oneof"`
 }
 
 type AdminMessage_LockdownAuth struct {
+	//
 	// Lockdown passphrase delivery / unlock / lock-now command for hardened
 	// firmware builds (see MESHTASTIC_LOCKDOWN). Used to provision the
 	// passphrase on first boot, unlock encrypted storage on subsequent
@@ -1323,6 +1486,14 @@ type AdminMessage_LockdownAuth struct {
 	// Replaces the earlier scheme that repurposed SecurityConfig.private_key
 	// to carry passphrase bytes; that hack is retired.
 	LockdownAuth *LockdownAuth `protobuf:"bytes,104,opt,name=lockdown_auth,json=lockdownAuth,proto3,oneof"`
+}
+
+type AdminMessage_PlayRingtoneRequest struct {
+	//
+	// Play the ringtone currently configured for ExternalNotification
+	// once, so a client can preview a newly set ringtone or let the user
+	// locate the node. Ignored on builds without RTTTL support.
+	PlayRingtoneRequest bool `protobuf:"varint,105,opt,name=play_ringtone_request,json=playRingtoneRequest,proto3,oneof"`
 }
 
 func (*AdminMessage_GetChannelRequest) isAdminMessage_PayloadVariant() {}
@@ -1413,6 +1584,10 @@ func (*AdminMessage_RemoveIgnoredNode) isAdminMessage_PayloadVariant() {}
 
 func (*AdminMessage_ToggleMutedNode) isAdminMessage_PayloadVariant() {}
 
+func (*AdminMessage_GetDisplayFrameRequest) isAdminMessage_PayloadVariant() {}
+
+func (*AdminMessage_SetDisplayMirror) isAdminMessage_PayloadVariant() {}
+
 func (*AdminMessage_BeginEditSettings) isAdminMessage_PayloadVariant() {}
 
 func (*AdminMessage_CommitEditSettings) isAdminMessage_PayloadVariant() {}
@@ -1441,6 +1616,8 @@ func (*AdminMessage_SensorConfig) isAdminMessage_PayloadVariant() {}
 
 func (*AdminMessage_LockdownAuth) isAdminMessage_PayloadVariant() {}
 
+func (*AdminMessage_PlayRingtoneRequest) isAdminMessage_PayloadVariant() {}
+
 // Lockdown passphrase delivery payload.
 //
 // One message handles three operations distinguished by content:
@@ -1457,23 +1634,102 @@ func (*AdminMessage_LockdownAuth) isAdminMessage_PayloadVariant() {}
 // which case applies.
 type LockdownAuth struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// Passphrase bytes (1-32). Empty when lock_now is true.
 	// Capped to 32 to match the proto cap on related security fields.
 	Passphrase []byte `protobuf:"bytes,1,opt,name=passphrase,proto3" json:"passphrase,omitempty"`
+	//
 	// Optional override of the boot-count token TTL granted on success.
 	// 0 = use firmware default (TOKEN_DEFAULT_BOOTS).
 	// On reboot the firmware decrements this; when it reaches 0 the
 	// device boots fully locked and requires a fresh passphrase.
+	//
+	// SECURITY: a non-zero count is what makes the device able to unlock
+	// itself after a reboot, and it pays for that with a stored key. The
+	// unlock token holds the data-encryption key wrapped under a key the
+	// firmware derives from device identifiers alone - no passphrase. So
+	// for as long as a token exists, anyone who can read the flash can
+	// recover the DEK without knowing the passphrase, and at-rest
+	// encryption protects the data only against a casual dump.
+	//
+	// This bounds exposure by reboot count; it does not eliminate it. 0 is
+	// the sentinel for TOKEN_DEFAULT_BOOTS, not a request for zero boots,
+	// so it selects a lenient default rather than the strictest setting;
+	// 1 is the lowest, granting a single unlocked boot. No value of this
+	// field requires a passphrase on every boot. Clients offering a
+	// default should send an explicit count and present it as a
+	// convenience trade-off.
 	BootsRemaining uint32 `protobuf:"varint,2,opt,name=boots_remaining,json=bootsRemaining,proto3" json:"boots_remaining,omitempty"`
+	//
 	// Optional wall-clock expiry for the unlock token, as absolute
 	// Unix-epoch seconds. 0 = no time limit (only the boot-count TTL
 	// applies). On boot, if the device RTC is set and now > this value,
 	// the token is treated as expired.
 	ValidUntilEpoch uint32 `protobuf:"varint,3,opt,name=valid_until_epoch,json=validUntilEpoch,proto3" json:"valid_until_epoch,omitempty"`
+	//
 	// If true, ignore passphrase fields, immediately revoke all
 	// connection-level admin authorization, and reboot the device into
 	// the locked state. Always honoured regardless of current lock state.
-	LockNow       bool `protobuf:"varint,4,opt,name=lock_now,json=lockNow,proto3" json:"lock_now,omitempty"`
+	LockNow bool `protobuf:"varint,4,opt,name=lock_now,json=lockNow,proto3" json:"lock_now,omitempty"`
+	//
+	// Optional per-boot uptime cap on the unlocked session, in seconds.
+	// 0 = unlimited (token-only enforcement, suitable for unattended
+	// tower / infrastructure nodes).
+	//
+	// When non-zero, the firmware arms an uptime timer at unlock. On
+	// each expiry, while there is still boot-count budget, the firmware
+	// decrements the on-flash boot count in place, revokes per-
+	// connection admin auth (clients must re-authenticate to see
+	// content), re-engages the screen lock, and re-arms the timer
+	// without rebooting. Mesh routing keeps running across session
+	// boundaries; only when the boot-count budget reaches zero does
+	// the device hard-lock and reboot.
+	//
+	// Total exposure ceiling = ((resolved boot count) + 1) * max_session_seconds.
+	// The +1 accounts for the initial passphrase-unlocked session
+	// itself, since boots_remaining is the number of subsequent
+	// session rolls (each consuming one boot from the rollback ledger).
+	// The resolved boot count is the value the firmware writes into the
+	// token at unlock time: the client-supplied boots_remaining when
+	// non-zero, otherwise the firmware default (TOKEN_DEFAULT_BOOTS).
+	// Note that boots_remaining == 0 in this message means "use firmware
+	// default", NOT "zero boots" - a client computing the ceiling for
+	// display should mirror that resolution rather than multiplying the
+	// raw request value.
+	//
+	// The cap is persisted in the token, so it survives token-based
+	// auto-unlock across reboots. Explicit operator Lock Now still
+	// deletes the token and forces passphrase re-entry.
+	//
+	// Uses millis() (CPU uptime), not wall-clock time, so the cap is
+	// immune to GPS spoofing, RTC backup-battery removal, and Faraday
+	// cage isolation - none of those move the uptime counter. The only
+	// way to reset the session clock is a reboot, which costs a boot
+	// from the on-flash, HMAC-bound counter.
+	MaxSessionSeconds uint32 `protobuf:"varint,5,opt,name=max_session_seconds,json=maxSessionSeconds,proto3" json:"max_session_seconds,omitempty"`
+	//
+	// Disable lockdown mode. Requires a valid passphrase in the same
+	// message (the device must prove the operator owns it before
+	// reverting at-rest encryption). On success the firmware decrypts
+	// every stored config / channel / nodedb file back to plaintext,
+	// removes the wrapped DEK, unlock token, monotonic-counter, and
+	// backoff files, and reboots out of lockdown.
+	//
+	// This is the inverse of the provision/unlock path: it is how the
+	// client app's "lockdown mode" toggle returns a device to normal
+	// operation.
+	//
+	// NOT reversed by this operation: APPROTECT. Once the debug port
+	// lockout has been burned (on silicon where it is effective) it is
+	// permanent - disabling lockdown decrypts your data and removes the
+	// access gates, but the SWD/JTAG port stays locked for the life of
+	// the device (recoverable only via a full chip erase over a debug
+	// probe, which destroys all data). Clients should make this
+	// irreversibility clear at the moment lockdown is first enabled.
+	//
+	// When true the passphrase field is still required; boots_remaining,
+	// valid_until_epoch, max_session_seconds, and lock_now are ignored.
+	Disable       bool `protobuf:"varint,6,opt,name=disable,proto3" json:"disable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1536,19 +1792,41 @@ func (x *LockdownAuth) GetLockNow() bool {
 	return false
 }
 
+func (x *LockdownAuth) GetMaxSessionSeconds() uint32 {
+	if x != nil {
+		return x.MaxSessionSeconds
+	}
+	return 0
+}
+
+func (x *LockdownAuth) GetDisable() bool {
+	if x != nil {
+		return x.Disable
+	}
+	return false
+}
+
 // Parameters for setting up Meshtastic for ameteur radio usage
 type HamParameters struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// Amateur radio call sign, eg. KD2ABC
 	CallSign string `protobuf:"bytes,1,opt,name=call_sign,json=callSign,proto3" json:"call_sign,omitempty"`
+	//
 	// Transmit power in dBm at the LoRA transceiver, not including any amplification
 	TxPower int32 `protobuf:"varint,2,opt,name=tx_power,json=txPower,proto3" json:"tx_power,omitempty"`
+	//
 	// The selected frequency of LoRA operation
 	// Please respect your local laws, regulations, and band plans.
 	// Ensure your radio is capable of operating of the selected frequency before setting this.
 	Frequency float32 `protobuf:"fixed32,3,opt,name=frequency,proto3" json:"frequency,omitempty"`
+	//
 	// Optional short name of user
-	ShortName     string `protobuf:"bytes,4,opt,name=short_name,json=shortName,proto3" json:"short_name,omitempty"`
+	ShortName string `protobuf:"bytes,4,opt,name=short_name,json=shortName,proto3" json:"short_name,omitempty"`
+	//
+	// Optional long name of user
+	// Appended to callsign
+	LongName      string `protobuf:"bytes,5,opt,name=long_name,json=longName,proto3" json:"long_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1611,9 +1889,17 @@ func (x *HamParameters) GetShortName() string {
 	return ""
 }
 
+func (x *HamParameters) GetLongName() string {
+	if x != nil {
+		return x.LongName
+	}
+	return ""
+}
+
 // Response envelope for node_remote_hardware_pins
 type NodeRemoteHardwarePinsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// Nodes and their respective remote hardware GPIO pins
 	NodeRemoteHardwarePins []*NodeRemoteHardwarePin `protobuf:"bytes,1,rep,name=node_remote_hardware_pins,json=nodeRemoteHardwarePins,proto3" json:"node_remote_hardware_pins,omitempty"`
 	unknownFields          protoimpl.UnknownFields
@@ -1659,12 +1945,16 @@ func (x *NodeRemoteHardwarePinsResponse) GetNodeRemoteHardwarePins() []*NodeRemo
 
 type SharedContact struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// The node number of the contact
 	NodeNum uint32 `protobuf:"varint,1,opt,name=node_num,json=nodeNum,proto3" json:"node_num,omitempty"`
+	//
 	// The User of the contact
 	User *User `protobuf:"bytes,2,opt,name=user,proto3" json:"user,omitempty"`
+	//
 	// Add this contact to the blocked / ignored list
 	ShouldIgnore bool `protobuf:"varint,3,opt,name=should_ignore,json=shouldIgnore,proto3" json:"should_ignore,omitempty"`
+	//
 	// Set the IS_KEY_MANUALLY_VERIFIED bit
 	ManuallyVerified bool `protobuf:"varint,4,opt,name=manually_verified,json=manuallyVerified,proto3" json:"manually_verified,omitempty"`
 	unknownFields    protoimpl.UnknownFields
@@ -1733,10 +2023,13 @@ func (x *SharedContact) GetManuallyVerified() bool {
 type KeyVerificationAdmin struct {
 	state       protoimpl.MessageState           `protogen:"open.v1"`
 	MessageType KeyVerificationAdmin_MessageType `protobuf:"varint,1,opt,name=message_type,json=messageType,proto3,enum=meshtastic.KeyVerificationAdmin_MessageType" json:"message_type,omitempty"`
+	//
 	// The nodenum we're requesting
 	RemoteNodenum uint32 `protobuf:"varint,2,opt,name=remote_nodenum,json=remoteNodenum,proto3" json:"remote_nodenum,omitempty"`
+	//
 	// The nonce is used to track the connection
 	Nonce uint64 `protobuf:"varint,3,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	//
 	// The 4 digit code generated by the remote node, and communicated outside the mesh
 	SecurityNumber *uint32 `protobuf:"varint,4,opt,name=security_number,json=securityNumber,proto3,oneof" json:"security_number,omitempty"`
 	unknownFields  protoimpl.UnknownFields
@@ -1803,14 +2096,27 @@ func (x *KeyVerificationAdmin) GetSecurityNumber() uint32 {
 
 type SensorConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// SCD4X CO2 Sensor configuration
 	Scd4XConfig *SCD4XConfig `protobuf:"bytes,1,opt,name=scd4x_config,json=scd4xConfig,proto3" json:"scd4x_config,omitempty"`
+	//
 	// SEN5X PM Sensor configuration
 	Sen5XConfig *SEN5XConfig `protobuf:"bytes,2,opt,name=sen5x_config,json=sen5xConfig,proto3" json:"sen5x_config,omitempty"`
+	//
 	// SCD30 CO2 Sensor configuration
 	Scd30Config *SCD30Config `protobuf:"bytes,3,opt,name=scd30_config,json=scd30Config,proto3" json:"scd30_config,omitempty"`
+	//
 	// SHTXX temperature and relative humidity sensor configuration
-	ShtxxConfig   *SHTXXConfig `protobuf:"bytes,4,opt,name=shtxx_config,json=shtxxConfig,proto3" json:"shtxx_config,omitempty"`
+	ShtxxConfig *SHTXXConfig `protobuf:"bytes,4,opt,name=shtxx_config,json=shtxxConfig,proto3" json:"shtxx_config,omitempty"`
+	//
+	// DS248X-800 temperature sensor configuration
+	Ds248XConfig *DS248XConfig `protobuf:"bytes,5,opt,name=ds248x_config,json=ds248xConfig,proto3" json:"ds248x_config,omitempty"`
+	//
+	// SEN6X PM/RHT/VOC/NOx/CO2/HCHO Sensor configuration
+	Sen6XConfig *SEN6XConfig `protobuf:"bytes,6,opt,name=sen6x_config,json=sen6xConfig,proto3" json:"sen6x_config,omitempty"`
+	//
+	// AS3935 lightning sensor configuration
+	As3935Config  *AS3935Config `protobuf:"bytes,7,opt,name=as3935_config,json=as3935Config,proto3" json:"as3935_config,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1873,20 +2179,48 @@ func (x *SensorConfig) GetShtxxConfig() *SHTXXConfig {
 	return nil
 }
 
+func (x *SensorConfig) GetDs248XConfig() *DS248XConfig {
+	if x != nil {
+		return x.Ds248XConfig
+	}
+	return nil
+}
+
+func (x *SensorConfig) GetSen6XConfig() *SEN6XConfig {
+	if x != nil {
+		return x.Sen6XConfig
+	}
+	return nil
+}
+
+func (x *SensorConfig) GetAs3935Config() *AS3935Config {
+	if x != nil {
+		return x.As3935Config
+	}
+	return nil
+}
+
 type SCD4XConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// Set Automatic self-calibration enabled
 	SetAsc *bool `protobuf:"varint,1,opt,name=set_asc,json=setAsc,proto3,oneof" json:"set_asc,omitempty"`
+	//
 	// Recalibration target CO2 concentration in ppm (FRC or ASC)
 	SetTargetCo2Conc *uint32 `protobuf:"varint,2,opt,name=set_target_co2_conc,json=setTargetCo2Conc,proto3,oneof" json:"set_target_co2_conc,omitempty"`
+	//
 	// Reference temperature in degC
 	SetTemperature *float32 `protobuf:"fixed32,3,opt,name=set_temperature,json=setTemperature,proto3,oneof" json:"set_temperature,omitempty"`
+	//
 	// Altitude of sensor in meters above sea level. 0 - 3000m (overrides ambient pressure)
 	SetAltitude *uint32 `protobuf:"varint,4,opt,name=set_altitude,json=setAltitude,proto3,oneof" json:"set_altitude,omitempty"`
+	//
 	// Sensor ambient pressure in Pa. 70000 - 120000 Pa (overrides altitude)
 	SetAmbientPressure *uint32 `protobuf:"varint,5,opt,name=set_ambient_pressure,json=setAmbientPressure,proto3,oneof" json:"set_ambient_pressure,omitempty"`
+	//
 	// Perform a factory reset of the sensor
 	FactoryReset *bool `protobuf:"varint,6,opt,name=factory_reset,json=factoryReset,proto3,oneof" json:"factory_reset,omitempty"`
+	//
 	// Power mode for sensor (true for low power, false for normal)
 	SetPowerMode  *bool `protobuf:"varint,7,opt,name=set_power_mode,json=setPowerMode,proto3,oneof" json:"set_power_mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1974,12 +2308,17 @@ func (x *SCD4XConfig) GetSetPowerMode() bool {
 
 type SEN5XConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// Reference temperature in degC
 	SetTemperature *float32 `protobuf:"fixed32,1,opt,name=set_temperature,json=setTemperature,proto3,oneof" json:"set_temperature,omitempty"`
+	//
 	// One-shot mode (true for low power - one-shot mode, false for normal - continuous mode)
 	SetOneShotMode *bool `protobuf:"varint,2,opt,name=set_one_shot_mode,json=setOneShotMode,proto3,oneof" json:"set_one_shot_mode,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	//
+	// Trigger a fan cleaning cycle
+	StartFanCleaning *bool `protobuf:"varint,3,opt,name=start_fan_cleaning,json=startFanCleaning,proto3,oneof" json:"start_fan_cleaning,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SEN5XConfig) Reset() {
@@ -2026,18 +2365,147 @@ func (x *SEN5XConfig) GetSetOneShotMode() bool {
 	return false
 }
 
+func (x *SEN5XConfig) GetStartFanCleaning() bool {
+	if x != nil && x.StartFanCleaning != nil {
+		return *x.StartFanCleaning
+	}
+	return false
+}
+
+type SEN6XConfig struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	//
+	// Reference temperature in degC
+	SetTemperature *float32 `protobuf:"fixed32,1,opt,name=set_temperature,json=setTemperature,proto3,oneof" json:"set_temperature,omitempty"`
+	//
+	// One-shot mode (true for low power - one-shot mode, false for normal - continuous mode)
+	SetOneShotMode *bool `protobuf:"varint,2,opt,name=set_one_shot_mode,json=setOneShotMode,proto3,oneof" json:"set_one_shot_mode,omitempty"`
+	//
+	// Trigger a fan cleaning cycle
+	StartFanCleaning *bool `protobuf:"varint,3,opt,name=start_fan_cleaning,json=startFanCleaning,proto3,oneof" json:"start_fan_cleaning,omitempty"`
+	//
+	// Set Automatic self-calibration enabled (CO2-capable variants only: SEN63C, SEN66, SEN69C)
+	SetAsc *bool `protobuf:"varint,4,opt,name=set_asc,json=setAsc,proto3,oneof" json:"set_asc,omitempty"`
+	//
+	// Recalibration target CO2 concentration in ppm (FRC only), CO2-capable variants only
+	SetTargetCo2Conc *uint32 `protobuf:"varint,5,opt,name=set_target_co2_conc,json=setTargetCo2Conc,proto3,oneof" json:"set_target_co2_conc,omitempty"`
+	//
+	// Altitude of sensor in meters above sea level. 0 - 3000m (overrides ambient pressure), CO2-capable variants only
+	SetAltitude *uint32 `protobuf:"varint,6,opt,name=set_altitude,json=setAltitude,proto3,oneof" json:"set_altitude,omitempty"`
+	//
+	// Sensor ambient pressure in Pa. 70000 - 120000 Pa (overrides altitude), CO2-capable variants only
+	SetAmbientPressure *uint32 `protobuf:"varint,7,opt,name=set_ambient_pressure,json=setAmbientPressure,proto3,oneof" json:"set_ambient_pressure,omitempty"`
+	//
+	// Perform a factory reset of the CO2 sensor's calibration, CO2-capable variants only
+	FactoryReset  *bool `protobuf:"varint,8,opt,name=factory_reset,json=factoryReset,proto3,oneof" json:"factory_reset,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SEN6XConfig) Reset() {
+	*x = SEN6XConfig{}
+	mi := &file_meshtastic_admin_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SEN6XConfig) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SEN6XConfig) ProtoMessage() {}
+
+func (x *SEN6XConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_meshtastic_admin_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SEN6XConfig.ProtoReflect.Descriptor instead.
+func (*SEN6XConfig) Descriptor() ([]byte, []int) {
+	return file_meshtastic_admin_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *SEN6XConfig) GetSetTemperature() float32 {
+	if x != nil && x.SetTemperature != nil {
+		return *x.SetTemperature
+	}
+	return 0
+}
+
+func (x *SEN6XConfig) GetSetOneShotMode() bool {
+	if x != nil && x.SetOneShotMode != nil {
+		return *x.SetOneShotMode
+	}
+	return false
+}
+
+func (x *SEN6XConfig) GetStartFanCleaning() bool {
+	if x != nil && x.StartFanCleaning != nil {
+		return *x.StartFanCleaning
+	}
+	return false
+}
+
+func (x *SEN6XConfig) GetSetAsc() bool {
+	if x != nil && x.SetAsc != nil {
+		return *x.SetAsc
+	}
+	return false
+}
+
+func (x *SEN6XConfig) GetSetTargetCo2Conc() uint32 {
+	if x != nil && x.SetTargetCo2Conc != nil {
+		return *x.SetTargetCo2Conc
+	}
+	return 0
+}
+
+func (x *SEN6XConfig) GetSetAltitude() uint32 {
+	if x != nil && x.SetAltitude != nil {
+		return *x.SetAltitude
+	}
+	return 0
+}
+
+func (x *SEN6XConfig) GetSetAmbientPressure() uint32 {
+	if x != nil && x.SetAmbientPressure != nil {
+		return *x.SetAmbientPressure
+	}
+	return 0
+}
+
+func (x *SEN6XConfig) GetFactoryReset() bool {
+	if x != nil && x.FactoryReset != nil {
+		return *x.FactoryReset
+	}
+	return false
+}
+
 type SCD30Config struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// Set Automatic self-calibration enabled
 	SetAsc *bool `protobuf:"varint,1,opt,name=set_asc,json=setAsc,proto3,oneof" json:"set_asc,omitempty"`
+	//
 	// Recalibration target CO2 concentration in ppm (FRC or ASC)
 	SetTargetCo2Conc *uint32 `protobuf:"varint,2,opt,name=set_target_co2_conc,json=setTargetCo2Conc,proto3,oneof" json:"set_target_co2_conc,omitempty"`
+	//
 	// Reference temperature in degC
 	SetTemperature *float32 `protobuf:"fixed32,3,opt,name=set_temperature,json=setTemperature,proto3,oneof" json:"set_temperature,omitempty"`
+	//
 	// Altitude of sensor in meters above sea level. 0 - 3000m (overrides ambient pressure)
 	SetAltitude *uint32 `protobuf:"varint,4,opt,name=set_altitude,json=setAltitude,proto3,oneof" json:"set_altitude,omitempty"`
+	//
 	// Power mode for sensor (true for low power, false for normal)
 	SetMeasurementInterval *uint32 `protobuf:"varint,5,opt,name=set_measurement_interval,json=setMeasurementInterval,proto3,oneof" json:"set_measurement_interval,omitempty"`
+	//
 	// Perform a factory reset of the sensor
 	SoftReset     *bool `protobuf:"varint,6,opt,name=soft_reset,json=softReset,proto3,oneof" json:"soft_reset,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -2046,7 +2514,7 @@ type SCD30Config struct {
 
 func (x *SCD30Config) Reset() {
 	*x = SCD30Config{}
-	mi := &file_meshtastic_admin_proto_msgTypes[9]
+	mi := &file_meshtastic_admin_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2058,7 +2526,7 @@ func (x *SCD30Config) String() string {
 func (*SCD30Config) ProtoMessage() {}
 
 func (x *SCD30Config) ProtoReflect() protoreflect.Message {
-	mi := &file_meshtastic_admin_proto_msgTypes[9]
+	mi := &file_meshtastic_admin_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2071,7 +2539,7 @@ func (x *SCD30Config) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SCD30Config.ProtoReflect.Descriptor instead.
 func (*SCD30Config) Descriptor() ([]byte, []int) {
-	return file_meshtastic_admin_proto_rawDescGZIP(), []int{9}
+	return file_meshtastic_admin_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SCD30Config) GetSetAsc() bool {
@@ -2118,6 +2586,7 @@ func (x *SCD30Config) GetSoftReset() bool {
 
 type SHTXXConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// Accuracy mode (0 = low, 1 = medium, 2 = high)
 	SetAccuracy   *uint32 `protobuf:"varint,1,opt,name=set_accuracy,json=setAccuracy,proto3,oneof" json:"set_accuracy,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -2126,7 +2595,7 @@ type SHTXXConfig struct {
 
 func (x *SHTXXConfig) Reset() {
 	*x = SHTXXConfig{}
-	mi := &file_meshtastic_admin_proto_msgTypes[10]
+	mi := &file_meshtastic_admin_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2138,7 +2607,7 @@ func (x *SHTXXConfig) String() string {
 func (*SHTXXConfig) ProtoMessage() {}
 
 func (x *SHTXXConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_meshtastic_admin_proto_msgTypes[10]
+	mi := &file_meshtastic_admin_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2151,7 +2620,7 @@ func (x *SHTXXConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SHTXXConfig.ProtoReflect.Descriptor instead.
 func (*SHTXXConfig) Descriptor() ([]byte, []int) {
-	return file_meshtastic_admin_proto_rawDescGZIP(), []int{10}
+	return file_meshtastic_admin_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SHTXXConfig) GetSetAccuracy() uint32 {
@@ -2161,15 +2630,112 @@ func (x *SHTXXConfig) GetSetAccuracy() uint32 {
 	return 0
 }
 
+type DS248XConfig struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	//
+	// Main channel for temperature reporting (0-7)
+	MainTemperatureChannel *uint32 `protobuf:"varint,1,opt,name=main_temperature_channel,json=mainTemperatureChannel,proto3,oneof" json:"main_temperature_channel,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *DS248XConfig) Reset() {
+	*x = DS248XConfig{}
+	mi := &file_meshtastic_admin_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DS248XConfig) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DS248XConfig) ProtoMessage() {}
+
+func (x *DS248XConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_meshtastic_admin_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DS248XConfig.ProtoReflect.Descriptor instead.
+func (*DS248XConfig) Descriptor() ([]byte, []int) {
+	return file_meshtastic_admin_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *DS248XConfig) GetMainTemperatureChannel() uint32 {
+	if x != nil && x.MainTemperatureChannel != nil {
+		return *x.MainTemperatureChannel
+	}
+	return 0
+}
+
+type AS3935Config struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	//
+	// Antenna tuning capacitance in pF, 0 to 120 in steps of 8. The antenna tank must
+	// resonate within 3.5% of 500kHz; the correct trim is specific to the sensor board.
+	SetTuningCapPf *uint32 `protobuf:"varint,1,opt,name=set_tuning_cap_pf,json=setTuningCapPf,proto3,oneof" json:"set_tuning_cap_pf,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *AS3935Config) Reset() {
+	*x = AS3935Config{}
+	mi := &file_meshtastic_admin_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AS3935Config) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AS3935Config) ProtoMessage() {}
+
+func (x *AS3935Config) ProtoReflect() protoreflect.Message {
+	mi := &file_meshtastic_admin_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AS3935Config.ProtoReflect.Descriptor instead.
+func (*AS3935Config) Descriptor() ([]byte, []int) {
+	return file_meshtastic_admin_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *AS3935Config) GetSetTuningCapPf() uint32 {
+	if x != nil && x.SetTuningCapPf != nil {
+		return *x.SetTuningCapPf
+	}
+	return 0
+}
+
 // Input event message to be sent to the node.
 type AdminMessage_InputEvent struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// The input event code
 	EventCode uint32 `protobuf:"varint,1,opt,name=event_code,json=eventCode,proto3" json:"event_code,omitempty"`
+	//
 	// Keyboard character code
 	KbChar uint32 `protobuf:"varint,2,opt,name=kb_char,json=kbChar,proto3" json:"kb_char,omitempty"`
+	//
 	// The touch X coordinate
 	TouchX uint32 `protobuf:"varint,3,opt,name=touch_x,json=touchX,proto3" json:"touch_x,omitempty"`
+	//
 	// The touch Y coordinate
 	TouchY        uint32 `protobuf:"varint,4,opt,name=touch_y,json=touchY,proto3" json:"touch_y,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -2178,7 +2744,7 @@ type AdminMessage_InputEvent struct {
 
 func (x *AdminMessage_InputEvent) Reset() {
 	*x = AdminMessage_InputEvent{}
-	mi := &file_meshtastic_admin_proto_msgTypes[11]
+	mi := &file_meshtastic_admin_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2190,7 +2756,7 @@ func (x *AdminMessage_InputEvent) String() string {
 func (*AdminMessage_InputEvent) ProtoMessage() {}
 
 func (x *AdminMessage_InputEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meshtastic_admin_proto_msgTypes[11]
+	mi := &file_meshtastic_admin_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2238,8 +2804,10 @@ func (x *AdminMessage_InputEvent) GetTouchY() uint32 {
 // Node will reboot into the OTA loader
 type AdminMessage_OTAEvent struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// Tell the node to reboot into OTA mode for firmware update via BLE or WiFi (ESP32 only for now)
 	RebootOtaMode OTAMode `protobuf:"varint,1,opt,name=reboot_ota_mode,json=rebootOtaMode,proto3,enum=meshtastic.OTAMode" json:"reboot_ota_mode,omitempty"`
+	//
 	// A 32 byte hash of the OTA firmware.
 	// Used to verify the integrity of the firmware before applying an update.
 	OtaHash       []byte `protobuf:"bytes,2,opt,name=ota_hash,json=otaHash,proto3" json:"ota_hash,omitempty"`
@@ -2249,7 +2817,7 @@ type AdminMessage_OTAEvent struct {
 
 func (x *AdminMessage_OTAEvent) Reset() {
 	*x = AdminMessage_OTAEvent{}
-	mi := &file_meshtastic_admin_proto_msgTypes[12]
+	mi := &file_meshtastic_admin_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2261,7 +2829,7 @@ func (x *AdminMessage_OTAEvent) String() string {
 func (*AdminMessage_OTAEvent) ProtoMessage() {}
 
 func (x *AdminMessage_OTAEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meshtastic_admin_proto_msgTypes[12]
+	mi := &file_meshtastic_admin_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2296,7 +2864,7 @@ var File_meshtastic_admin_proto protoreflect.FileDescriptor
 const file_meshtastic_admin_proto_rawDesc = "" +
 	"\n" +
 	"\x16meshtastic/admin.proto\x12\n" +
-	"meshtastic\x1a\x18meshtastic/channel.proto\x1a\x17meshtastic/config.proto\x1a\"meshtastic/connection_status.proto\x1a\x1ameshtastic/device_ui.proto\x1a\x15meshtastic/mesh.proto\x1a\x1emeshtastic/module_config.proto\"\xf9$\n" +
+	"meshtastic\x1a\x18meshtastic/channel.proto\x1a\x17meshtastic/config.proto\x1a\"meshtastic/connection_status.proto\x1a\x1ameshtastic/device_ui.proto\x1a\x1fmeshtastic/field_metadata.proto\x1a\x15meshtastic/mesh.proto\x1a\x1emeshtastic/module_config.proto\"\xc2&\n" +
 	"\fAdminMessage\x12'\n" +
 	"\x0fsession_passkey\x18e \x01(\fR\x0esessionPasskey\x120\n" +
 	"\x13get_channel_request\x18\x01 \x01(\rH\x00R\x11getChannelRequest\x12G\n" +
@@ -2346,7 +2914,9 @@ const file_meshtastic_admin_proto_rawDesc = "" +
 	"\x0fstore_ui_config\x18. \x01(\v2\x1a.meshtastic.DeviceUIConfigH\x00R\rstoreUiConfig\x12*\n" +
 	"\x10set_ignored_node\x18/ \x01(\rH\x00R\x0esetIgnoredNode\x120\n" +
 	"\x13remove_ignored_node\x180 \x01(\rH\x00R\x11removeIgnoredNode\x12,\n" +
-	"\x11toggle_muted_node\x181 \x01(\rH\x00R\x0ftoggleMutedNode\x120\n" +
+	"\x11toggle_muted_node\x181 \x01(\rH\x00R\x0ftoggleMutedNode\x12;\n" +
+	"\x19get_display_frame_request\x182 \x01(\bH\x00R\x16getDisplayFrameRequest\x12.\n" +
+	"\x12set_display_mirror\x183 \x01(\bH\x00R\x10setDisplayMirror\x120\n" +
 	"\x13begin_edit_settings\x18@ \x01(\bH\x00R\x11beginEditSettings\x122\n" +
 	"\x14commit_edit_settings\x18A \x01(\bH\x00R\x12commitEditSettings\x12<\n" +
 	"\vadd_contact\x18B \x01(\v2\x19.meshtastic.SharedContactH\x00R\n" +
@@ -2362,7 +2932,8 @@ const file_meshtastic_admin_proto_rawDesc = "" +
 	"\vota_request\x18f \x01(\v2!.meshtastic.AdminMessage.OTAEventH\x00R\n" +
 	"otaRequest\x12?\n" +
 	"\rsensor_config\x18g \x01(\v2\x18.meshtastic.SensorConfigH\x00R\fsensorConfig\x12?\n" +
-	"\rlockdown_auth\x18h \x01(\v2\x18.meshtastic.LockdownAuthH\x00R\flockdownAuth\x1av\n" +
+	"\rlockdown_auth\x18h \x01(\v2\x18.meshtastic.LockdownAuthH\x00R\flockdownAuth\x124\n" +
+	"\x15play_ringtone_request\x18i \x01(\bH\x00R\x13playRingtoneRequest\x1av\n" +
 	"\n" +
 	"InputEvent\x12\x1d\n" +
 	"\n" +
@@ -2384,13 +2955,13 @@ const file_meshtastic_admin_proto_rawDesc = "" +
 	"\x10BLUETOOTH_CONFIG\x10\x06\x12\x13\n" +
 	"\x0fSECURITY_CONFIG\x10\a\x12\x15\n" +
 	"\x11SESSIONKEY_CONFIG\x10\b\x12\x13\n" +
-	"\x0fDEVICEUI_CONFIG\x10\t\"\x83\x03\n" +
+	"\x0fDEVICEUI_CONFIG\x10\t\"\xa9\x03\n" +
 	"\x10ModuleConfigType\x12\x0f\n" +
 	"\vMQTT_CONFIG\x10\x00\x12\x11\n" +
 	"\rSERIAL_CONFIG\x10\x01\x12\x13\n" +
 	"\x0fEXTNOTIF_CONFIG\x10\x02\x12\x17\n" +
-	"\x13STOREFORWARD_CONFIG\x10\x03\x12\x14\n" +
-	"\x10RANGETEST_CONFIG\x10\x04\x12\x14\n" +
+	"\x13STOREFORWARD_CONFIG\x10\x03\x12#\n" +
+	"\x10RANGETEST_CONFIG\x10\x04\x1a\r\xca\xf3\x18\aZ\x052.8.0\b\x01\x12\x14\n" +
 	"\x10TELEMETRY_CONFIG\x10\x05\x12\x14\n" +
 	"\x10CANNEDMSG_CONFIG\x10\x06\x12\x10\n" +
 	"\fAUDIO_CONFIG\x10\a\x12\x19\n" +
@@ -2403,24 +2974,28 @@ const file_meshtastic_admin_proto_rawDesc = "" +
 	"\x14STATUSMESSAGE_CONFIG\x10\r\x12\x1c\n" +
 	"\x18TRAFFICMANAGEMENT_CONFIG\x10\x0e\x12\x0e\n" +
 	"\n" +
-	"TAK_CONFIG\x10\x0f\"#\n" +
+	"TAK_CONFIG\x10\x0f\x12\x15\n" +
+	"\x11MESHBEACON_CONFIG\x10\x10\"#\n" +
 	"\x0eBackupLocation\x12\t\n" +
 	"\x05FLASH\x10\x00\x12\x06\n" +
 	"\x02SD\x10\x01B\x11\n" +
-	"\x0fpayload_variant\"\x9e\x01\n" +
-	"\fLockdownAuth\x12\x1e\n" +
+	"\x0fpayload_variant\"\xf0\x01\n" +
+	"\fLockdownAuth\x12&\n" +
 	"\n" +
-	"passphrase\x18\x01 \x01(\fR\n" +
+	"passphrase\x18\x01 \x01(\fB\x06\xca\xf3\x18\x02h\x01R\n" +
 	"passphrase\x12'\n" +
 	"\x0fboots_remaining\x18\x02 \x01(\rR\x0ebootsRemaining\x12*\n" +
 	"\x11valid_until_epoch\x18\x03 \x01(\rR\x0fvalidUntilEpoch\x12\x19\n" +
-	"\block_now\x18\x04 \x01(\bR\alockNow\"\x84\x01\n" +
+	"\block_now\x18\x04 \x01(\bR\alockNow\x12.\n" +
+	"\x13max_session_seconds\x18\x05 \x01(\rR\x11maxSessionSeconds\x12\x18\n" +
+	"\adisable\x18\x06 \x01(\bR\adisable\"\xa1\x01\n" +
 	"\rHamParameters\x12\x1b\n" +
 	"\tcall_sign\x18\x01 \x01(\tR\bcallSign\x12\x19\n" +
 	"\btx_power\x18\x02 \x01(\x05R\atxPower\x12\x1c\n" +
 	"\tfrequency\x18\x03 \x01(\x02R\tfrequency\x12\x1d\n" +
 	"\n" +
-	"short_name\x18\x04 \x01(\tR\tshortName\"~\n" +
+	"short_name\x18\x04 \x01(\tR\tshortName\x12\x1b\n" +
+	"\tlong_name\x18\x05 \x01(\tR\blongName\"~\n" +
 	"\x1eNodeRemoteHardwarePinsResponse\x12\\\n" +
 	"\x19node_remote_hardware_pins\x18\x01 \x03(\v2!.meshtastic.NodeRemoteHardwarePinR\x16nodeRemoteHardwarePins\"\xa2\x01\n" +
 	"\rSharedContact\x12\x19\n" +
@@ -2438,12 +3013,15 @@ const file_meshtastic_admin_proto_rawDesc = "" +
 	"\x17PROVIDE_SECURITY_NUMBER\x10\x01\x12\r\n" +
 	"\tDO_VERIFY\x10\x02\x12\x11\n" +
 	"\rDO_NOT_VERIFY\x10\x03B\x12\n" +
-	"\x10_security_number\"\x82\x02\n" +
+	"\x10_security_number\"\xbf\x03\n" +
 	"\fSensorConfig\x12;\n" +
 	"\fscd4x_config\x18\x01 \x01(\v2\x18.meshtastic.SCD4X_configR\vscd4xConfig\x12;\n" +
 	"\fsen5x_config\x18\x02 \x01(\v2\x18.meshtastic.SEN5X_configR\vsen5xConfig\x12;\n" +
 	"\fscd30_config\x18\x03 \x01(\v2\x18.meshtastic.SCD30_configR\vscd30Config\x12;\n" +
-	"\fshtxx_config\x18\x04 \x01(\v2\x18.meshtastic.SHTXX_configR\vshtxxConfig\"\xc9\x03\n" +
+	"\fshtxx_config\x18\x04 \x01(\v2\x18.meshtastic.SHTXX_configR\vshtxxConfig\x12>\n" +
+	"\rds248x_config\x18\x05 \x01(\v2\x19.meshtastic.DS248X_configR\fds248xConfig\x12;\n" +
+	"\fsen6x_config\x18\x06 \x01(\v2\x18.meshtastic.SEN6X_configR\vsen6xConfig\x12>\n" +
+	"\ras3935_config\x18\a \x01(\v2\x19.meshtastic.AS3935_configR\fas3935Config\"\xc9\x03\n" +
 	"\fSCD4X_config\x12\x1c\n" +
 	"\aset_asc\x18\x01 \x01(\bH\x00R\x06setAsc\x88\x01\x01\x122\n" +
 	"\x13set_target_co2_conc\x18\x02 \x01(\rH\x01R\x10setTargetCo2Conc\x88\x01\x01\x12,\n" +
@@ -2459,12 +3037,32 @@ const file_meshtastic_admin_proto_rawDesc = "" +
 	"\r_set_altitudeB\x17\n" +
 	"\x15_set_ambient_pressureB\x10\n" +
 	"\x0e_factory_resetB\x11\n" +
-	"\x0f_set_power_mode\"\x96\x01\n" +
+	"\x0f_set_power_mode\"\xe0\x01\n" +
 	"\fSEN5X_config\x12,\n" +
 	"\x0fset_temperature\x18\x01 \x01(\x02H\x00R\x0esetTemperature\x88\x01\x01\x12.\n" +
-	"\x11set_one_shot_mode\x18\x02 \x01(\bH\x01R\x0esetOneShotMode\x88\x01\x01B\x12\n" +
+	"\x11set_one_shot_mode\x18\x02 \x01(\bH\x01R\x0esetOneShotMode\x88\x01\x01\x121\n" +
+	"\x12start_fan_cleaning\x18\x03 \x01(\bH\x02R\x10startFanCleaning\x88\x01\x01B\x12\n" +
 	"\x10_set_temperatureB\x14\n" +
-	"\x12_set_one_shot_mode\"\x8e\x03\n" +
+	"\x12_set_one_shot_modeB\x15\n" +
+	"\x13_start_fan_cleaning\"\x9b\x04\n" +
+	"\fSEN6X_config\x12,\n" +
+	"\x0fset_temperature\x18\x01 \x01(\x02H\x00R\x0esetTemperature\x88\x01\x01\x12.\n" +
+	"\x11set_one_shot_mode\x18\x02 \x01(\bH\x01R\x0esetOneShotMode\x88\x01\x01\x121\n" +
+	"\x12start_fan_cleaning\x18\x03 \x01(\bH\x02R\x10startFanCleaning\x88\x01\x01\x12\x1c\n" +
+	"\aset_asc\x18\x04 \x01(\bH\x03R\x06setAsc\x88\x01\x01\x122\n" +
+	"\x13set_target_co2_conc\x18\x05 \x01(\rH\x04R\x10setTargetCo2Conc\x88\x01\x01\x12&\n" +
+	"\fset_altitude\x18\x06 \x01(\rH\x05R\vsetAltitude\x88\x01\x01\x125\n" +
+	"\x14set_ambient_pressure\x18\a \x01(\rH\x06R\x12setAmbientPressure\x88\x01\x01\x12(\n" +
+	"\rfactory_reset\x18\b \x01(\bH\aR\ffactoryReset\x88\x01\x01B\x12\n" +
+	"\x10_set_temperatureB\x14\n" +
+	"\x12_set_one_shot_modeB\x15\n" +
+	"\x13_start_fan_cleaningB\n" +
+	"\n" +
+	"\b_set_ascB\x16\n" +
+	"\x14_set_target_co2_concB\x0f\n" +
+	"\r_set_altitudeB\x17\n" +
+	"\x15_set_ambient_pressureB\x10\n" +
+	"\x0e_factory_reset\"\x8e\x03\n" +
 	"\fSCD30_config\x12\x1c\n" +
 	"\aset_asc\x18\x01 \x01(\bH\x00R\x06setAsc\x88\x01\x01\x122\n" +
 	"\x13set_target_co2_conc\x18\x02 \x01(\rH\x01R\x10setTargetCo2Conc\x88\x01\x01\x12,\n" +
@@ -2482,7 +3080,13 @@ const file_meshtastic_admin_proto_rawDesc = "" +
 	"\v_soft_reset\"G\n" +
 	"\fSHTXX_config\x12&\n" +
 	"\fset_accuracy\x18\x01 \x01(\rH\x00R\vsetAccuracy\x88\x01\x01B\x0f\n" +
-	"\r_set_accuracy*7\n" +
+	"\r_set_accuracy\"k\n" +
+	"\rDS248X_config\x12=\n" +
+	"\x18main_temperature_channel\x18\x01 \x01(\rH\x00R\x16mainTemperatureChannel\x88\x01\x01B\x1b\n" +
+	"\x19_main_temperature_channel\"U\n" +
+	"\rAS3935_config\x12.\n" +
+	"\x11set_tuning_cap_pf\x18\x01 \x01(\rH\x00R\x0esetTuningCapPf\x88\x01\x01B\x14\n" +
+	"\x12_set_tuning_cap_pf*7\n" +
 	"\aOTAMode\x12\x11\n" +
 	"\rNO_REBOOT_OTA\x10\x00\x12\v\n" +
 	"\aOTA_BLE\x10\x01\x12\f\n" +
@@ -2502,7 +3106,7 @@ func file_meshtastic_admin_proto_rawDescGZIP() []byte {
 }
 
 var file_meshtastic_admin_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_meshtastic_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_meshtastic_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_meshtastic_admin_proto_goTypes = []any{
 	(OTAMode)(0),                           // 0: meshtastic.OTAMode
 	(AdminMessage_ConfigType)(0),           // 1: meshtastic.AdminMessage.ConfigType
@@ -2518,60 +3122,66 @@ var file_meshtastic_admin_proto_goTypes = []any{
 	(*SensorConfig)(nil),                   // 11: meshtastic.SensorConfig
 	(*SCD4XConfig)(nil),                    // 12: meshtastic.SCD4X_config
 	(*SEN5XConfig)(nil),                    // 13: meshtastic.SEN5X_config
-	(*SCD30Config)(nil),                    // 14: meshtastic.SCD30_config
-	(*SHTXXConfig)(nil),                    // 15: meshtastic.SHTXX_config
-	(*AdminMessage_InputEvent)(nil),        // 16: meshtastic.AdminMessage.InputEvent
-	(*AdminMessage_OTAEvent)(nil),          // 17: meshtastic.AdminMessage.OTAEvent
-	(*Channel)(nil),                        // 18: meshtastic.Channel
-	(*User)(nil),                           // 19: meshtastic.User
-	(*Config)(nil),                         // 20: meshtastic.Config
-	(*ModuleConfig)(nil),                   // 21: meshtastic.ModuleConfig
-	(*DeviceMetadata)(nil),                 // 22: meshtastic.DeviceMetadata
-	(*DeviceConnectionStatus)(nil),         // 23: meshtastic.DeviceConnectionStatus
-	(*Position)(nil),                       // 24: meshtastic.Position
-	(*DeviceUIConfig)(nil),                 // 25: meshtastic.DeviceUIConfig
-	(*NodeRemoteHardwarePin)(nil),          // 26: meshtastic.NodeRemoteHardwarePin
+	(*SEN6XConfig)(nil),                    // 14: meshtastic.SEN6X_config
+	(*SCD30Config)(nil),                    // 15: meshtastic.SCD30_config
+	(*SHTXXConfig)(nil),                    // 16: meshtastic.SHTXX_config
+	(*DS248XConfig)(nil),                   // 17: meshtastic.DS248X_config
+	(*AS3935Config)(nil),                   // 18: meshtastic.AS3935_config
+	(*AdminMessage_InputEvent)(nil),        // 19: meshtastic.AdminMessage.InputEvent
+	(*AdminMessage_OTAEvent)(nil),          // 20: meshtastic.AdminMessage.OTAEvent
+	(*Channel)(nil),                        // 21: meshtastic.Channel
+	(*User)(nil),                           // 22: meshtastic.User
+	(*Config)(nil),                         // 23: meshtastic.Config
+	(*ModuleConfig)(nil),                   // 24: meshtastic.ModuleConfig
+	(*DeviceMetadata)(nil),                 // 25: meshtastic.DeviceMetadata
+	(*DeviceConnectionStatus)(nil),         // 26: meshtastic.DeviceConnectionStatus
+	(*Position)(nil),                       // 27: meshtastic.Position
+	(*DeviceUIConfig)(nil),                 // 28: meshtastic.DeviceUIConfig
+	(*NodeRemoteHardwarePin)(nil),          // 29: meshtastic.NodeRemoteHardwarePin
 }
 var file_meshtastic_admin_proto_depIdxs = []int32{
-	18, // 0: meshtastic.AdminMessage.get_channel_response:type_name -> meshtastic.Channel
-	19, // 1: meshtastic.AdminMessage.get_owner_response:type_name -> meshtastic.User
+	21, // 0: meshtastic.AdminMessage.get_channel_response:type_name -> meshtastic.Channel
+	22, // 1: meshtastic.AdminMessage.get_owner_response:type_name -> meshtastic.User
 	1,  // 2: meshtastic.AdminMessage.get_config_request:type_name -> meshtastic.AdminMessage.ConfigType
-	20, // 3: meshtastic.AdminMessage.get_config_response:type_name -> meshtastic.Config
+	23, // 3: meshtastic.AdminMessage.get_config_response:type_name -> meshtastic.Config
 	2,  // 4: meshtastic.AdminMessage.get_module_config_request:type_name -> meshtastic.AdminMessage.ModuleConfigType
-	21, // 5: meshtastic.AdminMessage.get_module_config_response:type_name -> meshtastic.ModuleConfig
-	22, // 6: meshtastic.AdminMessage.get_device_metadata_response:type_name -> meshtastic.DeviceMetadata
-	23, // 7: meshtastic.AdminMessage.get_device_connection_status_response:type_name -> meshtastic.DeviceConnectionStatus
+	24, // 5: meshtastic.AdminMessage.get_module_config_response:type_name -> meshtastic.ModuleConfig
+	25, // 6: meshtastic.AdminMessage.get_device_metadata_response:type_name -> meshtastic.DeviceMetadata
+	26, // 7: meshtastic.AdminMessage.get_device_connection_status_response:type_name -> meshtastic.DeviceConnectionStatus
 	7,  // 8: meshtastic.AdminMessage.set_ham_mode:type_name -> meshtastic.HamParameters
 	8,  // 9: meshtastic.AdminMessage.get_node_remote_hardware_pins_response:type_name -> meshtastic.NodeRemoteHardwarePinsResponse
 	3,  // 10: meshtastic.AdminMessage.backup_preferences:type_name -> meshtastic.AdminMessage.BackupLocation
 	3,  // 11: meshtastic.AdminMessage.restore_preferences:type_name -> meshtastic.AdminMessage.BackupLocation
 	3,  // 12: meshtastic.AdminMessage.remove_backup_preferences:type_name -> meshtastic.AdminMessage.BackupLocation
-	16, // 13: meshtastic.AdminMessage.send_input_event:type_name -> meshtastic.AdminMessage.InputEvent
-	19, // 14: meshtastic.AdminMessage.set_owner:type_name -> meshtastic.User
-	18, // 15: meshtastic.AdminMessage.set_channel:type_name -> meshtastic.Channel
-	20, // 16: meshtastic.AdminMessage.set_config:type_name -> meshtastic.Config
-	21, // 17: meshtastic.AdminMessage.set_module_config:type_name -> meshtastic.ModuleConfig
-	24, // 18: meshtastic.AdminMessage.set_fixed_position:type_name -> meshtastic.Position
-	25, // 19: meshtastic.AdminMessage.get_ui_config_response:type_name -> meshtastic.DeviceUIConfig
-	25, // 20: meshtastic.AdminMessage.store_ui_config:type_name -> meshtastic.DeviceUIConfig
+	19, // 13: meshtastic.AdminMessage.send_input_event:type_name -> meshtastic.AdminMessage.InputEvent
+	22, // 14: meshtastic.AdminMessage.set_owner:type_name -> meshtastic.User
+	21, // 15: meshtastic.AdminMessage.set_channel:type_name -> meshtastic.Channel
+	23, // 16: meshtastic.AdminMessage.set_config:type_name -> meshtastic.Config
+	24, // 17: meshtastic.AdminMessage.set_module_config:type_name -> meshtastic.ModuleConfig
+	27, // 18: meshtastic.AdminMessage.set_fixed_position:type_name -> meshtastic.Position
+	28, // 19: meshtastic.AdminMessage.get_ui_config_response:type_name -> meshtastic.DeviceUIConfig
+	28, // 20: meshtastic.AdminMessage.store_ui_config:type_name -> meshtastic.DeviceUIConfig
 	9,  // 21: meshtastic.AdminMessage.add_contact:type_name -> meshtastic.SharedContact
 	10, // 22: meshtastic.AdminMessage.key_verification:type_name -> meshtastic.KeyVerificationAdmin
-	17, // 23: meshtastic.AdminMessage.ota_request:type_name -> meshtastic.AdminMessage.OTAEvent
+	20, // 23: meshtastic.AdminMessage.ota_request:type_name -> meshtastic.AdminMessage.OTAEvent
 	11, // 24: meshtastic.AdminMessage.sensor_config:type_name -> meshtastic.SensorConfig
 	6,  // 25: meshtastic.AdminMessage.lockdown_auth:type_name -> meshtastic.LockdownAuth
-	26, // 26: meshtastic.NodeRemoteHardwarePinsResponse.node_remote_hardware_pins:type_name -> meshtastic.NodeRemoteHardwarePin
-	19, // 27: meshtastic.SharedContact.user:type_name -> meshtastic.User
+	29, // 26: meshtastic.NodeRemoteHardwarePinsResponse.node_remote_hardware_pins:type_name -> meshtastic.NodeRemoteHardwarePin
+	22, // 27: meshtastic.SharedContact.user:type_name -> meshtastic.User
 	4,  // 28: meshtastic.KeyVerificationAdmin.message_type:type_name -> meshtastic.KeyVerificationAdmin.MessageType
 	12, // 29: meshtastic.SensorConfig.scd4x_config:type_name -> meshtastic.SCD4X_config
 	13, // 30: meshtastic.SensorConfig.sen5x_config:type_name -> meshtastic.SEN5X_config
-	14, // 31: meshtastic.SensorConfig.scd30_config:type_name -> meshtastic.SCD30_config
-	15, // 32: meshtastic.SensorConfig.shtxx_config:type_name -> meshtastic.SHTXX_config
-	0,  // 33: meshtastic.AdminMessage.OTAEvent.reboot_ota_mode:type_name -> meshtastic.OTAMode
-	34, // [34:34] is the sub-list for method output_type
-	34, // [34:34] is the sub-list for method input_type
-	34, // [34:34] is the sub-list for extension type_name
-	34, // [34:34] is the sub-list for extension extendee
-	0,  // [0:34] is the sub-list for field type_name
+	15, // 31: meshtastic.SensorConfig.scd30_config:type_name -> meshtastic.SCD30_config
+	16, // 32: meshtastic.SensorConfig.shtxx_config:type_name -> meshtastic.SHTXX_config
+	17, // 33: meshtastic.SensorConfig.ds248x_config:type_name -> meshtastic.DS248X_config
+	14, // 34: meshtastic.SensorConfig.sen6x_config:type_name -> meshtastic.SEN6X_config
+	18, // 35: meshtastic.SensorConfig.as3935_config:type_name -> meshtastic.AS3935_config
+	0,  // 36: meshtastic.AdminMessage.OTAEvent.reboot_ota_mode:type_name -> meshtastic.OTAMode
+	37, // [37:37] is the sub-list for method output_type
+	37, // [37:37] is the sub-list for method input_type
+	37, // [37:37] is the sub-list for extension type_name
+	37, // [37:37] is the sub-list for extension extendee
+	0,  // [0:37] is the sub-list for field type_name
 }
 
 func init() { file_meshtastic_admin_proto_init() }
@@ -2583,6 +3193,7 @@ func file_meshtastic_admin_proto_init() {
 	file_meshtastic_config_proto_init()
 	file_meshtastic_connection_status_proto_init()
 	file_meshtastic_device_ui_proto_init()
+	file_meshtastic_field_metadata_proto_init()
 	file_meshtastic_mesh_proto_init()
 	file_meshtastic_module_config_proto_init()
 	file_meshtastic_admin_proto_msgTypes[0].OneofWrappers = []any{
@@ -2630,6 +3241,8 @@ func file_meshtastic_admin_proto_init() {
 		(*AdminMessage_SetIgnoredNode)(nil),
 		(*AdminMessage_RemoveIgnoredNode)(nil),
 		(*AdminMessage_ToggleMutedNode)(nil),
+		(*AdminMessage_GetDisplayFrameRequest)(nil),
+		(*AdminMessage_SetDisplayMirror)(nil),
 		(*AdminMessage_BeginEditSettings)(nil),
 		(*AdminMessage_CommitEditSettings)(nil),
 		(*AdminMessage_AddContact)(nil),
@@ -2644,19 +3257,23 @@ func file_meshtastic_admin_proto_init() {
 		(*AdminMessage_OtaRequest)(nil),
 		(*AdminMessage_SensorConfig)(nil),
 		(*AdminMessage_LockdownAuth)(nil),
+		(*AdminMessage_PlayRingtoneRequest)(nil),
 	}
 	file_meshtastic_admin_proto_msgTypes[5].OneofWrappers = []any{}
 	file_meshtastic_admin_proto_msgTypes[7].OneofWrappers = []any{}
 	file_meshtastic_admin_proto_msgTypes[8].OneofWrappers = []any{}
 	file_meshtastic_admin_proto_msgTypes[9].OneofWrappers = []any{}
 	file_meshtastic_admin_proto_msgTypes[10].OneofWrappers = []any{}
+	file_meshtastic_admin_proto_msgTypes[11].OneofWrappers = []any{}
+	file_meshtastic_admin_proto_msgTypes[12].OneofWrappers = []any{}
+	file_meshtastic_admin_proto_msgTypes[13].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_meshtastic_admin_proto_rawDesc), len(file_meshtastic_admin_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   13,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

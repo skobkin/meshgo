@@ -124,6 +124,7 @@ var (
 		{Label: "576000", Value: int32(generated.ModuleConfig_SerialConfig_BAUD_576000)},
 		{Label: "921600", Value: int32(generated.ModuleConfig_SerialConfig_BAUD_921600)},
 	}
+	//nolint:staticcheck // deprecated modes still need a name on nodes that use them
 	nodeSettingsSerialModeOptions = []nodeSettingsInt32Option{
 		{Label: "Default", Value: int32(generated.ModuleConfig_SerialConfig_DEFAULT)},
 		{Label: "Simple", Value: int32(generated.ModuleConfig_SerialConfig_SIMPLE)},
@@ -137,6 +138,7 @@ var (
 		{Label: "Log", Value: int32(generated.ModuleConfig_SerialConfig_LOG)},
 		{Label: "Log text", Value: int32(generated.ModuleConfig_SerialConfig_LOGTEXT)},
 	}
+	//nolint:staticcheck // removed codecs still need a name on nodes that use them
 	nodeSettingsAudioBitrateOptions = []nodeSettingsInt32Option{
 		{Label: "Default", Value: int32(generated.ModuleConfig_AudioConfig_CODEC2_DEFAULT)},
 		{Label: "3200", Value: int32(generated.ModuleConfig_AudioConfig_CODEC2_3200)},

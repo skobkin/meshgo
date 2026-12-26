@@ -35,10 +35,13 @@ const (
 type Channel_Role int32
 
 const (
+	//
 	// This channel is not in use right now
 	Channel_DISABLED Channel_Role = 0
+	//
 	// This channel is used to set the frequency for the radio - all other enabled channels must be SECONDARY
 	Channel_PRIMARY Channel_Role = 1
+	//
 	// Secondary channels are only used for encryption/decryption/authentication purposes.
 	// Their radio settings (freq etc) are ignored, only psk is used.
 	Channel_SECONDARY Channel_Role = 2
@@ -102,10 +105,12 @@ func (Channel_Role) EnumDescriptor() ([]byte, []int) {
 // explain how remote settings and remote gpio are managed as an example
 type ChannelSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// Deprecated in favor of LoraConfig.channel_num
 	//
 	// Deprecated: Marked as deprecated in meshtastic/channel.proto.
 	ChannelNum uint32 `protobuf:"varint,1,opt,name=channel_num,json=channelNum,proto3" json:"channel_num,omitempty"`
+	//
 	// A simple pre-shared key for now for crypto.
 	// Must be either 0 bytes (no crypto), 16 bytes (AES128), or 32 bytes (AES256).
 	// A special shorthand is used for 1 byte long psks.
@@ -117,6 +122,7 @@ type ChannelSettings struct {
 	// `2` through 10 = The default channel key, except with 1 through 9 added to the last byte.
 	// Shown to user as simple1 through 10
 	Psk []byte `protobuf:"bytes,2,opt,name=psk,proto3" json:"psk,omitempty"`
+	//
 	// A SHORT name that will be packed into the URL.
 	// Less than 12 bytes.
 	// Something for end users to call the channel
@@ -126,6 +132,7 @@ type ChannelSettings struct {
 	// For channel_num hashing empty string will be treated as "X".
 	// Where "X" is selected based on the English words listed above for ModemPreset
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	//
 	// Used to construct a globally unique channel ID.
 	// The full globally unique ID will be: "name.id" where ID is shown as base36.
 	// Assuming that the number of meshtastic users is below 20K (true for a long time)
@@ -138,14 +145,26 @@ type ChannelSettings struct {
 	// a table of well known IDs.
 	// (see Well Known Channels FIXME)
 	Id uint32 `protobuf:"fixed32,4,opt,name=id,proto3" json:"id,omitempty"`
+	//
 	// If true, messages on the mesh will be sent to the *public* internet by any gateway ndoe
 	UplinkEnabled bool `protobuf:"varint,5,opt,name=uplink_enabled,json=uplinkEnabled,proto3" json:"uplink_enabled,omitempty"`
+	//
 	// If true, messages seen on the internet will be forwarded to the local mesh.
 	DownlinkEnabled bool `protobuf:"varint,6,opt,name=downlink_enabled,json=downlinkEnabled,proto3" json:"downlink_enabled,omitempty"`
+	//
 	// Per-channel module settings.
 	ModuleSettings *ModuleSettings `protobuf:"bytes,7,opt,name=module_settings,json=moduleSettings,proto3" json:"module_settings,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	//
+	// Enable authenticated encryption (AES-CCM) for this channel.
+	// When true, messages include a 12-byte authentication tag that prevents
+	// forgery and bit-flipping attacks. All nodes on the channel must have
+	// this enabled - unauthenticated (AES-CTR) packets are rejected.
+	// Overrides SecurityConfig.packet_signature_policy for this channel: its packets are never XEdDSA signed,
+	// and are not dropped for lacking a signature, because the tag authenticates them.
+	// Experimental. Default: false (standard AES-CTR encryption).
+	UseAead       bool `protobuf:"varint,8,opt,name=use_aead,json=useAead,proto3" json:"use_aead,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ChannelSettings) Reset() {
@@ -228,11 +247,20 @@ func (x *ChannelSettings) GetModuleSettings() *ModuleSettings {
 	return nil
 }
 
+func (x *ChannelSettings) GetUseAead() bool {
+	if x != nil {
+		return x.UseAead
+	}
+	return false
+}
+
 // This message is specifically for modules to store per-channel configuration data.
 type ModuleSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// Bits of precision for the location sent in position packets.
 	PositionPrecision uint32 `protobuf:"varint,1,opt,name=position_precision,json=positionPrecision,proto3" json:"position_precision,omitempty"`
+	//
 	// Controls whether or not the client / device should mute the current channel
 	// Useful for noisy public channels you don't necessarily want to disable
 	IsMuted       bool `protobuf:"varint,2,opt,name=is_muted,json=isMuted,proto3" json:"is_muted,omitempty"`
@@ -287,12 +315,15 @@ func (x *ModuleSettings) GetIsMuted() bool {
 // A pair of a channel number, mode and the (sharable) settings for that channel
 type Channel struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// The index of this channel in the channel table (from 0 to MAX_NUM_CHANNELS-1)
 	// (Someday - not currently implemented) An index of -1 could be used to mean "set by name",
 	// in which case the target node will find and set the channel by settings.name.
 	Index int32 `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
+	//
 	// The new settings, or NULL to disable that channel
 	Settings *ChannelSettings `protobuf:"bytes,2,opt,name=settings,proto3" json:"settings,omitempty"`
+	//
 	// TODO: REPLACE
 	Role          Channel_Role `protobuf:"varint,3,opt,name=role,proto3,enum=meshtastic.Channel_Role" json:"role,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -355,16 +386,17 @@ var File_meshtastic_channel_proto protoreflect.FileDescriptor
 const file_meshtastic_channel_proto_rawDesc = "" +
 	"\n" +
 	"\x18meshtastic/channel.proto\x12\n" +
-	"meshtastic\"\x83\x02\n" +
+	"meshtastic\x1a\x1fmeshtastic/field_metadata.proto\"\xa6\x02\n" +
 	"\x0fChannelSettings\x12#\n" +
 	"\vchannel_num\x18\x01 \x01(\rB\x02\x18\x01R\n" +
-	"channelNum\x12\x10\n" +
-	"\x03psk\x18\x02 \x01(\fR\x03psk\x12\x12\n" +
+	"channelNum\x12\x18\n" +
+	"\x03psk\x18\x02 \x01(\fB\x06\xca\xf3\x18\x02h\x01R\x03psk\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02id\x18\x04 \x01(\aR\x02id\x12%\n" +
 	"\x0euplink_enabled\x18\x05 \x01(\bR\ruplinkEnabled\x12)\n" +
 	"\x10downlink_enabled\x18\x06 \x01(\bR\x0fdownlinkEnabled\x12C\n" +
-	"\x0fmodule_settings\x18\a \x01(\v2\x1a.meshtastic.ModuleSettingsR\x0emoduleSettings\"Z\n" +
+	"\x0fmodule_settings\x18\a \x01(\v2\x1a.meshtastic.ModuleSettingsR\x0emoduleSettings\x12\x19\n" +
+	"\buse_aead\x18\b \x01(\bR\auseAead\"Z\n" +
 	"\x0eModuleSettings\x12-\n" +
 	"\x12position_precision\x18\x01 \x01(\rR\x11positionPrecision\x12\x19\n" +
 	"\bis_muted\x18\x02 \x01(\bR\aisMuted\"\xb8\x01\n" +
@@ -414,6 +446,7 @@ func file_meshtastic_channel_proto_init() {
 	if File_meshtastic_channel_proto != nil {
 		return
 	}
+	file_meshtastic_field_metadata_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

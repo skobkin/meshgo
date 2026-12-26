@@ -1032,7 +1032,7 @@ func TestNodeSettingsServiceSaveLoRaSettings_ImmediateStatusEvents(t *testing.T)
 				if lora.GetFrequencyOffset() != 1.5 {
 					t.Fatalf("unexpected frequency offset payload")
 				}
-				if lora.GetRegion() != generated.Config_LoRaConfig_ITU23_2M {
+				if lora.GetRegion() != generated.Config_LoRaConfig_ITU2_2M {
 					t.Fatalf("unexpected region payload")
 				}
 				if lora.GetHopLimit() != 3 {
@@ -1112,7 +1112,7 @@ func TestNodeSettingsServiceSaveLoRaSettings_ImmediateStatusEvents(t *testing.T)
 		SpreadFactor:        10,
 		CodingRate:          5,
 		FrequencyOffset:     1.5,
-		Region:              int32(generated.Config_LoRaConfig_ITU23_2M),
+		Region:              int32(generated.Config_LoRaConfig_ITU2_2M),
 		HopLimit:            3,
 		TxEnabled:           true,
 		TxPower:             20,
@@ -1382,7 +1382,7 @@ func TestNodeSettingsServiceLoadRangeTestSettings_MatchesReplyID(t *testing.T) {
 
 	sender := stubAdminSender{
 		send: func(to uint32, channel uint32, wantResponse bool, payload *generated.AdminMessage) (string, error) {
-			if payload.GetGetModuleConfigRequest() != generated.AdminMessage_RANGETEST_CONFIG {
+			if payload.GetGetModuleConfigRequest() != generated.AdminMessage_RANGETEST_CONFIG { //nolint:staticcheck // firmware before 2.8 still runs Range Test
 				t.Fatalf("expected range test module config request payload")
 			}
 			if !wantResponse {
@@ -1396,7 +1396,7 @@ func TestNodeSettingsServiceLoadRangeTestSettings_MatchesReplyID(t *testing.T) {
 					PayloadVariant: &generated.AdminMessage_GetModuleConfigResponse{
 						GetModuleConfigResponse: &generated.ModuleConfig{
 							PayloadVariant: &generated.ModuleConfig_RangeTest{
-								RangeTest: &generated.ModuleConfig_RangeTestConfig{
+								RangeTest: &generated.ModuleConfig_RangeTestConfig{ //nolint:staticcheck // firmware before 2.8 still runs Range Test
 									Enabled:       true,
 									Sender:        900,
 									Save:          true,
@@ -1472,7 +1472,7 @@ func TestNodeSettingsServiceSaveRangeTestSettings_ImmediateStatusEvents(t *testi
 				if cfg == nil {
 					t.Fatalf("expected set module config payload")
 				}
-				rangeTest := cfg.GetRangeTest()
+				rangeTest := cfg.GetRangeTest() //nolint:staticcheck // firmware before 2.8 still runs Range Test
 				if rangeTest == nil {
 					t.Fatalf("expected range test module config payload")
 				}

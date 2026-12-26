@@ -26,38 +26,54 @@ const (
 type StoreAndForward_RequestResponse int32
 
 const (
+	//
 	// Unset/unused
 	StoreAndForward_UNSET StoreAndForward_RequestResponse = 0
+	//
 	// Router is an in error state.
 	StoreAndForward_ROUTER_ERROR StoreAndForward_RequestResponse = 1
+	//
 	// Router heartbeat
 	StoreAndForward_ROUTER_HEARTBEAT StoreAndForward_RequestResponse = 2
+	//
 	// Router has requested the client respond. This can work as a
 	// "are you there" message.
 	StoreAndForward_ROUTER_PING StoreAndForward_RequestResponse = 3
+	//
 	// The response to a "Ping"
 	StoreAndForward_ROUTER_PONG StoreAndForward_RequestResponse = 4
+	//
 	// Router is currently busy. Please try again later.
 	StoreAndForward_ROUTER_BUSY StoreAndForward_RequestResponse = 5
+	//
 	// Router is responding to a request for history.
 	StoreAndForward_ROUTER_HISTORY StoreAndForward_RequestResponse = 6
+	//
 	// Router is responding to a request for stats.
 	StoreAndForward_ROUTER_STATS StoreAndForward_RequestResponse = 7
+	//
 	// Router sends a text message from its history that was a direct message.
 	StoreAndForward_ROUTER_TEXT_DIRECT StoreAndForward_RequestResponse = 8
+	//
 	// Router sends a text message from its history that was a broadcast.
 	StoreAndForward_ROUTER_TEXT_BROADCAST StoreAndForward_RequestResponse = 9
+	//
 	// Client is an in error state.
 	StoreAndForward_CLIENT_ERROR StoreAndForward_RequestResponse = 64
+	//
 	// Client has requested a replay from the router.
 	StoreAndForward_CLIENT_HISTORY StoreAndForward_RequestResponse = 65
+	//
 	// Client has requested stats from the router.
 	StoreAndForward_CLIENT_STATS StoreAndForward_RequestResponse = 66
+	//
 	// Client has requested the router respond. This can work as a
 	// "are you there" message.
 	StoreAndForward_CLIENT_PING StoreAndForward_RequestResponse = 67
+	//
 	// The response to a "Ping"
 	StoreAndForward_CLIENT_PONG StoreAndForward_RequestResponse = 68
+	//
 	// Client has requested that the router abort processing the client's request
 	StoreAndForward_CLIENT_ABORT StoreAndForward_RequestResponse = 106
 )
@@ -132,8 +148,10 @@ func (StoreAndForward_RequestResponse) EnumDescriptor() ([]byte, []int) {
 // TODO: REPLACE
 type StoreAndForward struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// TODO: REPLACE
 	Rr StoreAndForward_RequestResponse `protobuf:"varint,1,opt,name=rr,proto3,enum=meshtastic.StoreAndForward_RequestResponse" json:"rr,omitempty"`
+	//
 	// TODO: REPLACE
 	//
 	// Types that are valid to be assigned to Variant:
@@ -142,7 +160,10 @@ type StoreAndForward struct {
 	//	*StoreAndForward_History_
 	//	*StoreAndForward_Heartbeat_
 	//	*StoreAndForward_Text
-	Variant       isStoreAndForward_Variant `protobuf_oneof:"variant"`
+	Variant isStoreAndForward_Variant `protobuf_oneof:"variant"`
+	//
+	// Contains the original ID of the contained message.
+	OriginalId    uint32 `protobuf:"varint,6,opt,name=original_id,json=originalId,proto3" json:"original_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -227,26 +248,37 @@ func (x *StoreAndForward) GetText() []byte {
 	return nil
 }
 
+func (x *StoreAndForward) GetOriginalId() uint32 {
+	if x != nil {
+		return x.OriginalId
+	}
+	return 0
+}
+
 type isStoreAndForward_Variant interface {
 	isStoreAndForward_Variant()
 }
 
 type StoreAndForward_Stats struct {
+	//
 	// TODO: REPLACE
 	Stats *StoreAndForward_Statistics `protobuf:"bytes,2,opt,name=stats,proto3,oneof"`
 }
 
 type StoreAndForward_History_ struct {
+	//
 	// TODO: REPLACE
 	History *StoreAndForward_History `protobuf:"bytes,3,opt,name=history,proto3,oneof"`
 }
 
 type StoreAndForward_Heartbeat_ struct {
+	//
 	// TODO: REPLACE
 	Heartbeat *StoreAndForward_Heartbeat `protobuf:"bytes,4,opt,name=heartbeat,proto3,oneof"`
 }
 
 type StoreAndForward_Text struct {
+	//
 	// Text from history message.
 	Text []byte `protobuf:"bytes,5,opt,name=text,proto3,oneof"`
 }
@@ -262,22 +294,31 @@ func (*StoreAndForward_Text) isStoreAndForward_Variant() {}
 // TODO: REPLACE
 type StoreAndForward_Statistics struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// Number of messages we have ever seen
 	MessagesTotal uint32 `protobuf:"varint,1,opt,name=messages_total,json=messagesTotal,proto3" json:"messages_total,omitempty"`
+	//
 	// Number of messages we have currently saved our history.
 	MessagesSaved uint32 `protobuf:"varint,2,opt,name=messages_saved,json=messagesSaved,proto3" json:"messages_saved,omitempty"`
+	//
 	// Maximum number of messages we will save
 	MessagesMax uint32 `protobuf:"varint,3,opt,name=messages_max,json=messagesMax,proto3" json:"messages_max,omitempty"`
+	//
 	// Router uptime in seconds
 	UpTime uint32 `protobuf:"varint,4,opt,name=up_time,json=upTime,proto3" json:"up_time,omitempty"`
+	//
 	// Number of times any client sent a request to the S&F.
 	Requests uint32 `protobuf:"varint,5,opt,name=requests,proto3" json:"requests,omitempty"`
+	//
 	// Number of times the history was requested.
 	RequestsHistory uint32 `protobuf:"varint,6,opt,name=requests_history,json=requestsHistory,proto3" json:"requests_history,omitempty"`
+	//
 	// Is the heartbeat enabled on the server?
 	Heartbeat bool `protobuf:"varint,7,opt,name=heartbeat,proto3" json:"heartbeat,omitempty"`
+	//
 	// Maximum number of messages the server will return.
 	ReturnMax uint32 `protobuf:"varint,8,opt,name=return_max,json=returnMax,proto3" json:"return_max,omitempty"`
+	//
 	// Maximum history window in minutes the server will return messages from.
 	ReturnWindow  uint32 `protobuf:"varint,9,opt,name=return_window,json=returnWindow,proto3" json:"return_window,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -380,10 +421,13 @@ func (x *StoreAndForward_Statistics) GetReturnWindow() uint32 {
 // TODO: REPLACE
 type StoreAndForward_History struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// Number of that will be sent to the client
 	HistoryMessages uint32 `protobuf:"varint,1,opt,name=history_messages,json=historyMessages,proto3" json:"history_messages,omitempty"`
+	//
 	// The window of messages that was used to filter the history client requested
 	Window uint32 `protobuf:"varint,2,opt,name=window,proto3" json:"window,omitempty"`
+	//
 	// Index in the packet history of the last message sent in a previous request to the server.
 	// Will be sent to the client before sending the history and can be set in a subsequent request to avoid getting packets the server already sent to the client.
 	LastRequest   uint32 `protobuf:"varint,3,opt,name=last_request,json=lastRequest,proto3" json:"last_request,omitempty"`
@@ -445,8 +489,10 @@ func (x *StoreAndForward_History) GetLastRequest() uint32 {
 // TODO: REPLACE
 type StoreAndForward_Heartbeat struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// Period in seconds that the heartbeat is sent out that will be sent to the client
 	Period uint32 `protobuf:"varint,1,opt,name=period,proto3" json:"period,omitempty"`
+	//
 	// If set, this is not the primary Store & Forward router on the mesh
 	Secondary     uint32 `protobuf:"varint,2,opt,name=secondary,proto3" json:"secondary,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -502,13 +548,15 @@ var File_meshtastic_storeforward_proto protoreflect.FileDescriptor
 const file_meshtastic_storeforward_proto_rawDesc = "" +
 	"\n" +
 	"\x1dmeshtastic/storeforward.proto\x12\n" +
-	"meshtastic\"\xec\b\n" +
+	"meshtastic\"\x8d\t\n" +
 	"\x0fStoreAndForward\x12;\n" +
 	"\x02rr\x18\x01 \x01(\x0e2+.meshtastic.StoreAndForward.RequestResponseR\x02rr\x12>\n" +
 	"\x05stats\x18\x02 \x01(\v2&.meshtastic.StoreAndForward.StatisticsH\x00R\x05stats\x12?\n" +
 	"\ahistory\x18\x03 \x01(\v2#.meshtastic.StoreAndForward.HistoryH\x00R\ahistory\x12E\n" +
 	"\theartbeat\x18\x04 \x01(\v2%.meshtastic.StoreAndForward.HeartbeatH\x00R\theartbeat\x12\x14\n" +
-	"\x04text\x18\x05 \x01(\fH\x00R\x04text\x1a\xbf\x02\n" +
+	"\x04text\x18\x05 \x01(\fH\x00R\x04text\x12\x1f\n" +
+	"\voriginal_id\x18\x06 \x01(\rR\n" +
+	"originalId\x1a\xbf\x02\n" +
 	"\n" +
 	"Statistics\x12%\n" +
 	"\x0emessages_total\x18\x01 \x01(\rR\rmessagesTotal\x12%\n" +

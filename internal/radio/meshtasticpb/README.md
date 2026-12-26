@@ -18,10 +18,12 @@ These files are generated from Meshtastic official protobuf schemas.
 
 Pinned source:
 - Repo: `https://github.com/meshtastic/protobufs`
-- Commit: `59cb394dcfc4432cb216358ca26e861c7d13f462`
-- Commit date/subject: `2026-05-18 Add T_ECHO_CARD identifier to mesh.proto (#919)`
+- Tag: `v2.8.4`
+- Commit: `5aea52024471beafe234564f123bc6dc961d0cd9`
+- Commit date/subject: `2026-12-20 Update dependency apple/swift-protobuf to from: "1.44.0" (#1238)`
 
-Generation command (requires `protoc` and `protoc-gen-go`):
+Generation command (requires `protoc` with its bundled `google/protobuf`
+includes, and `protoc-gen-go`):
 
 ```bash
 go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.11
