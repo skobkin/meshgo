@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=MeshGo
+Comment=Desktop client for Meshtastic networks
+Exec="/home/alex/My Apps/meshgo/meshgo"
+Icon=meshgo
+Terminal=false
+Categories=Network;InstantMessaging;
+X-MeshGo-Managed=true
+X-MeshGo-Icon-SHA256=677e8ee467fc9853203478ba2a497716631ac2d25acee71a2fdeae4497e8f2c1
+X-MeshGo-Entry-SHA256=be3cc49f35b805bbf19fd8309b154a79947e7bb4e003067f1237cc24623e38cf
