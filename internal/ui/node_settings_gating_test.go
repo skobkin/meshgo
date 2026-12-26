@@ -184,7 +184,7 @@ func TestNodeSettingsPagesDisableFieldsByFirmware(t *testing.T) {
 			"Allow input source": "Removed in firmware 2.7.0",
 		}},
 		{"MQTT", newNodeMQTTSettingsPage, "Reloaded MQTT settings from device.", newer,
-			map[string]string{"JSON output enabled (legacy, read-only)": "Removed in firmware 2.8.0"}},
+			map[string]string{mqttJSONLabel: "Removed in firmware 2.8.0"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newCapabilitiesFixture(t, &nodeSettingsActionSpy{})
@@ -201,10 +201,6 @@ func TestNodeSettingsPagesDisableFieldsByFirmware(t *testing.T) {
 				return true
 			})
 			for label, note := range tc.notes {
-				// The JSON flag is read-only whatever the firmware.
-				if label == "JSON output enabled (legacy, read-only)" {
-					continue
-				}
 				assertGated(t, page, label, note)
 			}
 		})

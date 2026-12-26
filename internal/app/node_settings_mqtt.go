@@ -25,7 +25,7 @@ func (s *NodeSettingsService) LoadMQTTSettings(ctx context.Context, target NodeS
 		Username:             mqtt.GetUsername(),
 		Password:             mqtt.GetPassword(),
 		EncryptionEnabled:    mqtt.GetEncryptionEnabled(),
-		JSONEnabled:          mqtt.GetJsonEnabled(), //nolint:staticcheck // Preserve legacy settings from older firmware.
+		JSONEnabled:          mqtt.GetJsonEnabled(), //nolint:staticcheck // Firmware below 2.8 still uses the setting.
 		TLSEnabled:           mqtt.GetTlsEnabled(),
 		Root:                 mqtt.GetRoot(),
 		ProxyToClientEnabled: mqtt.GetProxyToClientEnabled(),
@@ -48,7 +48,7 @@ func (s *NodeSettingsService) SaveMQTTSettings(ctx context.Context, target NodeS
 			mqtt.Username = settings.Username
 			mqtt.Password = settings.Password
 			mqtt.EncryptionEnabled = settings.EncryptionEnabled
-			mqtt.JsonEnabled = settings.JSONEnabled //nolint:staticcheck // Preserve legacy settings from older firmware.
+			mqtt.JsonEnabled = settings.JSONEnabled //nolint:staticcheck // Firmware below 2.8 still uses the setting.
 			mqtt.TlsEnabled = settings.TLSEnabled
 			mqtt.Root = settings.Root
 			mqtt.ProxyToClientEnabled = settings.ProxyToClientEnabled

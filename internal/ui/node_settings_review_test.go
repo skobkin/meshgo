@@ -283,14 +283,35 @@ func TestNodeMQTTSettingsPageKeepsMapReportingLevel(t *testing.T) {
 	}
 }
 
-func TestNodeMQTTSettingsPageNotesASetJSONFlag(t *testing.T) {
+func TestNodeMQTTSettingsPageKeepsASetJSONFlagEditable(t *testing.T) {
 	f := newCapabilitiesFixture(t, &nodeSettingsActionSpy{mqtt: app.NodeMQTTSettings{JSONEnabled: true}})
 	f.set(firmware("2.8.4"))
 	page := f.show(newNodeMQTTSettingsPage, "Reloaded MQTT settings from device.")
 
-	const label = "JSON output enabled (legacy, read-only)"
-	assertGated(t, page, label, "Removed in firmware 2.8.0")
-	if field, _ := gatedField[*widget.Check](t, page, label); !field.Checked {
-		t.Fatal("the node's value isn't shown")
+	field, _ := gatedField[*widget.Check](t, page, mqttJSONLabel)
+	// A mistaken click can be undone before the save.
+	for _, checked := range []bool{false, true} {
+		field.SetChecked(checked)
+		assertGated(t, page, mqttJSONLabel, "")
 	}
+	field.SetChecked(false)
+	fynetest.Tap(mustFindButtonByText(t, page, "Cancel"))
+	assertGated(t, page, mqttJSONLabel, "")
+	if !field.Checked {
+		t.Fatal("Cancel didn't restore the node's value")
+	}
+}
+
+func TestNodeMQTTSettingsPageKeepsAnUnsavedJSONFlagEditable(t *testing.T) {
+	f := newCapabilitiesFixture(t, &nodeSettingsActionSpy{})
+	page := f.show(newNodeMQTTSettingsPage, "Reloaded MQTT settings from device.")
+	field, _ := gatedField[*widget.Check](t, page, mqttJSONLabel)
+	field.SetChecked(true)
+
+	f.change(firmware("2.8.4"))
+	f.ui.runNext(t)
+	assertGated(t, page, mqttJSONLabel, "")
+
+	field.SetChecked(false)
+	assertGated(t, page, mqttJSONLabel, "Removed in firmware 2.8.0")
 }

@@ -68,7 +68,6 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 	passwordEntry.Password = true
 	encryptionEnabledBox := widget.NewCheck("", nil)
 	jsonEnabledBox := widget.NewCheck("", nil)
-	jsonEnabledBox.Disable()
 	tlsEnabledBox := widget.NewCheck("", nil)
 	rootEntry := widget.NewEntry()
 	rootEntry.Validator = nodeMQTTTextLenValidator("root topic", nodeMQTTRootMaxLen)
@@ -89,7 +88,7 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		widget.NewFormItem("Username", usernameEntry),
 		widget.NewFormItem("Password", passwordEntry),
 		widget.NewFormItem("Encryption enabled", encryptionEnabledBox),
-		widget.NewFormItem("JSON output enabled (legacy, read-only)", jsonEnabledField.content),
+		widget.NewFormItem("JSON output enabled", jsonEnabledField.content),
 		widget.NewFormItem("TLS enabled", tlsEnabledBox),
 		widget.NewFormItem("Root topic", rootEntry),
 		widget.NewFormItem("Proxy to client enabled", proxyToClientEnabledBox),
@@ -171,9 +170,11 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 	updateFieldAvailability := func() {
 		mu.Lock()
 		isSaving := saving
+		// A tick made before the firmware was known has to stay removable.
+		jsonSet := baseline.JSONEnabled || jsonEnabledBox.Checked
 		mu.Unlock()
 		capabilities := nodeCapabilitiesOf(dep)
-		jsonEnabledField.update(nodeFieldNote(capabilities, &generated.ModuleConfig_MQTTConfig{}, "json_enabled", false), true)
+		jsonEnabledField.update(nodeFieldNote(capabilities, &generated.ModuleConfig_MQTTConfig{}, "json_enabled", jsonSet), isSaving)
 
 		enforceTLS := nodeMQTTTLSRequired(addressEntry.Text, proxyToClientEnabledBox.Checked)
 		if enforceTLS && !tlsEnabledBox.Checked {
@@ -324,7 +325,7 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		next.Username = username
 		next.Password = password
 		next.EncryptionEnabled = encryptionEnabledBox.Checked
-		// JSON output was removed upstream. Preserve the loaded value for older firmware.
+		next.JSONEnabled = jsonEnabledBox.Checked
 		next.TLSEnabled = tlsEnabledBox.Checked
 		next.Root = root
 		next.ProxyToClientEnabled = proxyToClientEnabledBox.Checked
