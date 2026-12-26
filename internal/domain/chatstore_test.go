@@ -2,6 +2,7 @@ package domain
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -192,5 +193,31 @@ func TestChatStoreChatListSorted_KeepsOrderOfEqualTimes(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Fatalf("got order %v, want %v", got, want)
 		}
+	}
+}
+
+// Radio time has whole seconds, so a busy chat has many messages with one time.
+func TestChatStoreMessages_KeepsArrivalOrderOfEqualTimes(t *testing.T) {
+	store := NewChatStore()
+	const count, seconds = 100, 3
+	var want []string
+	for second := range seconds {
+		for i := second; i < count; i += seconds {
+			want = append(want, strconv.Itoa(i))
+		}
+	}
+	for i := range count {
+		store.AppendMessage(ChatMessage{
+			ChatKey: "channel:0", DeviceMessageID: strconv.Itoa(i), At: time.Unix(int64(1000+i%seconds), 0),
+		})
+	}
+
+	var got []string
+	for _, msg := range store.Messages("channel:0") {
+		got = append(got, msg.DeviceMessageID)
+	}
+
+	if !slices.Equal(got, want) {
+		t.Fatalf("expected the order %v, got %v", want, got)
 	}
 }

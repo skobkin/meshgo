@@ -3,6 +3,7 @@ package persistence
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -99,5 +100,35 @@ func TestMessageRepoDeleteByChat_RemovesOnlyTargetMessages(t *testing.T) {
 	}
 	if len(channelMessages) != 1 {
 		t.Fatalf("expected non-target messages to remain, got %d", len(channelMessages))
+	}
+}
+
+func TestMessageRepoListRecentByChat_KeepsArrivalOrderOfEqualTimes(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "app.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	repo := NewMessageRepo(db)
+	for _, id := range []string{"1", "2", "3", "4", "5"} {
+		if _, err := repo.Insert(ctx, domain.ChatMessage{
+			DeviceMessageID: id, ChatKey: "channel:0", Direction: domain.MessageDirectionIn, Body: id, At: time.Unix(1000, 0),
+		}); err != nil {
+			t.Fatalf("insert message: %v", err)
+		}
+	}
+
+	loaded, err := repo.ListRecentByChat(ctx, "channel:0", 3)
+	if err != nil {
+		t.Fatalf("load messages: %v", err)
+	}
+
+	var got []string
+	for _, msg := range loaded {
+		got = append(got, msg.DeviceMessageID)
+	}
+	if want := []string{"3", "4", "5"}; !slices.Equal(got, want) {
+		t.Fatalf("expected the latest messages %v, got %v", want, got)
 	}
 }

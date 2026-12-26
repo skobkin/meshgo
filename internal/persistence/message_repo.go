@@ -56,7 +56,7 @@ func (r *MessageRepo) ListRecentByChat(ctx context.Context, chatKey string, limi
 		SELECT local_id, chat_key, device_message_id, reply_to_device_message_id, emoji, direction, body, status, at, meta_json
 		FROM messages
 		WHERE chat_key = ?
-		ORDER BY at DESC
+		ORDER BY at DESC, local_id DESC
 		LIMIT ?
 	`, chatKey, limit)
 	if err != nil {

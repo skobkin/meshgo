@@ -307,7 +307,8 @@ func (s *ChatStore) Messages(chatKey string) []ChatMessage {
 	for i := range cloned {
 		cloned[i].ChatRevision = s.revisionLocked()
 	}
-	sort.Slice(cloned, func(i, j int) bool {
+	// Radio time has whole seconds, so messages of one second stay as they came.
+	sort.SliceStable(cloned, func(i, j int) bool {
 		return cloned[i].At.Before(cloned[j].At)
 	})
 
