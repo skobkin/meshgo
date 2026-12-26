@@ -23,6 +23,8 @@ type overviewEscape struct {
 type overviewEscapeLayer struct {
 	overlay fyne.CanvasObject
 	close   func()
+	// keys gets the other keys while the overlay is on top. It may be nil.
+	keys func(*fyne.KeyEvent)
 }
 
 // addOverviewEscape makes Escape close the dialog while its overlay is on top.
@@ -47,6 +49,18 @@ func addOverviewEscape(canvas fyne.Canvas, overlay fyne.CanvasObject, closeDialo
 			canvas.SetOnTypedKey(chain.previous)
 			chain.release()
 			delete(overviewEscapes, canvas)
+		}
+	}
+}
+
+// setOverviewKeys gives the keys which nothing is focused for to an overlay
+// added by addOverviewEscape.
+func setOverviewKeys(canvas fyne.Canvas, overlay fyne.CanvasObject, keys func(*fyne.KeyEvent)) {
+	if chain := overviewEscapes[canvas]; chain != nil {
+		for _, layer := range chain.layers {
+			if layer.overlay == overlay {
+				layer.keys = keys
+			}
 		}
 	}
 }
@@ -134,6 +148,13 @@ func (c *overviewEscape) typedKey(event *fyne.KeyEvent) {
 				c.press.take()
 
 				return
+			}
+		}
+	} else {
+		top := c.canvas.Overlays().Top()
+		for _, layer := range c.layers {
+			if layer.overlay == top && layer.keys != nil {
+				layer.keys(event)
 			}
 		}
 	}

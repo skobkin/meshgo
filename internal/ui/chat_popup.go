@@ -26,6 +26,12 @@ type chatPopupControls struct {
 	// SetPadding sets the room inside the face, which is compact by default.
 	// The content adds none of its own then.
 	SetPadding func(padding float32)
+	// ScrollBy moves content which is higher than the canvas.
+	ScrollBy func(dy float32)
+	// SetKeys gets the keys while nothing is focused.
+	SetKeys func(func(*fyne.KeyEvent))
+	// Resize fits the pop-up to content which has changed.
+	Resize func()
 }
 
 // openChatPopup shows content below or above the anchor, inside the canvas. It
@@ -51,9 +57,17 @@ func openChatPopup(
 
 		return p.close
 	}
+	var keys func(*fyne.KeyEvent)
 	content, first := build(chatPopupControls{
-		Close: p.close, Tooltips: p.tooltips,
+		SetKeys: func(typed func(*fyne.KeyEvent)) { keys = typed },
+		Resize:  p.fit,
+		Close:   p.close, Tooltips: p.tooltips,
 		SetPadding: func(padding float32) { p.padding = padding },
+		ScrollBy: func(dy float32) {
+			if p.frame != nil {
+				p.frame.scroll.ScrollToOffset(p.frame.scroll.Offset.AddXY(0, dy))
+			}
+		},
 	})
 	if p.done {
 		return p.close
@@ -62,6 +76,7 @@ func openChatPopup(
 	p.ExtendBaseWidget(p)
 	fyneCanvas.Overlays().Add(p)
 	p.removeEscape = addOverviewEscape(fyneCanvas, p, p.close)
+	setOverviewKeys(fyneCanvas, p, keys)
 	if takeFocus && first != nil {
 		fyneCanvas.Focus(first)
 	}
@@ -83,6 +98,8 @@ type chatPopup struct {
 	removeEscape func()
 	done         bool
 	padding      float32
+	// placedOn is the canvas size for which the face was given its place.
+	placedOn fyne.Size
 }
 
 var (
@@ -135,6 +152,22 @@ func (p *chatPopup) closeAbove() {
 	}
 }
 
+// fit sizes the face to content which has changed.
+func (p *chatPopup) fit() {
+	if p.done || p.frame == nil {
+		return
+	}
+	p.place(p.Size())
+	p.frame.Refresh()
+}
+
+// wantedSize is that of the content, or less on a canvas too small for it.
+func (p *chatPopup) wantedSize(size fyne.Size) fyne.Size {
+	edge := theme.Padding()
+
+	return p.frame.MinSize().Min(size.SubtractWidthHeight(2*edge, 2*edge)).Max(fyne.Size{})
+}
+
 // place puts the face beside the bubble of the anchor if there is room, else
 // below the anchor, or above it if only there is room. A canvas too small for the content gets a smaller face, which scrolls.
 func (p *chatPopup) place(size fyne.Size) {
@@ -142,7 +175,16 @@ func (p *chatPopup) place(size fyne.Size) {
 		return
 	}
 	edge := theme.Padding()
-	want := p.frame.MinSize().Min(size.SubtractWidthHeight(2*edge, 2*edge)).Max(fyne.Size{})
+	want := p.wantedSize(size)
+	// Placed on this canvas already, only the content has changed: the face
+	// stays where it is, as far as the canvas allows.
+	if p.placedOn == size {
+		p.frame.Resize(want)
+		p.frame.Move(reactionPickerPosition(p.frame.Position(), want, size))
+
+		return
+	}
+	p.placedOn = size
 	anchor := p.anchor.Position.Subtract(p.Position())
 	below := anchor.Y + p.anchor.Size.Height + edge
 	above := anchor.Y - want.Height - edge

@@ -21,6 +21,13 @@ const chatMessageTooltipWidth float32 = 320
 
 const chatMessageTooltipUncertainText = "Delivery is uncertain."
 
+// The packet details tell of reactions in the same words.
+const (
+	chatReactionFailedText  = "Your reaction failed"
+	chatReactionPendingText = "Your reaction is pending"
+	chatReactionOwnText     = "Including you"
+)
+
 // chatMessageTooltipInsetX and Y are added to the bubble's own padding, which
 // is enough for a label but not for these texts.
 const (
@@ -198,13 +205,24 @@ func chatMessageMissingAck(reason string, direct bool) (string, bool) {
 	return "No acknowledgment" + from + " (" + code + ").", true
 }
 
+// chatMessageFailureReason is the reason of a failure as a sentence, empty if
+// none is recorded.
+func chatMessageFailureReason(reason string, direct bool) string {
+	if words, ok := chatMessageMissingAck(reason, direct); ok {
+		return words
+	}
+	if reason := compactWhitespace(reason); reason != "" {
+		return "Reason: " + strings.TrimSuffix(reason, ".") + "."
+	}
+
+	return ""
+}
+
 // chatMessageTooltipFailure is the reason of a failure and what it leaves open.
 func chatMessageTooltipFailure(reason string, direct bool) []chatMessageTooltipLine {
 	var lines []chatMessageTooltipLine
-	if words, ok := chatMessageMissingAck(reason, direct); ok {
+	if words := chatMessageFailureReason(reason, direct); words != "" {
 		lines = chatMessageTooltipWrapped(words)
-	} else if reason := compactWhitespace(reason); reason != "" {
-		lines = chatMessageTooltipWrapped("Reason: " + strings.TrimSuffix(reason, ".") + ".")
 	}
 	if chatMessageTooltipUncertain(reason) {
 		lines = append(lines, chatMessageTooltipColored(chatMessageTooltipUncertainText, widgets.WindowColorMuted, false))
@@ -251,11 +269,11 @@ func chatMessageTooltipChip(data chatMessageData, emoji string, attempt bool) []
 	reaction := data.Reactions[index]
 	if attempt {
 		if reaction.Attempt.Status == domain.MessageStatusFailed {
-			return append([]chatMessageTooltipLine{chatMessageTooltipColored("Your reaction failed", widgets.WindowColorBad, true)},
+			return append([]chatMessageTooltipLine{chatMessageTooltipColored(chatReactionFailedText, widgets.WindowColorBad, true)},
 				chatMessageTooltipFailure(reaction.Attempt.Reason, domain.IsDMKey(data.Message.ChatKey))...)
 		}
 
-		lines := []chatMessageTooltipLine{chatMessageTooltipColored("Your reaction is pending", widgets.WindowColorText, true)}
+		lines := []chatMessageTooltipLine{chatMessageTooltipColored(chatReactionPendingText, widgets.WindowColorText, true)}
 		for line := range strings.SplitSeq(messageStatusPendingTooltipText, "\n") {
 			lines = append(lines, chatMessageTooltipPlain(line))
 		}
@@ -280,7 +298,7 @@ func chatMessageTooltipChip(data chatMessageData, emoji string, attempt bool) []
 		lines = append(lines, chatMessageTooltipPlain(compactWhitespace(voter.Name)))
 	}
 	if reaction.Own {
-		lines = append(lines, chatMessageTooltipColored("Including you", widgets.WindowColorMuted, false))
+		lines = append(lines, chatMessageTooltipColored(chatReactionOwnText, widgets.WindowColorMuted, false))
 	}
 
 	return lines

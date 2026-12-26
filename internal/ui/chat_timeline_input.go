@@ -178,7 +178,8 @@ func (t *chatTimeline) clickable(data chatMessageData, area chatRowArea) bool {
 		return data.Actions.NodeInfo
 	case chatRowQuote:
 		return data.Actions.ShowOriginal && data.Quote != nil
-	case chatRowIndicator:
+	// The status of an own message is where the indicator of an incoming one is.
+	case chatRowIndicator, chatRowStatus:
 		return data.Actions.Details
 	default:
 		return false
@@ -362,7 +363,7 @@ func (t *chatTimeline) Tapped(event *fyne.PointEvent) {
 		}
 	case chatRowQuote:
 		t.ShowOriginal(data.Quote.Target)
-	case chatRowIndicator:
+	case chatRowIndicator, chatRowStatus:
 		if t.events.Details != nil {
 			t.events.Details(data, anchor, false)
 		}

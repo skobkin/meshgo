@@ -82,7 +82,7 @@ const (
 	chatRowSender    // opens the node overview
 	chatRowQuote     // jumps to the original
 	chatRowIndicator // transport and signal; opens the packet details
-	chatRowStatus
+	chatRowStatus    // of an own message; opens the packet details
 	chatRowTime
 	chatRowReaction // a chip of voters; only shows who they are
 	chatRowAttempt  // a chip of our pending or failed reaction

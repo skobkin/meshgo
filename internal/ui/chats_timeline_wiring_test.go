@@ -681,3 +681,34 @@ func tapMenuItem(t *testing.T, menu fyne.CanvasObject) {
 	}
 	t.Fatal("no menu item")
 }
+
+func TestChatsTabStatusOpensThePacketDetails(t *testing.T) {
+	h := newMovesTestTab(t, movesTabOptions{})
+	message := incomingMessage("channel:0", "own", "mine", time.Now().Add(time.Hour))
+	message.Direction, message.Status = domain.MessageDirectionOut, domain.MessageStatusAcked
+	h.add(t, message)
+	timeline := timelineOf(h.tab)
+	at := messagePoint(t, h.tab, "mine", chatRowStatus)
+	tooltips := h.tab.(*chatsTabWidget).content.Objects[1]
+
+	timeline.MouseMoved(&desktop.MouseEvent{PointEvent: fyne.PointEvent{Position: at}})
+	if timeline.Cursor() != desktop.PointerCursor || tooltipText(tooltips) == "" {
+		t.Fatalf("expected a clickable status with its tooltip, got %q", tooltipText(tooltips))
+	}
+	timeline.MouseDown(&desktop.MouseEvent{PointEvent: fyne.PointEvent{Position: at}, Button: desktop.MouseButtonPrimary})
+	timeline.Tapped(&fyne.PointEvent{Position: at})
+
+	overlay := h.window.Canvas().Overlays().Top()
+	if h.parts().popup == nil || overlay == nil {
+		t.Fatal("expected the packet details")
+	}
+	found := false
+	for _, object := range fynetest.LaidOutObjects(overlay) {
+		if text, ok := object.(*themedText); ok && text.Text == chatMessageDetailsTitle {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("expected the packet details")
+	}
+}

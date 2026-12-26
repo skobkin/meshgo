@@ -568,6 +568,7 @@ func (t *chatsTab) drawOpenChat() {
 		t.metas = chatMetaCache{}
 	}
 	t.closeStalePopup()
+	t.refreshDetails()
 	t.ensureReplyShortcut()
 }
 
@@ -635,6 +636,9 @@ type chatTabPopup struct {
 	close func()
 	// picker is closed by the send gate too.
 	picker bool
+	// update is set for the packet details, which show the message of key.
+	key    chatRowKey
+	update func(chatMessageData)
 	// chatKey and revision name the chat of the message, removed tells that its
 	// channel was gone already.
 	chatKey  string
@@ -712,9 +716,31 @@ func (t *chatsTab) openDetails(data chatMessageData, at chatAnchor, byKeyboard b
 	if bubble, ok := t.timeline.bubbleAnchor(data.Key); ok {
 		at.Beside = &chatBubbleSide{Position: bubble.Position, Size: bubble.Size, Left: data.outgoing()}
 	}
+	var update func(chatMessageData)
 	t.openPopup(data, func(fyneCanvas fyne.Canvas, closed func()) func() {
-		return chatMessageDetailsOpen(fyneCanvas, at, byKeyboard, data, closed)
+		closeDetails, show := chatMessageDetailsOpen(fyneCanvas, at, byKeyboard, data, closed)
+		update = show
+
+		return closeDetails
 	})
+	if t.popup != nil {
+		t.popup.key, t.popup.update = data.Key, update
+	}
+}
+
+// refreshDetails keeps open packet details to what their message is now.
+func (t *chatsTab) refreshDetails() {
+	p := t.popup
+	if p == nil || p.update == nil {
+		return
+	}
+	i := slices.IndexFunc(t.messages, func(m chatMessageData) bool { return m.Key == p.key })
+	if i < 0 {
+		t.closePopup()
+
+		return
+	}
+	p.update(t.messages[i])
 }
 
 func (t *chatsTab) showSenderInfo(data chatMessageData) {
@@ -1126,6 +1152,7 @@ func (t *chatsTab) refreshNodeLabels() {
 	t.timeline.Update(t.messages)
 	t.drawChats()
 	t.refreshReplyIndicator()
+	t.refreshDetails()
 }
 
 // nodeKnownChanged reports whether a sender has come to have a node overview, or
