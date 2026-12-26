@@ -4,6 +4,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/driver/desktop"
 
+	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/resources"
 )
 
@@ -16,7 +17,7 @@ func configureSystemTray(fyApp fyne.App, window fyne.Window, initialVariant fyne
 	}
 
 	setTrayIcon = func(variant fyne.ThemeVariant) {
-		desk.SetSystemTrayIcon(resources.TrayIconResource(variant))
+		desk.SetSystemTrayIcon(resources.TrayIconResource(config.DefaultApplicationIcon, variant))
 	}
 	setTrayIcon(initialVariant)
 	// SetSystemTrayWindow (Fyne 2.7+) makes a left-click on the tray icon show

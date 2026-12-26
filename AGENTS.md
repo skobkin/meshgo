@@ -8,7 +8,7 @@
 - `internal/radio`, `internal/transport`, `internal/connectors`: protocol decode, transport, and bus topics.
 - `internal/domain`: in-memory stores/models and sync orchestration.
 - `internal/persistence`: SQLite schema, migrations, repositories, writer queue.
-- `internal/resources/tray`: packaged icon assets.
+- `internal/resources`: embedded icons and logo.
 - `internal/radio/meshtasticpb`: generated protobuf bindings used by codec logic.
 
 ## Build, Test, and Development Commands
@@ -18,6 +18,12 @@
 - `go run ./cmd/gui`: start the desktop app.
 - `go run ./cmd/debug --host <node-ip> --no-subscribe`: run one-shot initial config/debug flow.
 - `go run ./cmd/debug --host <node-ip> --listen-for 30s`: subscribe for a bounded session.
+
+## Adding an App Icon
+- Put `app-{dark,light}.svg`, `tray-{dark,light}.svg` and `launcher.svg` into `internal/resources/ui/app_icons/<id>/`.
+- Run `sh internal/resources/outline-icons.sh internal/resources/ui/app_icons/<id>` (needs Inkscape): Fyne doesn't scale `stroke-width` with the viewBox, so strokes must be converted to filled outlines.
+- Add one constant and one table line in `internal/config/application_icon.go`.
+- Extend the list in `TestApplicationIcons_Table`: it pins the order on purpose.
 
 ## Windows Icon Regeneration
 - Source icon: `internal/resources/ui/light/icon_64.png`.

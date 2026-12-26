@@ -1,14 +1,26 @@
 package main
 
 import (
+	"bytes"
 	"reflect"
 	"testing"
 
 	"fyne.io/fyne/v2"
+
+	"github.com/skobkin/meshgo/internal/config"
+	"github.com/skobkin/meshgo/internal/resources"
 )
 
 func TestAppMetadata(t *testing.T) {
 	got := appMetadata("1.2.3")
+	icon := got.Icon
+	if icon == nil || !bytes.Equal(icon.Content(), resources.LauncherIconSVG(config.DefaultApplicationIcon)) {
+		t.Fatalf("expected the default launcher icon, got %v", icon)
+	}
+	if icon.Name() != "resources/ui/app_icons/"+string(config.DefaultApplicationIcon)+"/launcher.svg" {
+		t.Fatalf("unexpected icon name %q", icon.Name())
+	}
+	got.Icon = nil
 	want := fyne.AppMetadata{
 		ID:         "meshgo",
 		Name:       "meshgo",

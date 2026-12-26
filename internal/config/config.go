@@ -66,6 +66,7 @@ type UIConfig struct {
 	MapViewport      MapViewportConfig  `json:"map_viewport"`
 	MapDisplay       MapDisplayConfig   `json:"map_display"`
 	Notifications    NotificationConfig `json:"notifications"`
+	ApplicationIcon  ApplicationIcon    `json:"application_icon"`
 }
 
 // MessagingConfig stores outgoing-message UI preferences.
@@ -167,6 +168,7 @@ func Default() AppConfig {
 					UpdateAvailable:  true,
 				},
 			},
+			ApplicationIcon: DefaultApplicationIcon,
 		},
 	}
 }
@@ -215,6 +217,7 @@ func (c *AppConfig) FillMissingDefaults() {
 	c.UI.Autostart.Mode = normalizeAutostartMode(c.UI.Autostart.Mode)
 	c.UI.MapViewport = normalizeMapViewport(c.UI.MapViewport)
 	c.UI.MapDisplay = normalizeMapDisplay(c.UI.MapDisplay)
+	c.UI.ApplicationIcon = NormalizeApplicationIcon(c.UI.ApplicationIcon)
 	c.Persistence.HistoryLimits = normalizeHistoryLimitsConfig(c.Persistence.HistoryLimits)
 }
 

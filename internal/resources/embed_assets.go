@@ -148,15 +148,3 @@ var uiLightSpeakerMute []byte
 
 //go:embed ui/light/badge_primary.svg
 var uiLightBadgePrimary []byte
-
-//go:embed ui/dark/icon_32.png
-var uiDarkIcon32 []byte
-
-//go:embed ui/dark/icon_64.png
-var uiDarkIcon64 []byte
-
-//go:embed ui/light/icon_32.png
-var uiLightIcon32 []byte
-
-//go:embed ui/light/icon_64.png
-var uiLightIcon64 []byte

@@ -8,6 +8,7 @@ import (
 	fyneapp "fyne.io/fyne/v2/app"
 
 	"github.com/skobkin/meshgo/internal/app"
+	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/resources"
 )
 
@@ -30,7 +31,7 @@ var (
 
 func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err error) {
 	initialVariant := fyApp.Settings().ThemeVariant()
-	fyApp.SetIcon(resources.AppIconResource(initialVariant))
+	fyApp.SetIcon(resources.AppIconResource(config.DefaultApplicationIcon, initialVariant))
 	appLogger.Info(
 		"starting UI runtime",
 		"start_hidden", dep.Launch.StartHidden,

@@ -19,7 +19,9 @@ import (
 	"fyne.io/fyne/v2/dialog"
 
 	"github.com/skobkin/meshgo/internal/app"
+	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/platform"
+	"github.com/skobkin/meshgo/internal/resources"
 	"github.com/skobkin/meshgo/internal/ui"
 )
 
@@ -54,10 +56,15 @@ func main() {
 // The fyneDo migration is safe to declare because goroutines only access the UI
 // through fyne.Do. With it on, fyne.DoAndWait on the UI thread deadlocks.
 func appMetadata(version string) fyne.AppMetadata {
+	// Fyne caches rendered images by name.
+	iconName := "resources/ui/app_icons/" + string(config.DefaultApplicationIcon) + "/launcher.svg"
+
 	return fyne.AppMetadata{
-		ID:         app.Name,
-		Name:       app.Name,
-		Version:    version,
+		ID:      app.Name,
+		Name:    app.Name,
+		Version: version,
+		// For the dialogs shown before the config is loaded.
+		Icon:       fyne.NewStaticResource(iconName, resources.LauncherIconSVG(config.DefaultApplicationIcon)),
 		Migrations: map[string]bool{"fyneDo": true},
 	}
 }

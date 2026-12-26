@@ -3,6 +3,7 @@ package ui
 import (
 	"fyne.io/fyne/v2"
 
+	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/resources"
 )
 
@@ -54,7 +55,7 @@ func (r *themeRuntime) BindSettings() {
 
 func (r *themeRuntime) Apply(variant fyne.ThemeVariant) {
 	appLogger.Debug("applying theme resources", "theme", variant)
-	r.fyApp.SetIcon(resources.AppIconResource(variant))
+	r.fyApp.SetIcon(resources.AppIconResource(config.DefaultApplicationIcon, variant))
 	r.setTrayIcon(variant)
 	r.sidebar.applyTheme(variant)
 	if r.updateIndicator != nil {
