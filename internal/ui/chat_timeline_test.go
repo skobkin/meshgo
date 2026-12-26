@@ -63,7 +63,7 @@ func newTimelineFixture(t *testing.T) *timelineFixture {
 
 			return 24 + 20*float32(len(wrapChatText(data.Message.Body, width*0.8, 14, fyne.TextStyle{})))
 		},
-	})
+	}, chatTimelineEvents{}, nil)
 	f.window = fynetest.NewTempWindow(t, f.timeline)
 	f.window.SetPadded(false)
 	f.window.Resize(fyne.NewSize(600, 500))
@@ -89,7 +89,8 @@ func (f *timelineFixture) top(t *testing.T) (chatRowKey, float32) {
 	offset := f.timeline.scroll.Offset.Y
 	for _, object := range f.timeline.body.Objects {
 		row := object.(*fakeChatRow)
-		if y := row.Position().Y; y <= offset && y+row.Size().Height+chatRowGap > offset {
+		// Above the first message is only its gap.
+		if y := row.Position().Y; (y <= offset || offset < chatRowGap) && y+row.Size().Height+chatRowGap > offset {
 			return row.key, y - offset
 		}
 	}
@@ -113,7 +114,7 @@ func (f *timelineFixture) assertFilled(t *testing.T) {
 	}
 	bottom := last.Position().Y + last.Size().Height
 	if f.timeline.AtEnd() {
-		if d := bottom - (offset + height); d > 0.5 || d < -0.5 {
+		if d := bottom + chatRowGap - (offset + height); d > 0.5 || d < -0.5 {
 			t.Fatalf("expected the last row at the bottom, off by %v", d)
 		}
 	} else if bottom+chatRowGap < offset+height {
@@ -179,7 +180,7 @@ func TestChatTimelineKeepsPosition(t *testing.T) {
 		t.Helper()
 		f.assertFilled(t)
 		gotKey, gotY := f.top(t)
-		if gotKey != key || gotY != y {
+		if gotKey != key || gotY < y-0.01 || gotY > y+0.01 {
 			t.Fatalf("after %s: expected %s at %v, got %s at %v", change, key, y, gotKey, gotY)
 		}
 	}
@@ -234,11 +235,14 @@ func TestChatTimelineKeepsItsPlaceWhenTheAnchorGoes(t *testing.T) {
 	key, _ := f.top(t)
 	at := f.timeline.index(key)
 
+	next := messages[at+1].Key
+	y := f.timeline.shown[next].view.Position().Y - f.timeline.scroll.Offset.Y
+
 	f.timeline.Update(append(append([]chatMessageData(nil), messages[:at]...), messages[at+1:]...))
 
 	f.assertFilled(t)
-	if got, y := f.top(t); got != messages[at+1].Key || y != 0 {
-		t.Fatalf("expected the next message at the top, got %s at %v", got, y)
+	if got := f.timeline.shown[next].view.Position().Y - f.timeline.scroll.Offset.Y; got < y-0.01 || got > y+0.01 {
+		t.Fatalf("expected the next message to stay at %v, got %v", y, got)
 	}
 }
 
@@ -287,14 +291,6 @@ func TestChatTimelineScrolling(t *testing.T) {
 	}
 }
 
-// nextTop is where the message after the top one starts, from the view's top.
-func (f *timelineFixture) nextTop(t *testing.T) float32 {
-	t.Helper()
-	key, y := f.top(t)
-
-	return y + f.timeline.shown[key].view.Size().Height + chatRowGap
-}
-
 func TestChatTimelineStaysInTheTopRowWhenItsHeightChanges(t *testing.T) {
 	f := newTimelineFixture(t)
 	f.window.Resize(fyne.NewSize(350, 500))
@@ -323,14 +319,15 @@ func TestChatTimelineStaysInTheTopRowWhenItsHeightChanges(t *testing.T) {
 		t.Fatalf("expected %s at %v again, got %s at %v", key, y, got, gotY)
 	}
 
-	// The next message stays in view when the top one gets short.
+	// The next message stays where it is when the top one gets short.
+	next := func() float32 { return f.timeline.tops[f.timeline.index("151")] - f.timeline.scroll.Offset.Y }
+	before := next()
 	shorter := slices.Clone(messages)
 	shorter[50].Message.Body = "short"
 	f.timeline.Update(shorter)
 	f.assertFilled(t)
-	got, _ := f.top(t)
-	if next := f.nextTop(t); got != key || next < 0 || next > chatRowGap {
-		t.Fatalf("expected %s to end at the top, got %s and the next at %v", key, got, next)
+	if got := next(); got < before-0.01 || got > before+0.01 {
+		t.Fatalf("expected the next message to stay at %v, got %v", before, got)
 	}
 }
 

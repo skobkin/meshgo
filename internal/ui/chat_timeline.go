@@ -3,12 +3,15 @@ package ui
 import (
 	"slices"
 	"sort"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+
+	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
 const (
@@ -25,17 +28,31 @@ const (
 // derives the scroll offset from that. So remeasuring, resizing, new and deleted
 // messages don't shift what is read.
 //
+// An update keeps the first message which starts in view where it is, so that
+// what changes above it, also in a row cut by the top edge, moves nothing below.
+//
 // Only rows in view are measured and have a widget. The others are estimated,
-// with their last measured height if they have one.
+// with their last measured height if they have one. A day separator is an item
+// of its own above the first message of a day. The anchor is always a message.
+//
+// Events are called last, when the state is settled, so a handler may open,
+// update or jump.
 type chatTimeline struct {
 	widget.BaseWidget
 
 	rows   chatRowKind
 	scroll *container.Scroll
 	body   *fyne.Container
+	// surface is the scroll in a theme without the scroll shadows.
+	surface *container.ThemeOverride
+	wheel   *chatTimelineWheel
 
 	messages []chatMessageData
-	// tops[i] is the top of row i; the last entry is the height of all rows.
+	// dayStart[i] is set if a day separator stands above message i.
+	dayStart []bool
+	// tops[i] is the top of message i, below its separator; the last entry is
+	// the height of the content. A gap stands before the first and after the
+	// last item.
 	tops    []float32
 	heights map[chatRowKey]*chatRowHeight
 	// estimate stands for rows never measured. It stays the same until the
@@ -46,7 +63,8 @@ type chatTimeline struct {
 
 	atEnd  bool
 	anchor chatRowKey
-	// delta is how far the view starts below the anchor's top.
+	// delta is how far the view starts below the anchor's top. It is negative if
+	// the view starts above it.
 	delta float32
 
 	shown   map[chatRowKey]*chatShownRow
@@ -56,6 +74,50 @@ type chatTimeline struct {
 	viewed float32
 	// placing is set while the timeline moves the scroll itself.
 	placing bool
+	// wasAtEnd and reported are atEnd as it was last settled and last told.
+	wasAtEnd, reported bool
+
+	events   chatTimelineEvents
+	tooltips *widgets.HoverTooltipManager
+
+	days     []*themedText
+	usedDays int
+	// dayTimes are those of the separators in view.
+	dayTimes             []time.Time
+	jumpLatest, jumpBack *chatButton
+
+	// pointer is relative to the timeline and counts while inside is set.
+	pointer  fyne.Position
+	inside   bool
+	hoverKey chatRowKey
+	press    *chatTimelinePart
+	tip      *chatTimelineTip
+
+	// active is the message of the keyboard. It is marked while the timeline is
+	// focused and was last used by keys, not by the pointer.
+	active                 chatRowKey
+	focused, marked, quiet bool
+	// armed is the key pressed on the timeline and not yet acted on. Repeats of
+	// a held key come without a KeyDown.
+	armed fyne.KeyName
+	// left ignores keys after Leave or Hide: under a pop-up the focus cannot be
+	// dropped and stays with the timeline.
+	left bool
+	// ignored is the held press if it is one to ignore.
+	ignored *chatTimelineIgnored
+
+	highlight    chatRowKey
+	highlightRun int
+	stopFade     func()
+	// back are the places to return to from jumps, the latest last.
+	back []chatTimelinePlace
+	// deaf is until when presses are ignored after a jump.
+	deaf time.Time
+
+	// modifiers reports the held keys, which key events don't carry.
+	modifiers func() fyne.KeyModifier
+	now       func() time.Time
+	after     func(time.Duration, func()) (stop func())
 }
 
 type chatTimelineLook struct {
@@ -77,17 +139,34 @@ type chatShownRow struct {
 	stale bool
 }
 
-func newChatTimeline(rows chatRowKind) *chatTimeline {
+// newChatTimeline makes an empty timeline. tooltips may be nil.
+//
+// The highlight of an original fades by a timer, which hands over to
+// scheduleOnUI. Tests of the tab which jump to a quote need useQueuedUI, which
+// replaces that.
+func newChatTimeline(
+	rows chatRowKind, events chatTimelineEvents, tooltips *widgets.HoverTooltipManager,
+) *chatTimeline {
 	t := &chatTimeline{
-		rows:    rows,
-		atEnd:   true,
-		heights: make(map[chatRowKey]*chatRowHeight),
-		shown:   make(map[chatRowKey]*chatShownRow),
-		tops:    []float32{0},
+		rows:      rows,
+		events:    events,
+		tooltips:  tooltips,
+		atEnd:     true,
+		wasAtEnd:  true,
+		reported:  true,
+		heights:   make(map[chatRowKey]*chatRowHeight),
+		shown:     make(map[chatRowKey]*chatShownRow),
+		tops:      []float32{0},
+		modifiers: nodesKeyModifiers,
+		now:       time.Now,
+		after:     chatTimelineAfter,
 	}
 	t.body = container.New(&chatTimelineBodyLayout{timeline: t})
 	t.scroll = container.NewVScroll(t.body)
 	t.scroll.OnScrolled = t.scrolled
+	t.surface = container.NewThemeOverride(t.scroll, chatTimelineTheme{})
+	t.wheel = newChatTimelineWheel(t)
+	t.newButtons()
 	t.ExtendBaseWidget(t)
 
 	return t
@@ -98,26 +177,82 @@ func (t *chatTimeline) Open(messages []chatMessageData) {
 	clear(t.heights)
 	t.estimate = 0
 	t.atEnd = true
-	t.messages = messages
+	t.active, t.back = "", nil
+	t.forgetPress()
+	t.unhighlight()
+	t.hideTip()
+	t.setMessages(messages)
 	t.recompute()
 	t.place()
+	t.settle(false)
 }
 
 // Update shows a new snapshot of the same chat. What was in view stays in view.
 func (t *chatTimeline) Update(messages []chatMessageData) {
 	before := t.messages
-	t.messages = messages
-	if !t.atEnd {
-		t.keepAnchor(before)
-	}
+	t.pinFirstStart(messages)
+	t.setMessages(messages)
+	t.keepKeys(before)
+	t.forgetHeights()
 	t.recompute()
 	t.place()
+	t.settle(false)
+}
+
+// firstStart is the first message which starts in view and passes keep, else
+// the one cut by the top edge. delta is that of the view from its top.
+func (t *chatTimeline) firstStart(keep func(chatRowKey) bool) (i int, delta float32, starts bool) {
+	offset := t.scroll.Offset.Y
+	first := t.rowAt(offset)
+	for i := first; i < len(t.messages) && t.tops[i] < offset+t.Size().Height; i++ {
+		if t.tops[i] >= offset-chatEndSlack && keep(t.messages[i].Key) {
+			return i, offset - t.tops[i], true
+		}
+	}
+
+	return first, offset - t.tops[first], false
+}
+
+// pinFirstStart anchors the view, before an update, to what stays in place.
+func (t *chatTimeline) pinFirstStart(next []chatMessageData) {
+	if t.atEnd || len(t.messages) == 0 || t.Size().Height <= 0 {
+		return
+	}
+	stays := func(key chatRowKey) bool {
+		return slices.ContainsFunc(next, func(m chatMessageData) bool { return m.Key == key })
+	}
+	if i, delta, starts := t.firstStart(stays); starts {
+		t.anchor, t.delta = t.messages[i].Key, delta
+	}
+}
+
+// forgetHeights drops those of removed messages.
+func (t *chatTimeline) forgetHeights() {
+	found := 0
+	for _, m := range t.messages {
+		if _, ok := t.heights[m.Key]; ok {
+			found++
+		}
+	}
+	// Mostly nothing is gone, which needs no new map.
+	if found == len(t.heights) {
+		return
+	}
+	kept := make(map[chatRowKey]*chatRowHeight, found)
+	for _, m := range t.messages {
+		if known, ok := t.heights[m.Key]; ok {
+			kept[m.Key] = known
+		}
+	}
+	t.heights = kept
 }
 
 // ScrollToEnd shows the newest message and follows the chat from then on.
 func (t *chatTimeline) ScrollToEnd() {
 	t.atEnd = true
+	t.back = nil
 	t.place()
+	t.settle(false)
 }
 
 // AtEnd reports whether the newest message is in view.
@@ -128,7 +263,104 @@ func (t *chatTimeline) AtEnd() bool {
 // SetSendBlocked disables React in the rows.
 func (t *chatTimeline) SetSendBlocked(blocked bool) {
 	t.blocked = blocked
-	t.place()
+	t.restate()
+	t.settle(false)
+}
+
+// settle follows every change of what is shown. pointerMoved is set if the
+// pointer caused it, which alone may open a tooltip.
+func (t *chatTimeline) settle(pointerMoved bool) {
+	if t.atEnd && !t.wasAtEnd {
+		t.back = nil
+	}
+	t.wasAtEnd = t.atEnd
+	// The keys need a message to start from, also after the old ones are gone.
+	if t.focused && t.active == "" && len(t.messages) > 0 && len(t.shown) > 0 {
+		t.activateInView(false)
+		t.restate()
+	}
+	t.keepShadowsOff()
+	t.placeButtons()
+	t.syncTip(pointerMoved)
+	if t.atEnd != t.reported {
+		t.reported = t.atEnd
+		if t.events.AtEndChanged != nil {
+			t.events.AtEndChanged(t.atEnd)
+		}
+	}
+}
+
+func (t *chatTimeline) setMessages(messages []chatMessageData) {
+	t.messages = messages
+	t.dayStart = chatTimelineDayStarts(messages)
+}
+
+// keepKeys moves what names a message to a neighbour if the message is gone.
+func (t *chatTimeline) keepKeys(before []chatMessageData) {
+	// Built only if something is gone, which is rare and the chat may be long.
+	var left map[chatRowKey]bool
+	survivor := func(key chatRowKey) (chatRowKey, bool) {
+		if t.index(key) >= 0 {
+			return key, true
+		}
+		if left == nil {
+			left = make(map[chatRowKey]bool, len(t.messages))
+			for _, m := range t.messages {
+				left[m.Key] = true
+			}
+		}
+
+		return chatTimelineSurvivor(before, left, key)
+	}
+	if !t.atEnd {
+		if key, ok := survivor(t.anchor); !ok {
+			t.atEnd = true
+		} else if key != t.anchor {
+			t.anchor, t.delta = key, 0
+		}
+	}
+	if t.active != "" {
+		t.active, _ = survivor(t.active)
+	}
+	places := t.back[:0]
+	for _, place := range t.back {
+		key, ok := survivor(place.key)
+		if !ok {
+			continue
+		}
+		if key != place.key {
+			place.key, place.delta, place.height = key, 0, 0
+		}
+		if place.active != "" {
+			place.active, _ = survivor(place.active)
+		}
+		places = append(places, place)
+	}
+	t.back = places
+	if len(t.messages) == 0 {
+		t.atEnd = true
+	}
+}
+
+// chatTimelineSurvivor is the message which takes the place of a gone one: the
+// next one of before which is left, else the previous one.
+func chatTimelineSurvivor(before []chatMessageData, left map[chatRowKey]bool, key chatRowKey) (chatRowKey, bool) {
+	at := slices.IndexFunc(before, func(m chatMessageData) bool { return m.Key == key })
+	if at < 0 {
+		return "", false
+	}
+	for _, old := range before[at+1:] {
+		if left[old.Key] {
+			return old.Key, true
+		}
+	}
+	for i := at - 1; i >= 0; i-- {
+		if left[before[i].Key] {
+			return before[i].Key, true
+		}
+	}
+
+	return "", false
 }
 
 func (t *chatTimeline) CreateRenderer() fyne.WidgetRenderer {
@@ -137,35 +369,6 @@ func (t *chatTimeline) CreateRenderer() fyne.WidgetRenderer {
 
 func (t *chatTimeline) index(key chatRowKey) int {
 	return slices.IndexFunc(t.messages, func(m chatMessageData) bool { return m.Key == key })
-}
-
-// keepAnchor moves the position to a neighbour if the anchor is gone.
-func (t *chatTimeline) keepAnchor(before []chatMessageData) {
-	if t.index(t.anchor) >= 0 {
-		return
-	}
-	at := slices.IndexFunc(before, func(m chatMessageData) bool { return m.Key == t.anchor })
-	if at >= 0 {
-		left := make(map[chatRowKey]bool, len(t.messages))
-		for _, m := range t.messages {
-			left[m.Key] = true
-		}
-		for _, old := range before[at+1:] {
-			if left[old.Key] {
-				t.anchor, t.delta = old.Key, 0
-
-				return
-			}
-		}
-		for i := at - 1; i >= 0; i-- {
-			if left[before[i].Key] {
-				t.anchor, t.delta = before[i].Key, 0
-
-				return
-			}
-		}
-	}
-	t.atEnd = true
 }
 
 func (t *chatTimeline) rowHeight(i int) float32 {
@@ -183,8 +386,9 @@ func (t *chatTimeline) rowHeight(i int) float32 {
 // thousands of messages of a long session.
 func (t *chatTimeline) recompute() {
 	t.tops = slices.Grow(t.tops[:0], len(t.messages)+1)
-	top := float32(0)
+	top := chatRowGap
 	for i := range t.messages {
+		top += t.lead(i)
 		t.tops = append(t.tops, top)
 		top += t.rowHeight(i) + chatRowGap
 	}
@@ -192,12 +396,40 @@ func (t *chatTimeline) recompute() {
 }
 
 func (t *chatTimeline) total() float32 {
-	return max(t.tops[len(t.tops)-1]-chatRowGap, 0)
+	if len(t.messages) == 0 {
+		return 0
+	}
+
+	return t.tops[len(t.tops)-1]
 }
 
-// rowAt is the row which has the content position y.
+// dayHeight is that of a day separator.
+func (t *chatTimeline) dayHeight() float32 {
+	return 2 * t.look.textSize
+}
+
+// headroom is how far above message i the view can start and still be its.
+func (t *chatTimeline) headroom(i int) float32 {
+	if i == 0 {
+		return t.lead(i) + chatRowGap
+	}
+
+	return t.lead(i)
+}
+
+// lead is the room above message i which its day separator takes.
+func (t *chatTimeline) lead(i int) float32 {
+	if i < len(t.dayStart) && t.dayStart[i] {
+		return t.dayHeight() + chatRowGap
+	}
+
+	return 0
+}
+
+// rowAt is the message which has the content position y, in its row, the gap
+// below it or its separator above.
 func (t *chatTimeline) rowAt(y float32) int {
-	i := sort.Search(len(t.messages), func(i int) bool { return t.tops[i+1] > y })
+	i := sort.Search(len(t.messages), func(i int) bool { return t.tops[i+1]-t.lead(i+1) > y })
 
 	return min(i, len(t.messages)-1)
 }
@@ -230,7 +462,7 @@ func (t *chatTimeline) measure(i int) bool {
 	if ok && !t.atEnd && data.Key == t.anchor {
 		// The view stays inside the anchor: at the same part of it if the row
 		// was laid out anew, else as far down as the row still goes.
-		if known.look != t.look {
+		if known.look != t.look && t.delta > 0 {
 			t.delta *= height / known.height
 		}
 		t.delta = min(t.delta, height)
@@ -256,7 +488,7 @@ func (t *chatTimeline) scrolled(position fyne.Position) {
 		i, delta := t.walk(t.rowAt(t.viewed), t.viewed, dy)
 		t.anchor, t.delta = t.messages[i].Key, delta
 	case y <= 0:
-		t.anchor, t.delta = t.messages[0].Key, 0
+		t.anchor, t.delta = t.messages[0].Key, -t.headroom(0)
 	case dy > 0 && y >= t.total()-height-chatEndSlack:
 		t.atEnd = true
 	default:
@@ -270,6 +502,8 @@ func (t *chatTimeline) scrolled(position fyne.Position) {
 		t.atEnd = true
 		t.arrange()
 	}
+	t.settle(false)
+	t.interacted()
 }
 
 // walk moves dy from the view at offset, whose top row is i. It goes row by row
@@ -278,13 +512,13 @@ func (t *chatTimeline) scrolled(position fyne.Position) {
 func (t *chatTimeline) walk(i int, offset, dy float32) (int, float32) {
 	delta := offset - t.tops[i] + dy
 	changed := false
-	for delta < 0 && i > 0 {
+	for delta < -t.lead(i) && i > 0 {
 		i--
 		changed = t.measure(i) || changed
-		delta += t.rowHeight(i) + chatRowGap
+		delta += t.rowHeight(i) + chatRowGap + t.lead(i+1)
 	}
 	for i < len(t.messages)-1 && delta >= t.rowHeight(i)+chatRowGap {
-		delta -= t.rowHeight(i) + chatRowGap
+		delta -= t.rowHeight(i) + chatRowGap + t.lead(i+1)
 		i++
 		changed = t.measure(i) || changed
 	}
@@ -292,7 +526,7 @@ func (t *chatTimeline) walk(i int, offset, dy float32) (int, float32) {
 		t.recompute()
 	}
 
-	return i, max(delta, 0)
+	return i, delta
 }
 
 // jump finds the position for an offset which is too far to walk to, as the
@@ -303,7 +537,9 @@ func (t *chatTimeline) jump(y float32) (int, float32) {
 	// A row seen for the first time gets the same part of its real height, so
 	// that dragging does not skip back.
 	if before := t.rowHeight(i); t.measure(i) {
-		delta *= t.rowHeight(i) / before
+		if delta > 0 {
+			delta *= t.rowHeight(i) / before
+		}
 		t.recompute()
 	}
 
@@ -313,9 +549,10 @@ func (t *chatTimeline) jump(y float32) (int, float32) {
 // place applies the position after a change which did not come from the scroll.
 func (t *chatTimeline) place() {
 	t.arrange()
+	placing := t.placing
 	t.placing = true
 	t.scroll.Refresh()
-	t.placing = false
+	t.placing = placing
 }
 
 // arrange measures what is in view, shows its rows and sets the offset.
@@ -328,6 +565,7 @@ func (t *chatTimeline) arrange() {
 	if look != t.look {
 		// The old heights stay as estimates, which are close.
 		t.look, t.estimate = look, 0
+		t.recompute()
 	}
 
 	first, end := 0, 0
@@ -366,10 +604,12 @@ func (t *chatTimeline) arrange() {
 		t.anchor, t.delta = t.messages[first].Key, offset-t.tops[first]
 	}
 
-	t.show(first, end, size.Width)
-	t.body.Resize(fyne.NewSize(size.Width, max(t.total(), size.Height)))
 	t.scroll.Offset = fyne.NewPos(0, offset)
 	t.viewed = offset
+	t.hoverKey = t.keyUnderPointer(offset)
+	t.show(first, end, size.Width)
+	t.markArea()
+	t.body.Resize(fyne.NewSize(size.Width, max(t.total(), size.Height)))
 	canvas.Refresh(t.body)
 }
 
@@ -386,9 +626,12 @@ func (t *chatTimeline) show(first, end int, width float32) {
 		}
 	}
 	objects := make([]fyne.CanvasObject, 0, end-first)
+	t.usedDays = 0
 	for i := first; i < end; i++ {
 		data := t.messages[i]
-		state := chatRowState{SendBlocked: t.blocked}
+		if t.dayStart[i] {
+			objects = append(objects, t.day(i, width))
+		}
 		row, ok := t.shown[data.Key]
 		if !ok {
 			row = &chatShownRow{}
@@ -399,6 +642,7 @@ func (t *chatTimeline) show(first, end int, width float32) {
 			}
 			t.shown[data.Key] = row
 		}
+		state := t.rowState(data.Key)
 		row.view.Move(fyne.NewPos(0, t.tops[i]))
 		row.view.Resize(fyne.NewSize(width, t.rowHeight(i)))
 		size := row.view.Size()
@@ -430,18 +674,22 @@ type chatTimelineRenderer struct {
 func (r *chatTimelineRenderer) Destroy() {}
 
 func (r *chatTimelineRenderer) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{r.timeline.scroll}
+	t := r.timeline
+
+	return []fyne.CanvasObject{t.surface, t.wheel, t.jumpBack, t.jumpLatest}
 }
 
 func (r *chatTimelineRenderer) MinSize() fyne.Size {
-	return r.timeline.scroll.MinSize()
+	return r.timeline.surface.MinSize()
 }
 
 func (r *chatTimelineRenderer) Layout(size fyne.Size) {
 	r.timeline.placing = true
-	r.timeline.scroll.Resize(size)
+	r.timeline.surface.Resize(size)
+	r.timeline.wheel.Resize(size)
 	r.timeline.placing = false
 	r.timeline.place()
+	r.timeline.settle(false)
 }
 
 // Refresh follows a theme change.
@@ -449,5 +697,13 @@ func (r *chatTimelineRenderer) Refresh() {
 	for _, row := range r.timeline.shown {
 		row.stale = true
 	}
+	// The tab refreshes what it shows again.
+	if r.timeline.Visible() {
+		r.timeline.left = false
+	}
+	r.timeline.refreshSurface()
+	r.timeline.jumpBack.Refresh()
+	r.timeline.jumpLatest.Refresh()
 	r.timeline.place()
+	r.timeline.settle(false)
 }

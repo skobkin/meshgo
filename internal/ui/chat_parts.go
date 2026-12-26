@@ -62,7 +62,7 @@ type chatRowView interface {
 // chatRowState is how the timeline wants a row drawn. The row shows the React,
 // Reply and More actions beside the bubble if it is Hovered or Active.
 type chatRowState struct {
-	// Hovered is set for the message under the pointer.
+	// Hovered is set for the message under the pointer, until a key is used.
 	Hovered bool
 	// Active marks the message which the focused timeline has chosen.
 	Active bool
@@ -124,10 +124,15 @@ type chatTimelineView interface {
 	// ShowOriginal jumps to the message and highlights it. It reports false if
 	// the message is not there.
 	ShowOriginal(key chatRowKey) bool
-	// ReplyTarget is the message Ctrl+R refers to: the hovered one, else the
-	// active one. The tab takes the latest eligible one without it.
+	// ReplyTarget is the message Ctrl+R refers to: the one which the pointer or
+	// the keys chose last, if it is in view. The tab takes the latest eligible
+	// one without it.
 	ReplyTarget() (chatMessageData, bool)
 	SetSendBlocked(blocked bool)
+	// Leave drops the focus, the hover, the tooltip and the target. The tab
+	// calls it when it is left, which does not hide the timeline itself. A tab
+	// which is shown again refreshes it.
+	Leave()
 }
 
 // chatTimelineEvents are called by the timeline for what the user does.
