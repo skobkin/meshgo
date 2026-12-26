@@ -85,3 +85,39 @@ func (h *closeTestTab) tapMenuItem(t *testing.T, label string) {
 	}
 	t.Fatalf("menu entry %q not found", label)
 }
+
+func composerOf(tab fyne.CanvasObject) *chatComposer { return chatsTabParts(tab).composer }
+
+func (h *closeTestTab) sendButton() *chatButton { return composerOf(h.tab).send }
+
+// noticeTexts are the notices shown above the composer.
+func noticeTexts(tab fyne.CanvasObject) []string {
+	parts := chatsTabParts(tab)
+	// A notice inside a hidden area is not shown.
+	if !parts.composerBox.Visible() || !parts.composerArea.Visible() {
+		return nil
+	}
+	var texts []string
+	for _, row := range parts.notices.shown {
+		texts = append(texts, row.text.text)
+	}
+
+	return texts
+}
+
+func (h *closeTestTab) replyShown() bool {
+	return h.composerShown() && composerOf(h.tab).Visible() && composerOf(h.tab).strip.Visible()
+}
+
+// pickerButton is the cell of an emoji in the open reaction picker.
+func pickerButton(t *testing.T, window fyne.Window, emoji string) *chatButton {
+	t.Helper()
+	for _, object := range fynetest.LaidOutObjects(window.Canvas().Overlays().Top()) {
+		if button, ok := object.(*chatButton); ok && button.label == "React with "+emoji {
+			return button
+		}
+	}
+	t.Fatalf("reaction %q not found", emoji)
+
+	return nil
+}

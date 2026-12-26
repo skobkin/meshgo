@@ -11,12 +11,12 @@ import (
 )
 
 // openReactionPicker computes an anchor on the message row and shows
-// the reaction picker pop-up. The user's selection is dispatched as a
+// the reaction picker. The user's selection is dispatched as a
 // reaction packet through the supplied sender.
 //
 // The anchor is the row's top-center (absolute), so the pop-up appears at
 // the top of the message regardless of where on the bubble the user
-// right-clicked. showReactionPicker shifts it to stay inside the canvas.
+// right-clicked. The picker stays inside the canvas.
 //
 // The function is a no-op (besides logging) if the message does not
 // satisfy canReactToMessage, the sender is nil, or the message has no
@@ -26,7 +26,7 @@ func openReactionPicker(
 	rowItem fyne.CanvasObject,
 	message domain.ChatMessage,
 	sender MessageSender,
-	setStatus func(text string, cause error),
+	failed func(text string, cause error),
 	logger *slog.Logger,
 ) {
 	if fyneCanvas == nil || sender == nil || !canReactToMessage(message) {
@@ -50,7 +50,7 @@ func openReactionPicker(
 		return
 	}
 
-	showReactionPicker(fyneCanvas, anchor, func(emoji string) {
+	openChatReactionPicker(fyneCanvas, chatAnchor{Position: anchor}, false, func(emoji string) {
 		opts := radio.TextSendOptions{
 			Emoji:                  1,
 			ReplyToDeviceMessageID: targetID,
@@ -63,8 +63,8 @@ func openReactionPicker(
 			if res.Err != nil {
 				fyne.Do(func() {
 					logger.Warn("reaction send failed", "chat_key", chatKey, "emoji", emoji, "target_message_id", targetID, "error", res.Err)
-					if setStatus != nil {
-						setStatus("Reaction failed: "+res.Err.Error(), res.Err)
+					if failed != nil {
+						failed("Reaction failed: "+res.Err.Error(), res.Err)
 					}
 				})
 
@@ -74,5 +74,5 @@ func openReactionPicker(
 				logger.Info("reaction sent", "chat_key", chatKey, "emoji", emoji, "target_message_id", targetID)
 			})
 		}()
-	})
+	}, nil)
 }

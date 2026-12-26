@@ -4,9 +4,7 @@ import (
 	"testing"
 
 	"fyne.io/fyne/v2"
-	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
-	"fyne.io/fyne/v2/widget"
 )
 
 func TestDefaultReactionEmojis_ListContract(t *testing.T) {
@@ -41,77 +39,6 @@ func TestDefaultReactionEmojis_ListContract(t *testing.T) {
 	}
 }
 
-func TestNewReactionPickerContent_TenButtons(t *testing.T) {
-	content := newReactionPickerContent(nil)
-
-	cont, ok := content.(*fyne.Container)
-	if !ok {
-		t.Fatalf("expected *fyne.Container, got %T", content)
-	}
-	if got, want := len(cont.Objects), len(defaultReactionEmojis); got != want {
-		t.Fatalf("expected %d children, got %d", want, got)
-	}
-	for i, child := range cont.Objects {
-		btn, ok := child.(*widget.Button)
-		if !ok {
-			t.Fatalf("child %d: expected *widget.Button, got %T", i, child)
-		}
-		if btn.Text != defaultReactionEmojis[i] {
-			t.Fatalf("child %d: expected text %q, got %q", i, defaultReactionEmojis[i], btn.Text)
-		}
-		if btn.Importance != widget.LowImportance {
-			t.Fatalf("child %d: expected LowImportance, got %v", i, btn.Importance)
-		}
-	}
-}
-
-func TestNewReactionPickerContent_InvokesCallbackWithEmoji(t *testing.T) {
-	var picked []string
-	content := newReactionPickerContent(func(emoji string) {
-		picked = append(picked, emoji)
-	})
-
-	cont, ok := content.(*fyne.Container)
-	if !ok {
-		t.Fatalf("expected *fyne.Container, got %T", content)
-	}
-
-	for i, child := range cont.Objects {
-		btn := child.(*widget.Button)
-		// Invoke the registered tap closure directly. This is the
-		// same callback Fyne dispatches for a real click.
-		btn.OnTapped()
-		if got := picked[len(picked)-1]; got != defaultReactionEmojis[i] {
-			t.Fatalf("button %d: expected callback to receive %q, got %q", i, defaultReactionEmojis[i], got)
-		}
-	}
-	if got, want := len(picked), len(defaultReactionEmojis); got != want {
-		t.Fatalf("expected %d picks, got %d", want, got)
-	}
-}
-
-func TestNewReactionPickerContent_NilCallback(t *testing.T) {
-	// Constructing the picker with a nil callback must not panic, and
-	// tapping a button afterwards must be a no-op.
-	content := newReactionPickerContent(nil)
-	cont := content.(*fyne.Container)
-	for _, child := range cont.Objects {
-		btn := child.(*widget.Button)
-		btn.OnTapped() // should not panic
-	}
-}
-
-func TestShowReactionPicker_NilCanvasIsNoOp(t *testing.T) {
-	// A nil canvas must not panic and must not invoke the callback.
-	called := false
-	showReactionPicker(nil, fyne.NewPos(0, 0), func(string) {
-		called = true
-	})
-	if called {
-		t.Fatalf("expected callback not to fire with nil canvas")
-	}
-}
-
 func TestReactionPickerPosition(t *testing.T) {
 	edge := theme.Padding()
 	canvasSize := fyne.NewSize(800, 600)
@@ -139,35 +66,5 @@ func TestReactionPickerPosition(t *testing.T) {
 				t.Fatalf("expected %v, got %v", tt.want, got)
 			}
 		})
-	}
-}
-
-func TestShowReactionPicker_StaysInsideCanvas(t *testing.T) {
-	if raceDetectorEnabled {
-		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
-	}
-	app := fynetest.NewApp()
-	defer app.Quit()
-	window := fynetest.NewTempWindow(t, widget.NewLabel("chat"))
-	window.Resize(fyne.NewSize(800, 600))
-	fyneCanvas := window.Canvas()
-
-	showReactionPicker(fyneCanvas, fyne.NewPos(790, 590), nil)
-
-	// The overlay is an internal Fyne container; its only object is the pop-up.
-	overlay, ok := fyneCanvas.Overlays().Top().(fyne.Widget)
-	if !ok {
-		t.Fatalf("expected an overlay widget, got %T", fyneCanvas.Overlays().Top())
-	}
-	popup, ok := fynetest.WidgetRenderer(overlay).Objects()[0].(*widget.PopUp)
-	if !ok {
-		t.Fatalf("expected the overlay to hold a *widget.PopUp")
-	}
-	pos, size, canvasSize := popup.Content.Position(), popup.Content.MinSize(), fyneCanvas.Size()
-	popupPos := popup.Position()
-	right := popupPos.X + pos.X + size.Width
-	bottom := popupPos.Y + pos.Y + size.Height
-	if right > canvasSize.Width || bottom > canvasSize.Height {
-		t.Fatalf("picker overflows canvas %v: right=%v bottom=%v", canvasSize, right, bottom)
 	}
 }

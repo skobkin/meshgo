@@ -113,19 +113,17 @@ func TestNodesTabColorsFollowTheTheme(t *testing.T) {
 
 	rgb := func(r, g, b uint8) color.NRGBA { return color.NRGBA{R: r, G: g, B: b, A: 0xff} }
 	type colors struct {
-		content, header, divider, selected, accent, field, button, hover, chat color.NRGBA
+		content, header, divider, selected, accent, field, button, hover color.NRGBA
 	}
 	dark := colors{
 		content: rgb(0x19, 0x1f, 0x27), header: rgb(0x20, 0x2a, 0x35), divider: rgb(0x30, 0x3e, 0x4e),
 		selected: rgb(0x1e, 0x30, 0x45), accent: rgb(0x79, 0xba, 0xff), field: rgb(0x14, 0x1a, 0x21),
 		button: rgb(0x20, 0x2a, 0x35), hover: rgb(0x20, 0x2a, 0x35),
-		chat: rgb(0x11, 0x17, 0x1f),
 	}
 	light := colors{
 		content: rgb(0xfc, 0xfd, 0xff), header: rgb(0xef, 0xf4, 0xfa), divider: rgb(0xcb, 0xd6, 0xe2),
 		selected: rgb(0xdc, 0xec, 0xff), accent: rgb(0x16, 0x5f, 0xa8), field: rgb(0xf3, 0xf6, 0xfb),
 		button: rgb(0xef, 0xf4, 0xfa), hover: rgb(0xe9, 0xf0, 0xf7),
-		chat: rgb(0xe8, 0xef, 0xf6),
 	}
 	steps := []struct {
 		variant fyne.ThemeVariant
@@ -196,12 +194,7 @@ func TestNodesTabColorsFollowTheTheme(t *testing.T) {
 			view.sidebar.SwitchTab(name)
 			shot = window.Canvas().Capture()
 			expect(name+" surface", 62, 33, want.content)
-			corner := want.content
-			if name == "Chats" {
-				// The tab has its own surface up to the edges.
-				corner = want.chat
-			}
-			expect(name+" surface corner", 998, 698, corner)
+			expect(name+" surface corner", 998, 698, want.content)
 		}
 		view.sidebar.SwitchTab("Nodes")
 		window.Canvas().Focus(list)

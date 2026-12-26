@@ -13,14 +13,12 @@ import (
 	"github.com/skobkin/meshgo/internal/radio"
 )
 
-const closeTestPlaceholder = "Type message (max 200 bytes)"
-
 type closeTestTab struct {
 	store    *domain.ChatStore
 	ui       *uiQueue
 	window   fyne.Window
 	tab      fyne.CanvasObject
-	entry    *widget.Entry
+	entry    *chatComposerEntry
 	requests chan string
 	selected []string
 }
@@ -64,7 +62,7 @@ func newCloseTestTab(t *testing.T, previousOnKey func(*fyne.KeyEvent)) *closeTes
 	h.window.SetContent(h.tab)
 	h.window.Resize(fyne.NewSize(900, 600))
 	ui.run()
-	h.entry = mustFindEntryByPlaceholder(t, h.tab, closeTestPlaceholder)
+	h.entry = composerOf(h.tab).entry
 	// Tapping the already open row does nothing, so go through the other chat.
 	h.tapChat(t, "Beta")
 	h.tapChat(t, "Alpha")
@@ -128,7 +126,7 @@ func (h *closeTestTab) assertClosedWithFocus(t *testing.T, want fyne.Focusable) 
 	if got := messages.Length(); got != 0 {
 		t.Fatalf("expected empty message list, got %d items", got)
 	}
-	if !h.entry.Disabled() || !mustFindButtonByText(t, h.tab, "Send").Disabled() {
+	if !h.entry.Disabled() || !h.sendButton().Disabled() {
 		t.Fatalf("expected composer to be disabled")
 	}
 	if focused := h.window.Canvas().Focused(); focused != want {
@@ -187,15 +185,14 @@ func TestChatsTabEscCancelsReplyFirst(t *testing.T) {
 	// "Reply" is the first item of the message context menu.
 	h.press(fyne.KeyDown)
 	h.press(fyne.KeyReturn)
-	reply := findLabelByPrefix(h.tab, "Replying to")
-	if reply == nil {
+	if !h.replyShown() {
 		t.Fatalf("expected an active reply")
 	}
 
 	h.press(fyne.KeyEscape)
 
-	if reply.Text != "" {
-		t.Fatalf("expected reply to be cancelled, got %q", reply.Text)
+	if h.replyShown() {
+		t.Fatalf("expected reply to be cancelled")
 	}
 	h.assertOpen(t)
 
@@ -290,7 +287,11 @@ func TestChatsTabEscIgnored(t *testing.T) {
 			}
 			tc.setup(h)
 
-			entry.TypedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
+			escape := &fyne.KeyEvent{Name: fyne.KeyEscape}
+			if keys, ok := entry.(desktop.Keyable); ok {
+				keys.KeyDown(escape)
+			}
+			entry.TypedKey(escape)
 			h.assertOpen(t)
 
 			h.window.Canvas().OnTypedKey()(&fyne.KeyEvent{Name: fyne.KeyEscape})

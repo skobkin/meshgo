@@ -37,7 +37,7 @@ func TestChatsTabOpeningTheOpenChatAgain(t *testing.T) {
 	}
 
 	h.requests <- "dm:!00000001"
-	h.ui.waitFor(t, func() bool { return h.focusedOn() == fyne.Focusable(h.parts().entry) })
+	h.ui.waitFor(t, func() bool { return h.focusedOn() == fyne.Focusable(h.entry) })
 	if len(h.selected) != selections {
 		t.Fatalf("expected a request for the open chat to save nothing, got %v", h.selected[selections:])
 	}
@@ -57,11 +57,11 @@ func TestChatsTabOpensFromTheListByKeyboard(t *testing.T) {
 				h.window.Canvas().Focused().TypedRune(' ')
 			}
 
-			if h.selected[len(h.selected)-1] != "ch:beta" || h.focusedOn() != fyne.Focusable(h.parts().entry) {
+			if h.selected[len(h.selected)-1] != "ch:beta" || h.focusedOn() != fyne.Focusable(h.entry) {
 				t.Fatalf("expected Beta to be open with the composer focused, saved %v", h.selected)
 			}
-			if h.parts().entry.Text != "" {
-				t.Fatalf("expected no space in the composer, got %q", h.parts().entry.Text)
+			if h.entry.Text != "" {
+				t.Fatalf("expected no space in the composer, got %q", h.entry.Text)
 			}
 		})
 	}
@@ -158,14 +158,14 @@ func TestChatsTabHints(t *testing.T) {
 
 func TestChatsTabRemovedChannelHasNoFocusedComposer(t *testing.T) {
 	h := newMovesTestTab(t, movesTabOptions{})
-	h.window.Canvas().Focus(h.parts().entry)
+	h.window.Canvas().Focus(h.entry)
 
 	h.removeAlpha(t)
 
 	if focused := h.focusedOn(); focused != nil {
 		t.Fatalf("expected the hidden composer to give up the focus, got %T", focused)
 	}
-	if h.parts().composerRow.Visible() || !h.noticeShown() {
+	if composerOf(h.tab).Visible() || !h.noticeShown() {
 		t.Fatalf("expected the notice in the place of the composer")
 	}
 }
@@ -202,7 +202,7 @@ func TestChatsTabDeletesFromTheHeader(t *testing.T) {
 
 	h.openMoreMenu()
 	h.tapMenuItem(t, "Delete history")
-	fynetest.Tap(mustFindLaidOutButton(t, h.window.Canvas().Overlays().Top(), "Yes"))
+	fynetest.Tap(mustFindYesButton(t, h.window.Canvas().Overlays().Top()))
 
 	if len(deleted) != 1 || !domain.IsRetiredKey(deleted[0]) {
 		t.Fatalf("expected the removed channel to be deleted, got %v", deleted)
@@ -469,12 +469,12 @@ func TestChatsTabCloseChatFromTheMenuDropsTheReply(t *testing.T) {
 
 	h.openMoreMenu()
 	h.tapMenuItem(t, "Close chat")
-	if h.parts().replyToDeviceMessageID != "" || h.parts().replyIndicator.Visible() {
+	if h.parts().replyToDeviceMessageID != "" || h.replyShown() {
 		t.Fatalf("expected closing to drop the reply")
 	}
 	h.tapChat(t, "Alpha")
 
-	if h.parts().replyToDeviceMessageID != "" || h.parts().replyIndicator.Visible() {
+	if h.parts().replyToDeviceMessageID != "" || h.replyShown() {
 		t.Fatalf("expected no reply in the reopened chat")
 	}
 }
@@ -506,7 +506,7 @@ func TestChatsTabOrder(t *testing.T) {
 	h := newCloseTestTab(t, nil)
 	p := h.parts()
 	list, messages := h.lists(t)
-	p.entry.SetText("x")
+	h.entry.SetText("x")
 	h.window.Canvas().Focus(list)
 
 	var order []string
@@ -515,7 +515,7 @@ func TestChatsTabOrder(t *testing.T) {
 		switch focused := h.focusedOn(); focused {
 		case fyne.Focusable(messages):
 			order = append(order, "messages")
-		case fyne.Focusable(p.entry):
+		case fyne.Focusable(h.entry):
 			order = append(order, "composer")
 		case fyne.Focusable(p.header.moreButton):
 			order = append(order, "header")
@@ -552,7 +552,7 @@ func TestChatsTabRemovedChannelNoticeReachesTheEdges(t *testing.T) {
 
 	h.removeAlpha(t)
 
-	if h.parts().composerInset.Visible() {
-		t.Fatalf("expected no room around the hidden composer")
+	if h.parts().composerArea.Visible() {
+		t.Fatalf("expected no room for the composer")
 	}
 }

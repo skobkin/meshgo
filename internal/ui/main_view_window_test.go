@@ -149,7 +149,7 @@ func TestMainViewCountTicksLeaveTheRestAlone(t *testing.T) {
 	})
 	ui.run()
 
-	entry := mustFindEscEntry(t, view.rightStack.Objects[0])
+	entry := composerOf(view.rightStack.Objects[0]).entry
 	window.Canvas().Focus(entry)
 	entry.SetText("draft")
 	record.shortcuts.TypedShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyR, Modifier: fyne.KeyModifierControl})
@@ -161,16 +161,15 @@ func TestMainViewCountTicksLeaveTheRestAlone(t *testing.T) {
 		focused                       fyne.Focusable
 		focusRequests                 int
 	}
-	// Found once: walking the objects lays them out anew, which can move the list.
-	reply := findLabelByPrefix(view.rightStack, "Replying to")
-	if reply == nil {
+	reply := composerOf(view.rightStack.Objects[0]).strip
+	if !reply.Visible() {
 		t.Fatal("no reply is set")
 	}
 	list.ScrollToOffset(100)
 	look := func() seen {
 		return seen{
 			title: window.Title(), settings: view.connStatusPresenter.statusLabel.Text,
-			draft: entry.Text, reply: reply.Text, offset: list.GetScrollOffset(), size: list.Size(),
+			draft: entry.Text, reply: reply.reply.Text, offset: list.GetScrollOffset(), size: list.Size(),
 			focused: window.Canvas().Focused(), focusRequests: record.focusRequests,
 		}
 	}
@@ -247,7 +246,7 @@ func TestMainViewOverviewFromTheHeaderReturnsFocus(t *testing.T) {
 	localID := windowTestLocalID
 	view, list, window := newLongChatView(t, withLocalNode(&localID))
 	canvas := window.Canvas()
-	entry := mustFindEscEntry(t, view.rightStack.Objects[0])
+	entry := composerOf(view.rightStack.Objects[0]).entry
 	list.ScrollToOffset(100)
 
 	closeOverview := func() {
@@ -293,7 +292,7 @@ func TestMainViewOpensNoOverviewOfANodeWhichIsNotLocalAnymore(t *testing.T) {
 	localID := windowTestLocalID
 	view, _, window := newLongChatView(t, withLocalNode(&localID))
 	canvas := window.Canvas()
-	entry := mustFindEscEntry(t, view.rightStack.Objects[0])
+	entry := composerOf(view.rightStack.Objects[0]).entry
 
 	// The header hasn't heard of the other radio yet.
 	localID = "!000000ff"

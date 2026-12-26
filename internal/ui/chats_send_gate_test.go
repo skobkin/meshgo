@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -87,22 +88,10 @@ func newGateTestTab(t *testing.T) *gateTestTab {
 	h.window.SetContent(h.tab)
 	h.window.Resize(fyne.NewSize(900, 600))
 	ui.run()
-	h.entry = mustFindEntryByPlaceholder(t, h.tab, closeTestPlaceholder)
-	h.window.Canvas().Focus(mustFindEscEntry(t, h.tab))
+	h.entry = composerOf(h.tab).entry
+	h.window.Canvas().Focus(h.entry)
 
 	return h
-}
-
-func mustFindEscEntry(t *testing.T, root fyne.CanvasObject) *escEntry {
-	t.Helper()
-	for _, object := range fynetest.LaidOutObjects(root) {
-		if entry, ok := object.(*escEntry); ok {
-			return entry
-		}
-	}
-	t.Fatalf("message entry not found")
-
-	return nil
 }
 
 func (h *gateTestTab) ready() {
@@ -113,52 +102,40 @@ func (h *gateTestTab) loading() {
 	h.gate.SetDownload(busmsg.DownloadStatus{Stage: busmsg.DownloadStageConfig})
 }
 
-func (h *gateTestTab) sendButton(t *testing.T) *widget.Button {
-	t.Helper()
-
-	return mustFindButtonByText(t, h.tab, "Send")
-}
-
-// status is the text of the line below the messages.
-func (h *gateTestTab) status(t *testing.T) string {
-	t.Helper()
-
-	return mustFindSendStatus(t, h.tab).Text
-}
-
-// mustFindSendStatus finds the status line, the only label aligned to the end.
-func mustFindSendStatus(t *testing.T, root fyne.CanvasObject) *widget.Label {
-	t.Helper()
-	for _, object := range fynetest.LaidOutObjects(root) {
-		if label, ok := object.(*widget.Label); ok && label.Alignment == fyne.TextAlignTrailing {
-			return label
-		}
+// paused is the reason by which the header tells that sending is blocked.
+func (h *closeTestTab) paused() string {
+	header := chatsTabParts(h.tab).header
+	if !header.pausedButton.Visible() {
+		return ""
 	}
-	t.Fatalf("send status label not found")
 
-	return nil
+	return header.state.PausedReason
 }
 
 func (h *gateTestTab) assertBlocked(t *testing.T, reason string) {
 	t.Helper()
-	if !h.sendButton(t).Disabled() {
+	if !h.sendButton().Disabled() || composerOf(h.tab).state.CanSend {
 		t.Fatalf("expected Send to be disabled")
 	}
 	if h.entry.Disabled() {
 		t.Fatalf("expected the entry to stay enabled")
 	}
-	if got := h.status(t); got != reason {
+	if got := h.paused(); got != reason {
 		t.Fatalf("expected the reason %q, got %q", reason, got)
 	}
 }
 
 func (h *gateTestTab) assertOpenForSending(t *testing.T) {
 	t.Helper()
-	if h.sendButton(t).Disabled() || h.entry.Disabled() {
+	// The button stays disabled for an empty text.
+	if !composerOf(h.tab).state.CanSend || h.entry.Disabled() {
 		t.Fatalf("expected the composer to be enabled")
 	}
-	if got := h.status(t); got != "" {
-		t.Fatalf("expected no status, got %q", got)
+	if got := h.paused(); got != "" {
+		t.Fatalf("expected no pause, got %q", got)
+	}
+	if got := noticeTexts(h.tab); len(got) != 0 {
+		t.Fatalf("expected no notice, got %v", got)
 	}
 }
 
@@ -232,18 +209,10 @@ func (h *gateTestTab) menu(t *testing.T, body string) map[string]*fyne.MenuItem 
 // pickReaction taps an emoji of the open reaction picker.
 func pickReaction(t *testing.T, window fyne.Window, emoji string) {
 	t.Helper()
-	overlay := window.Canvas().Overlays().Top()
-	if overlay == nil {
+	if window.Canvas().Overlays().Top() == nil {
 		t.Fatalf("expected the reaction picker")
 	}
-	for _, object := range fynetest.LaidOutObjects(overlay) {
-		if button, ok := object.(*widget.Button); ok && button.Text == emoji {
-			fynetest.Tap(button)
-
-			return
-		}
-	}
-	t.Fatalf("reaction %q not found", emoji)
+	fynetest.Tap(pickerButton(t, window, emoji))
 }
 
 func TestChatsTabKeepsTheDraftWhileSendingIsBlocked(t *testing.T) {
@@ -255,7 +224,10 @@ func TestChatsTabKeepsTheDraftWhileSendingIsBlocked(t *testing.T) {
 	h.press(fyne.KeyReturn)
 
 	h.assertBlocked(t, gateLoadingReason)
-	if h.entry.Text != "draft" || findLabelByPrefix(h.tab, "Replying to") == nil {
+	if got := noticeTexts(h.tab); len(got) != 0 {
+		t.Fatalf("expected a pause to raise no notice, got %v", got)
+	}
+	if h.entry.Text != "draft" || !h.replyShown() {
 		t.Fatalf("expected the draft and the reply to be kept")
 	}
 	if h.window.Canvas().Focused() == nil {
@@ -320,7 +292,7 @@ func TestChatsTabReasonIsOnlyForChatsWhichCanBeSentTo(t *testing.T) {
 
 	h.tapChat(t, "Gone")
 
-	if got := h.status(t); got != "" {
+	if got := h.paused(); got != "" || len(noticeTexts(h.tab)) != 0 {
 		t.Fatalf("expected no reason for a removed channel, got %q", got)
 	}
 	if !h.noticeShown() || !h.entry.Disabled() {
@@ -330,28 +302,28 @@ func TestChatsTabReasonIsOnlyForChatsWhichCanBeSentTo(t *testing.T) {
 	h.tapChat(t, "Alpha")
 	h.press(fyne.KeyEscape)
 
-	if got := h.status(t); got != "" {
+	if got := h.paused(); got != "" || len(noticeTexts(h.tab)) != 0 {
 		t.Fatalf("expected no reason without an open chat, got %q", got)
 	}
-	if !h.entry.Disabled() || !h.sendButton(t).Disabled() {
+	if !h.entry.Disabled() || !h.sendButton().Disabled() {
 		t.Fatalf("expected the composer to be disabled without an open chat")
 	}
 }
 
-// A failure which arrives while sending is blocked waits for the gate to open,
-// unless it only told that the channel list was not there.
+// A failure is a notice of its own chat, also while sending is blocked, unless
+// it only told that the channel list was not there.
 func TestChatsTabFailureAndTheSendGate(t *testing.T) {
 	unknown := fmt.Errorf("send: %w", radio.ErrChannelsUnknown)
 	tests := []struct {
 		name     string
 		reaction bool
 		err      error
-		want     string
+		want     []string
 	}{
 		{name: "message refused without channels", err: unknown},
-		{name: "message failed", err: errors.New("boom"), want: "Send failed: boom"},
+		{name: "message failed", err: errors.New("boom"), want: []string{"Send failed: boom"}},
 		{name: "reaction refused without channels", reaction: true, err: unknown},
-		{name: "reaction failed", reaction: true, err: errors.New("boom"), want: "Reaction failed: boom"},
+		{name: "reaction failed", reaction: true, err: errors.New("boom"), want: []string{"Reaction failed: boom"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -370,38 +342,48 @@ func TestChatsTabFailureAndTheSendGate(t *testing.T) {
 				h.press(fyne.KeyReturn)
 				send = h.awaitSend(t)
 				h.loading()
-				if !h.entry.Disabled() || !h.sendButton(t).Disabled() {
+				if !h.entry.Disabled() || !h.sendButton().Disabled() {
 					t.Fatalf("expected the composer to be disabled while sending")
 				}
 				h.ready()
-				if !h.entry.Disabled() || !h.sendButton(t).Disabled() {
+				if !h.entry.Disabled() || !h.sendButton().Disabled() {
 					t.Fatalf("expected the gate not to enable a composer which is sending")
 				}
 				h.loading()
 			}
+			h.ui.run()
 
 			send.result <- radio.SendResult{Err: tc.err}
+			h.ui.runNext(t)
 
-			// A direct chat shows the text which the reason hides.
 			h.tapChat(t, "Bob")
-			h.ui.waitFor(t, func() bool { return strings.Contains(h.status(t), tc.err.Error()) })
+			if got := noticeTexts(h.tab); len(got) != 0 {
+				t.Fatalf("expected no notice in another chat, got %v", got)
+			}
 			h.tapChat(t, "Alpha")
 			h.assertBlocked(t, gateLoadingReason)
+			if got := noticeTexts(h.tab); !slices.Equal(got, tc.want) {
+				t.Fatalf("expected the notices %v while blocked, got %v", tc.want, got)
+			}
 
 			h.ready()
 
-			if got := h.status(t); got != tc.want {
-				t.Fatalf("expected the status %q, got %q", tc.want, got)
+			if got := noticeTexts(h.tab); !slices.Equal(got, tc.want) {
+				t.Fatalf("expected the notices %v, got %v", tc.want, got)
 			}
-			if h.sendButton(t).Disabled() {
+			if !composerOf(h.tab).state.CanSend {
 				t.Fatalf("expected Send to be enabled")
+			}
+			// The message cases still have their draft.
+			if !tc.reaction && h.sendButton().Disabled() {
+				t.Fatalf("expected the Send button to be enabled")
 			}
 		})
 	}
 }
 
-// The chat which the failure belongs to stays open, so nothing but the status
-// line itself keeps the reason on screen.
+// The chat which the failure belongs to stays open, so nothing but the pause
+// shows beside the notice.
 func TestChatsTabLateFailureDoesNotReplaceTheReason(t *testing.T) {
 	h := newGateTestTab(t)
 	h.ready()
@@ -415,8 +397,12 @@ func TestChatsTabLateFailureDoesNotReplaceTheReason(t *testing.T) {
 	h.ui.runNext(t)
 
 	h.assertBlocked(t, gateLoadingReason)
+	want := []string{"Reaction failed: boom"}
+	if got := noticeTexts(h.tab); !slices.Equal(got, want) {
+		t.Fatalf("expected %v beside the reason, got %v", want, got)
+	}
 	h.ready()
-	if got := h.status(t); got != "Reaction failed: boom" {
-		t.Fatalf("expected the failure to have been kept, got %q", got)
+	if got := noticeTexts(h.tab); !slices.Equal(got, want) {
+		t.Fatalf("expected the failure to have been kept, got %v", got)
 	}
 }

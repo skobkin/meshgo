@@ -19,6 +19,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	meshapp "github.com/skobkin/meshgo/internal/app"
+	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio"
 	busmsg "github.com/skobkin/meshgo/internal/radio/busmsg"
@@ -46,6 +47,8 @@ type movesTestTab struct {
 	selectedAt []uint64
 	// sendErr is what every send is answered with.
 	sendErr error
+	// hold, if set, is where the answer to a send comes from.
+	hold chan radio.SendResult
 }
 
 // setChannels plays a new channel list of the node into the store.
@@ -127,6 +130,8 @@ type movesTabOptions struct {
 	// beforeBuild changes the store after the saved chat was read.
 	beforeBuild  func(*movesTestTab)
 	openRequests chan string
+	nodeName     func(string) string
+	messageBus   bus.MessageBus
 }
 
 // newMovesTestTab builds the tab with channel "Alpha" open in slot 0 and "Beta"
@@ -164,6 +169,9 @@ func newMovesTestTab(t *testing.T, options movesTabOptions) *movesTestTab {
 			result := make(chan radio.SendResult, 1)
 			result <- radio.SendResult{Err: h.sendErr}
 			h.sent <- sentText{chatKey: chatKey, opts: opts}
+			if h.hold != nil {
+				return h.hold
+			}
 
 			return result
 		}),
@@ -175,11 +183,13 @@ func newMovesTestTab(t *testing.T, options movesTabOptions) *movesTestTab {
 		},
 		OnDeleteChat:   deleteChat,
 		OnShareChannel: options.share,
+		NodeName:       options.nodeName,
+		Bus:            options.messageBus,
 	})
 	h.window.SetContent(h.tab)
 	h.window.Resize(fyne.NewSize(900, 600))
 	h.ui.run()
-	h.entry = mustFindEntryByPlaceholder(t, h.tab, closeTestPlaceholder)
+	h.entry = composerOf(h.tab).entry
 
 	return h
 }
@@ -217,15 +227,15 @@ func (h *movesTestTab) messageRow(t *testing.T, body string) *chatMessageRowItem
 	return nil
 }
 
-// mustFindLaidOutButton also looks inside pop-ups and dialogs.
-func mustFindLaidOutButton(t *testing.T, root fyne.CanvasObject, text string) *widget.Button {
+// mustFindYesButton is the confirmation of the open dialog.
+func mustFindYesButton(t *testing.T, root fyne.CanvasObject) *widget.Button {
 	t.Helper()
 	for _, object := range fynetest.LaidOutObjects(root) {
-		if button, ok := object.(*widget.Button); ok && button.Text == text {
+		if button, ok := object.(*widget.Button); ok && button.Text == "Yes" {
 			return button
 		}
 	}
-	t.Fatalf("button %q not found", text)
+	t.Fatalf("no Yes button")
 
 	return nil
 }
@@ -242,7 +252,7 @@ func (h *movesTestTab) replyTo(t *testing.T, body string) {
 	t.Helper()
 	h.messageRow(t, body).TappedSecondary(&fyne.PointEvent{})
 	h.chooseMenuItem(1)
-	if findLabelByPrefix(h.tab, "Replying to") == nil {
+	if !h.replyShown() {
 		t.Fatalf("expected an active reply")
 	}
 }
@@ -262,7 +272,7 @@ func (h *movesTestTab) awaitSent(t *testing.T) sentText {
 func (h *movesTestTab) send(t *testing.T, text string) sentText {
 	t.Helper()
 	h.entry.SetText(text)
-	fynetest.Tap(mustFindButtonByText(t, h.tab, "Send"))
+	fynetest.Tap(h.sendButton())
 
 	return h.awaitSent(t)
 }
@@ -286,7 +296,7 @@ func TestChatsTabOpenChatFollowsSwap(t *testing.T) {
 	if h.entry.Text != "draft" {
 		t.Fatalf("expected draft to be kept, got %q", h.entry.Text)
 	}
-	if findLabelByPrefix(h.tab, "Replying to") == nil {
+	if !h.replyShown() {
 		t.Fatalf("expected the reply target to follow")
 	}
 	// Beta was read before the move, so it has nothing new after it.
@@ -347,8 +357,7 @@ func TestChatsTabReactionPickerOpenDuringMove(t *testing.T) {
 	h.awaitMessage(t, "channel:1", "alpha again")
 	h.messageRow(t, "in alpha").TappedSecondary(&fyne.PointEvent{})
 	h.chooseMenuItem(2)
-	picker := h.window.Canvas().Overlays().Top()
-	button := mustFindLaidOutButton(t, picker, defaultReactionEmojis[0])
+	button := pickerButton(t, h.window, defaultReactionEmojis[0])
 
 	h.setChannels(testChannel{0, "Alpha"}, testChannel{1, "Beta"})
 	h.awaitMessage(t, "channel:0", "alpha once more")
@@ -358,7 +367,7 @@ func TestChatsTabReactionPickerOpenDuringMove(t *testing.T) {
 	if got.chatKey != "channel:1" || got.opts.ChatRevision != 1 {
 		t.Fatalf("expected the key and revision the picker was opened with, got %+v", got)
 	}
-	h.awaitStatus(t, "Reaction failed: "+channelsChangedError)
+	h.awaitNotice(t, "Reaction failed: "+channelsChangedError)
 }
 
 func TestChatsTabOpenChannelRemovedWithoutMessages(t *testing.T) {
@@ -394,7 +403,7 @@ func TestChatsTabOpenChannelRemoved(t *testing.T) {
 		t.Fatalf("expected no notice for a current channel")
 	}
 	h.replyShortcut(t)
-	if findLabelByPrefix(h.tab, "Replying to") == nil {
+	if !h.replyShown() {
 		t.Fatalf("expected the shortcut to reply")
 	}
 	h.entry.SetText("draft")
@@ -405,7 +414,7 @@ func TestChatsTabOpenChannelRemoved(t *testing.T) {
 	if got := drawnThemedText(h.parts().header.subtitle); got != "Removed channel" {
 		t.Fatalf("expected the chat to be labelled as removed, got %q", got)
 	}
-	if !h.entry.Disabled() || !mustFindButtonByText(t, h.tab, "Send").Disabled() {
+	if !h.entry.Disabled() || !h.sendButton().Disabled() {
 		t.Fatalf("expected composer to be disabled")
 	}
 	if h.entry.Text != "draft" {
@@ -413,7 +422,7 @@ func TestChatsTabOpenChannelRemoved(t *testing.T) {
 	}
 	// The reply stays out of sight, and no other one can be made.
 	h.replyShortcut(t)
-	if h.parts().replyIndicator.Visible() || h.parts().composerInset.Visible() {
+	if h.replyShown() || h.parts().composerArea.Visible() {
 		t.Fatalf("expected no reply to be shown in a removed channel")
 	}
 
@@ -425,7 +434,7 @@ func TestChatsTabOpenChannelRemoved(t *testing.T) {
 	if h.entry.Text != "draft" {
 		t.Fatalf("expected draft to be kept, got %q", h.entry.Text)
 	}
-	if h.parts().replyToDeviceMessageID != "1" || !h.parts().replyIndicator.Visible() {
+	if h.parts().replyToDeviceMessageID != "1" || !h.replyShown() {
 		t.Fatalf("expected the reply to be back")
 	}
 }
@@ -437,10 +446,10 @@ func TestChatsTabReplyFromMenuOpenedBeforeRemoval(t *testing.T) {
 	h.removeAlpha(t)
 	h.chooseMenuItem(1)
 
-	if findLabelByPrefix(h.tab, "Replying to") != nil {
+	if h.replyShown() {
 		t.Fatalf("expected no reply in a removed channel")
 	}
-	h.awaitStatus(t, "Reply unavailable for this message")
+	h.awaitNotice(t, "Reply unavailable for this message")
 }
 
 func TestChatsTabDeleteRemovedChannel(t *testing.T) {
@@ -468,7 +477,7 @@ func TestChatsTabDeleteRemovedChannel(t *testing.T) {
 	if !strings.Contains(text.String(), "removed channel Alpha") {
 		t.Fatalf("expected the confirmation to name the removed channel, got %q", text.String())
 	}
-	fynetest.Tap(mustFindLaidOutButton(t, dialog, "Yes"))
+	fynetest.Tap(mustFindYesButton(t, dialog))
 
 	if len(deleted) != 1 || !domain.IsRetiredKey(deleted[0]) {
 		t.Fatalf("expected the removed channel to be deleted, got %v", deleted)
@@ -490,7 +499,7 @@ func TestChatsTabDeleteIgnoredWhenChannelIsBack(t *testing.T) {
 
 	h.setChannels(testChannel{0, "Alpha"}, testChannel{1, "Beta"})
 	h.ui.waitFor(t, func() bool { return !h.noticeShown() })
-	fynetest.Tap(mustFindLaidOutButton(t, dialog, "Yes"))
+	fynetest.Tap(mustFindYesButton(t, dialog))
 
 	if len(deleted) != 0 {
 		t.Fatalf("expected nothing to be deleted, got %v", deleted)
@@ -701,21 +710,23 @@ func drawnText(object fyne.CanvasObject) string {
 	return drawn.String()
 }
 
-func (h *movesTestTab) awaitStatus(t *testing.T, want string) {
+// awaitNotice waits for a notice and checks that all of it is drawn.
+func (h *movesTestTab) awaitNotice(t *testing.T, want string) {
 	t.Helper()
-	var label *widget.Label
-	h.ui.waitFor(t, func() bool {
-		label = findLabelByPrefix(h.tab, want)
-
-		return label != nil
-	})
-	if got := drawnText(label); got != want {
-		t.Fatalf("expected %q to be drawn, got %q", want, got)
-	}
-	// The counter shares the row and must not be squeezed by the status.
-	counter := findLabelByPrefix(h.tab, fmt.Sprintf("%d/200 bytes", len(h.entry.Text)))
-	if counter == nil || drawnText(counter) != counter.Text {
-		t.Fatalf("expected the byte counter to stay readable")
+	h.ui.waitFor(t, func() bool { return slices.Contains(noticeTexts(h.tab), want) })
+	for _, row := range h.parts().notices.shown {
+		if row.text.text != want {
+			continue
+		}
+		var lines []string
+		walkRenderedObjects(row.text, func(object fyne.CanvasObject) {
+			if text, ok := object.(*canvas.Text); ok {
+				lines = append(lines, strings.TrimSpace(text.Text))
+			}
+		})
+		if got := strings.Join(lines, " "); got != want {
+			t.Fatalf("expected %q to be drawn, got %q", want, got)
+		}
 	}
 }
 
@@ -725,7 +736,7 @@ func TestChatsTabSendRefusalIsReadable(t *testing.T) {
 
 	h.send(t, "hello")
 
-	h.awaitStatus(t, "Send failed: "+channelsChangedError)
+	h.awaitNotice(t, "Send failed: "+channelsChangedError)
 	if h.entry.Text != "hello" {
 		t.Fatalf("expected the text to be kept, got %q", h.entry.Text)
 	}
@@ -799,7 +810,7 @@ func TestChatsTabDeleteConfirmedBeforeRedrawOfReturnedChannel(t *testing.T) {
 
 	// The channel is back in the store, but the tab has not redrawn yet.
 	h.setChannels(testChannel{0, "Alpha"}, testChannel{1, "Beta"})
-	fynetest.Tap(mustFindLaidOutButton(t, dialog, "Yes"))
+	fynetest.Tap(mustFindYesButton(t, dialog))
 	h.ui.waitFor(t, func() bool { return !h.noticeShown() })
 
 	if len(deleted) != 0 {
@@ -889,10 +900,10 @@ func TestChatsTabStartsBeforeSavedChatExists(t *testing.T) {
 	h.window.SetContent(h.tab)
 	h.window.Resize(fyne.NewSize(900, 600))
 	ui.run()
-	h.entry = mustFindEntryByPlaceholder(t, h.tab, closeTestPlaceholder)
+	h.entry = composerOf(h.tab).entry
 
 	// Nothing can be typed for a chat that is not there.
-	if !h.entry.Disabled() || !mustFindButtonByText(t, h.tab, "Send").Disabled() {
+	if !h.entry.Disabled() || !h.sendButton().Disabled() {
 		t.Fatalf("expected the composer to be disabled without chats")
 	}
 
@@ -929,9 +940,7 @@ func TestChatsTabResetAndNewChatInOneRedraw(t *testing.T) {
 }
 
 func (h *movesTestTab) composerFocused() bool {
-	focused, ok := h.window.Canvas().Focused().(*escEntry)
-
-	return ok && &focused.Entry == h.entry
+	return h.window.Canvas().Focused() == fyne.Focusable(h.entry)
 }
 
 // tapSend sends with the button, which leaves the composer without focus. The
@@ -940,7 +949,7 @@ func (h *movesTestTab) tapSend(t *testing.T) {
 	t.Helper()
 	h.entry.SetText("hello")
 	h.window.Canvas().Unfocus()
-	fynetest.Tap(mustFindButtonByText(t, h.tab, "Send"))
+	fynetest.Tap(h.sendButton())
 	h.awaitSent(t)
 }
 
@@ -1080,10 +1089,10 @@ func TestChatsTabRadioRefusalsFitTheDefaultWindow(t *testing.T) {
 			h.useDefaultWindow(t)
 			h.sendErr = refusal
 
-			// The widest byte counter leaves the status the least room.
+			// The widest byte counter.
 			h.send(t, strings.Repeat("0", maxTextMessageBytes))
 
-			h.awaitStatus(t, "Send failed: "+refusal.Error())
+			h.awaitNotice(t, "Send failed: "+refusal.Error())
 		})
 	}
 }

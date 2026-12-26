@@ -28,7 +28,7 @@ func TestMainViewAgreesWithTheServiceAfterEveryChange(t *testing.T) {
 
 	header := app.view.header
 	chats := app.view.rightStack.Objects[0]
-	send := mustFindButtonByText(t, chats, "Send")
+	composer := composerOf(chats)
 
 	check := func(step string, open bool) {
 		t.Helper()
@@ -42,7 +42,7 @@ func TestMainViewAgreesWithTheServiceAfterEveryChange(t *testing.T) {
 		if got := state.glyph == resources.UIIconConnected; got != open {
 			t.Fatalf("%s: expected a green check: %t", step, open)
 		}
-		if got := !send.Disabled(); got != open {
+		if got := composer.state.CanSend; got != open {
 			t.Fatalf("%s: expected Send to be enabled: %t", step, open)
 		}
 		if got := state.stage == "" && state.text == "Connected"; got != open {

@@ -1,4 +1,3 @@
-//nolint:unused // The tab of the later stages uses it.
 package ui
 
 import (
@@ -143,11 +142,15 @@ func (c *chatComposer) SetReply(reply *chatComposerReply) {
 }
 
 func (c *chatComposer) SetState(state chatComposerState) {
+	typed := c.state.CanType
 	c.state = state
 	if state.CanType {
 		c.entry.Enable()
 	} else {
-		c.unfocus(c.entry)
+		// Only once: the focus may have been put here since.
+		if typed {
+			c.unfocus(c.entry)
+		}
 		c.entry.Disable()
 	}
 	c.updateFrame()

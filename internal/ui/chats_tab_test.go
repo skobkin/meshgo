@@ -71,7 +71,7 @@ func TestChatsTabCompactCyrillicComposerBehavior(t *testing.T) {
 			enabled:     true,
 			wantBody:    "Aa3",
 			wantSend:    true,
-			wantCounter: "3/200 bytes",
+			wantCounter: "3 / 200 B",
 		},
 		{
 			name:        "oversized original accepted when effective body fits",
@@ -79,14 +79,14 @@ func TestChatsTabCompactCyrillicComposerBehavior(t *testing.T) {
 			enabled:     true,
 			wantBody:    strings.Repeat("A", 200),
 			wantSend:    true,
-			wantCounter: "200/200 bytes",
+			wantCounter: "200 / 200 B",
 		},
 		{
 			name:        "disabled optimization rejects oversized text",
 			input:       strings.Repeat("А", 101),
 			enabled:     false,
 			wantSend:    false,
-			wantCounter: "202/200 bytes",
+			wantCounter: "202 / 200 B",
 		},
 	}
 
@@ -115,13 +115,13 @@ func TestChatsTabCompactCyrillicComposerBehavior(t *testing.T) {
 			})
 			_ = fynetest.NewTempWindow(t, tab)
 			ui.run()
-			entry := mustFindEntryByPlaceholder(t, tab, "Type message (max 200 bytes)")
+			entry := composerOf(tab).entry
 			entry.SetText(tc.input)
-			if counter := findLabelByPrefix(tab, tc.wantCounter); counter == nil {
+			if counter := composerOf(tab).counter; !counter.Visible() || counter.Text != tc.wantCounter {
 				t.Fatalf("expected counter %q", tc.wantCounter)
 			}
 
-			fynetest.Tap(mustFindButtonByText(t, tab, "Send"))
+			fynetest.Tap(composerOf(tab).send)
 			select {
 			case got := <-sent:
 				if !tc.wantSend {
@@ -170,14 +170,14 @@ func TestChatsTabSendReadsCurrentCompactCyrillicPreference(t *testing.T) {
 	})
 	_ = fynetest.NewTempWindow(t, tab)
 	ui.run()
-	entry := mustFindEntryByPlaceholder(t, tab, "Type message (max 200 bytes)")
+	entry := composerOf(tab).entry
 	entry.SetText("А")
-	if counter := findLabelByPrefix(tab, "2/200 bytes"); counter == nil {
+	if counter := composerOf(tab).counter; !counter.Visible() || counter.Text != "2 / 200 B" {
 		t.Fatalf("expected disabled preference to count original bytes")
 	}
 
 	enabled = true
-	fynetest.Tap(mustFindButtonByText(t, tab, "Send"))
+	fynetest.Tap(composerOf(tab).send)
 
 	select {
 	case got := <-sent:
@@ -927,16 +927,14 @@ func TestChatsTabSendFailureShowsStatusAndKeepsEntryText(t *testing.T) {
 	_ = fynetest.NewTempWindow(t, tab)
 	ui.run()
 
-	entry := mustFindEntryByPlaceholder(t, tab, "Type message (max 200 bytes)")
-	sendButton := mustFindButtonByText(t, tab, "Send")
+	entry := composerOf(tab).entry
+	sendButton := composerOf(tab).send
 	entry.SetText("hello from test")
 
 	fynetest.Tap(sendButton)
 
 	ui.waitFor(t, func() bool {
-		label := findLabelByPrefix(tab, "Send failed: ")
-
-		return label != nil && strings.TrimSpace(label.Text) == "Send failed: send failed"
+		return slices.Equal(noticeTexts(tab), []string{"Send failed: send failed"})
 	})
 
 	var got string
@@ -981,17 +979,13 @@ func TestChatsTabSendSuccessClearsPreviousFailureStatus(t *testing.T) {
 	_ = fynetest.NewTempWindow(t, tab)
 	ui.run()
 
-	entry := mustFindEntryByPlaceholder(t, tab, "Type message (max 200 bytes)")
-	sendButton := mustFindButtonByText(t, tab, "Send")
+	entry := composerOf(tab).entry
+	sendButton := composerOf(tab).send
 	entry.SetText("first")
 	fynetest.Tap(sendButton)
 
-	var statusLabel *widget.Label
 	ui.waitFor(t, func() bool {
-		statusLabel = findLabelByPrefix(tab, "Send failed: ")
-
-		return statusLabel != nil &&
-			strings.TrimSpace(statusLabel.Text) == "Send failed: send failed" &&
+		return slices.Equal(noticeTexts(tab), []string{"Send failed: send failed"}) &&
 			!sendButton.Disabled() &&
 			!entry.Disabled()
 	})
@@ -1002,7 +996,7 @@ func TestChatsTabSendSuccessClearsPreviousFailureStatus(t *testing.T) {
 	fynetest.Tap(sendButton)
 
 	ui.waitFor(t, func() bool {
-		return statusLabel.Text == "" && entry.Text == ""
+		return len(noticeTexts(tab)) == 0 && entry.Text == ""
 	})
 }
 
@@ -1186,8 +1180,8 @@ func TestChatsTabStoreDeleteSelectedDMClearsSelectionAndDisablesComposer(t *test
 		store.DeleteChat("dm:!0000002a")
 	})
 
-	entry := mustFindEntryByPlaceholder(t, tab, "Type message (max 200 bytes)")
-	sendButton := mustFindButtonByText(t, tab, "Send")
+	entry := composerOf(tab).entry
+	sendButton := composerOf(tab).send
 	ui.waitFor(t, func() bool {
 		h := &closeTestTab{tab: tab}
 

@@ -1,0 +1,134 @@
+package ui
+
+import (
+	"cmp"
+	"errors"
+	"slices"
+
+	"github.com/skobkin/meshgo/internal/domain"
+	"github.com/skobkin/meshgo/internal/radio"
+)
+
+// chatNoticeEntry is a notice of one chat, which had the key at the revision.
+type chatNoticeEntry struct {
+	chatKey  string
+	revision uint64
+	kind     chatNoticeKind
+	text     string
+	cause    error
+}
+
+// chatNoticeBook keeps the notices of all chats, one of each kind for a chat.
+// Channels can move under them, so keys are compared after resolving them.
+type chatNoticeBook struct {
+	store   *domain.ChatStore
+	entries []chatNoticeEntry
+}
+
+func (b *chatNoticeBook) keyNow(chatKey string, revision uint64) string {
+	key, _ := b.store.ResolveChatKey(chatKey, revision)
+
+	return key
+}
+
+// put adds a notice in the place of an older one of its chat and kind.
+func (b *chatNoticeBook) put(entry chatNoticeEntry) {
+	b.remove(entry.chatKey, entry.revision, entry.kind)
+	b.entries = append(b.entries, entry)
+}
+
+func (b *chatNoticeBook) remove(chatKey string, revision uint64, kind chatNoticeKind) {
+	key := b.keyNow(chatKey, revision)
+	b.entries = slices.DeleteFunc(b.entries, func(e chatNoticeEntry) bool {
+		return e.kind == kind && b.keyNow(e.chatKey, e.revision) == key
+	})
+}
+
+// removeChat drops all notices of a chat.
+func (b *chatNoticeBook) removeChat(chatKey string) {
+	b.entries = slices.DeleteFunc(b.entries, func(e chatNoticeEntry) bool {
+		return b.keyNow(e.chatKey, e.revision) == chatKey
+	})
+}
+
+// of returns the notices of a chat, in the order of their kinds.
+func (b *chatNoticeBook) of(chatKey string, revision uint64) []chatNoticeEntry {
+	key := b.keyNow(chatKey, revision)
+	var found []chatNoticeEntry
+	for _, e := range b.entries {
+		if b.keyNow(e.chatKey, e.revision) == key {
+			found = append(found, e)
+		}
+	}
+	slices.SortFunc(found, func(x, y chatNoticeEntry) int { return cmp.Compare(x.kind, y.kind) })
+
+	return found
+}
+
+// prune drops the notices of deleted chats. A removed channel may come back.
+func (b *chatNoticeBook) prune() {
+	b.entries = slices.DeleteFunc(b.entries, func(e chatNoticeEntry) bool {
+		key := b.keyNow(e.chatKey, e.revision)
+		_, listed := b.store.ChatByKey(key)
+
+		return !listed && !domain.IsRetiredKey(key)
+	})
+}
+
+// dropOutdated drops the failures which only told that the channel list was not
+// there, for when it is.
+func (b *chatNoticeBook) dropOutdated() {
+	b.entries = slices.DeleteFunc(b.entries, func(e chatNoticeEntry) bool {
+		return errors.Is(e.cause, radio.ErrChannelsUnknown)
+	})
+}
+
+// addNotice is the one way to tell about a refused action of a chat.
+func (t *chatsTab) addNotice(entry chatNoticeEntry) {
+	// A failure can arrive after its chat was deleted.
+	key := t.book.keyNow(entry.chatKey, entry.revision)
+	if _, listed := t.opts.Store.ChatByKey(key); !listed && !domain.IsRetiredKey(key) {
+		return
+	}
+	t.book.put(entry)
+	t.renderNotices()
+	t.layoutComposer()
+}
+
+// openChatNotice is for a refusal of something done in the open chat.
+func (t *chatsTab) openChatNotice(text string) {
+	// A refusal does not take the place of a failure.
+	failed := slices.ContainsFunc(t.book.of(t.selectedKey, t.chatRevision), func(e chatNoticeEntry) bool {
+		return e.kind == chatNoticeMessage && e.cause != nil
+	})
+	if t.selectedKey != "" && !failed {
+		t.addNotice(chatNoticeEntry{
+			chatKey: t.selectedKey, revision: t.chatRevision, kind: chatNoticeMessage, text: text,
+		})
+	}
+}
+
+// renderNotices shows the notices of the open chat.
+func (t *chatsTab) renderNotices() {
+	var shown []chatNotice
+	if t.selectedKey != "" {
+		// "Send paused" already tells that the channel list is not there.
+		paused := t.opts.SendGate.Reason(t.selectedKey) != ""
+		for _, e := range t.book.of(t.selectedKey, t.chatRevision) {
+			if !paused || !errors.Is(e.cause, radio.ErrChannelsUnknown) {
+				shown = append(shown, chatNotice{Kind: e.kind, Text: e.text})
+			}
+		}
+	}
+	t.notices.SetNotices(shown)
+}
+
+func (t *chatsTab) dismissNotice(kind chatNoticeKind) {
+	t.book.remove(t.selectedKey, t.chatRevision, kind)
+	t.renderNotices()
+	t.layoutComposer()
+	// A button dismissed by keyboard goes away with the focus on it.
+	if fyneCanvas := canvasForObject(t.root); fyneCanvas != nil && fyneCanvas.Focused() == nil {
+		t.focusComposer()
+	}
+}

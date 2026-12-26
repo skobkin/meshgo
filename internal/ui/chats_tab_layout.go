@@ -45,8 +45,12 @@ func (w *chatsTabWidget) Hide() {
 	w.BaseWidget.Hide()
 }
 
-// OnShow is called by the sidebar. The times in the list may be from yesterday.
-func (w *chatsTabWidget) OnShow() { w.tab.list.Refresh() }
+// OnShow is called by the sidebar. The times in the list may be from yesterday,
+// and the setting which decides how bytes are counted may have changed.
+func (w *chatsTabWidget) OnShow() {
+	w.tab.list.Refresh()
+	w.tab.composer.Recount()
+}
 
 // chatSplit puts the chat list beside the open chat, with a line between them
 // which can be dragged. Fyne's split makes its pointer area as thin as its
@@ -183,40 +187,43 @@ func (g *chatSplitGrip) mark(hovered, dragging bool) {
 	}
 }
 
-// chatBackground is the surface behind the open chat.
-type chatBackground struct {
+// chatFill is a surface of a theme color.
+type chatFill struct {
 	widget.BaseWidget
+
+	colorName fyne.ThemeColorName
+	height    float32 // the smallest one
 }
 
-func newChatBackground() *chatBackground {
-	b := &chatBackground{}
-	b.ExtendBaseWidget(b)
+func newChatFill(colorName fyne.ThemeColorName, height float32) *chatFill {
+	f := &chatFill{colorName: colorName, height: height}
+	f.ExtendBaseWidget(f)
 
-	return b
+	return f
 }
 
-func (b *chatBackground) CreateRenderer() fyne.WidgetRenderer {
-	r := &chatBackgroundRenderer{surface: b, fill: canvas.NewRectangle(color.Transparent)}
+func (f *chatFill) CreateRenderer() fyne.WidgetRenderer {
+	r := &chatFillRenderer{surface: f, fill: canvas.NewRectangle(color.Transparent)}
 	r.Refresh()
 
 	return r
 }
 
-type chatBackgroundRenderer struct {
-	surface *chatBackground
+type chatFillRenderer struct {
+	surface *chatFill
 	fill    *canvas.Rectangle
 }
 
-func (r *chatBackgroundRenderer) Destroy() {}
+func (r *chatFillRenderer) Destroy() {}
 
-func (r *chatBackgroundRenderer) Objects() []fyne.CanvasObject { return []fyne.CanvasObject{r.fill} }
+func (r *chatFillRenderer) Objects() []fyne.CanvasObject { return []fyne.CanvasObject{r.fill} }
 
-func (r *chatBackgroundRenderer) MinSize() fyne.Size { return fyne.Size{} }
+func (r *chatFillRenderer) MinSize() fyne.Size { return fyne.NewSize(0, r.surface.height) }
 
-func (r *chatBackgroundRenderer) Layout(size fyne.Size) { r.fill.Resize(size) }
+func (r *chatFillRenderer) Layout(size fyne.Size) { r.fill.Resize(size) }
 
-func (r *chatBackgroundRenderer) Refresh() {
-	r.fill.FillColor = nodeThemeColor(r.surface.Theme(), widgets.ChatColorBackground)
+func (r *chatFillRenderer) Refresh() {
+	r.fill.FillColor = nodeThemeColor(r.surface.Theme(), r.surface.colorName)
 	r.fill.Refresh()
 }
 

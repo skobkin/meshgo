@@ -303,9 +303,9 @@ func TestMainViewReplyShortcutAfterShrinkingOverScrolledUpList(t *testing.T) {
 	hovered.MouseOut()
 	record.shortcuts.TypedShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyR, Modifier: fyne.KeyModifierControl})
 
-	reply := findLabelByPrefix(view.rightStack, "Replying to")
-	if reply == nil || !strings.Contains(reply.Text, "number 40 ") {
-		t.Fatalf("expected a reply to the latest message, got %v", reply)
+	reply := composerOf(view.rightStack.Objects[0]).strip
+	if !reply.Visible() || !strings.Contains(reply.reply.Text, "number 40 ") {
+		t.Fatalf("expected a reply to the latest message, got %+v", reply.reply)
 	}
 }
 
@@ -688,7 +688,7 @@ func TestMainViewChatFromNodeOverviewShowsChatsTab(t *testing.T) {
 	if got := len(window.Canvas().Overlays().List()); got != 0 {
 		t.Errorf("%d overlays left over the chat", got)
 	}
-	composer := mustFindEscEntry(t, chatsTab)
+	composer := composerOf(chatsTab).entry
 	// The tab has queued the focus of its first chat, and Chat adds the new
 	// chat in the store and the request to open it.
 	ui.runWhenQueued(t, 3)

@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"errors"
 	"fmt"
 	"image/color"
 	"log/slog"
@@ -97,30 +96,22 @@ type chatsTab struct {
 	// opens the last chat.
 	keepNoChatOpen bool
 	isSending      bool
-	// The status line keeps the text set last while it shows why sending is
-	// blocked.
-	sendStatusText  string
-	sendStatusCause error
+	book           chatNoticeBook
 
-	root            fyne.CanvasObject
-	list            *chatListPanel
-	header          *chatHeaderBar
-	messageList     *escList
-	hint            *chatEmptyHint
-	right           *fyne.Container
-	composerBox     *fyne.Container
-	composerInset   *fyne.Container
-	composerRow     *fyne.Container
-	statusRow       *fyne.Container
-	readOnly        *chatEmptyReadOnly
-	entry           *escEntry
-	sendButton      *widget.Button
-	counterLabel    *widget.Label
-	sendStatusLabel *widget.Label
-	replyLabel      *widget.Label
-	replyIndicator  *fyne.Container
-	// chromeTooltips are those of the list and header, which a redraw of the
-	// messages leaves open.
+	root        fyne.CanvasObject
+	list        *chatListPanel
+	header      *chatHeaderBar
+	messageList *escList
+	hint        *chatEmptyHint
+	right       *fyne.Container
+	composerBox *fyne.Container
+	// composerArea holds what a chat which can be sent to has below its messages.
+	composerArea *fyne.Container
+	composer     *chatComposer
+	notices      *chatNoticeList
+	readOnly     *chatEmptyReadOnly
+	// chromeTooltips are those of everything around the messages, which a redraw
+	// of these leaves open.
 	chromeTooltips *widgets.HoverTooltipManager
 	tooltipManager *widgets.HoverTooltipManager
 	statusTooltips messageStatusTooltipCache
@@ -144,6 +135,7 @@ func newChatsTabState(opts chatsTabOptions) *chatsTab {
 		messageItemHeightByID:   make(map[widget.ListItemID]float32),
 		messageItemWidthByID:    make(map[widget.ListItemID]float32),
 	}
+	t.book.store = opts.Store
 	// Without a bus the node store cannot report changes, so nothing is tracked.
 	if opts.Bus != nil {
 		t.nodeNames = newChatNodeNames(opts.NodeName, opts.RelayNames, opts.LocalNodeID)
@@ -208,48 +200,32 @@ func (t *chatsTab) build() *fyne.Container {
 	// For example a shorter window or the reply line takes room from the messages.
 	t.messageList.keepEnd = true
 
-	t.entry = newEscEntry()
-	t.entry.SetPlaceHolder("Type message (max 200 bytes)")
-	t.counterLabel = widget.NewLabel("0/200 bytes")
-	t.sendStatusLabel = widget.NewLabel("")
-	t.sendStatusLabel.Truncation = fyne.TextTruncateEllipsis
-	t.sendButton = widget.NewButton("Send", nil)
-	t.replyLabel = widget.NewLabel("")
-	t.replyLabel.Truncation = fyne.TextTruncateEllipsis
-	replyCancelButton := widget.NewButton("Cancel", func() {
-		t.clearReplyTarget()
-		t.focusComposer()
-	})
-	t.replyIndicator = container.NewBorder(
-		nil,
-		nil,
-		nil,
-		replyCancelButton,
-		t.replyLabel,
-	)
-	t.replyIndicator.Hide()
-	t.entry.OnChanged = t.updateCounter
+	t.composer = newChatComposer(chatComposerEvents{
+		Prepare:     t.prepare,
+		Send:        t.sendCurrent,
+		CancelReply: t.clearReplyTarget,
+		Reply:       t.replyFromShortcut,
+		Escape:      t.handleEscape,
+	}, t.chromeTooltips)
+	t.notices = newChatNoticeList(chatNoticeEvents{Dismiss: t.dismissNotice, Escape: t.handleEscape}, t.chromeTooltips)
 
 	if t.opts.SendGate != nil {
 		// The tab lives as long as the app, like the gate.
 		t.opts.SendGate.onChange = t.onSendGateChange
 	}
 
-	t.entry.onEscape = t.handleEscape
 	t.messageList.onEscape = t.handleEscape
 	if t.opts.Window != nil {
 		addCanvasEscapeHandler(t.opts.Window.Canvas(), t.handleEscape)
 	}
 
-	t.entry.OnSubmitted = func(_ string) { t.sendCurrent() }
-	t.sendButton.OnTapped = t.sendCurrent
-
-	t.composerRow = container.NewBorder(nil, nil, nil, t.sendButton, t.entry)
-	// The status truncates, so it needs all the width the counter leaves.
-	t.sendStatusLabel.Alignment = fyne.TextAlignTrailing
-	t.statusRow = container.NewBorder(nil, nil, t.counterLabel, nil, t.sendStatusLabel)
-	t.composerInset = container.NewPadded(container.NewVBox(t.replyIndicator, t.statusRow, t.composerRow))
-	t.composerBox = container.NewVBox(t.readOnly, t.composerInset)
+	// Without spacing, which would show where there is no notice.
+	t.composerArea = container.NewStack(
+		newChatFill(widgets.WindowColorContent, 0),
+		container.New(layout.NewCustomPaddedVBoxLayout(0),
+			newChatFill(widgets.WindowColorDivider, 1), t.notices, t.composer),
+	)
+	t.composerBox = container.New(layout.NewCustomPaddedVBoxLayout(0), t.composerArea, t.readOnly)
 	// The order of the children is that of Tab. The composer is the last one, so
 	// that its growth lays out the messages.
 	t.right = container.New(
@@ -257,7 +233,7 @@ func (t *chatsTab) build() *fyne.Container {
 		t.header, container.NewStack(t.messageList, t.hint), t.composerBox,
 	)
 
-	split := newChatSplit(t.list, container.NewStack(newChatBackground(), t.right), chatsListWidth)
+	split := newChatSplit(t.list, container.NewStack(newChatFill(widgets.ChatColorBackground, 0), t.right), chatsListWidth)
 
 	return container.NewStack(split, tooltipLayer, chromeLayer)
 }
@@ -358,7 +334,7 @@ func (t *chatsTab) drawHint() {
 }
 
 // layoutComposer shows what the open chat has in place of the composer: nothing
-// without a chat, and a notice for a removed channel.
+// without a chat, and a note for a removed channel. A notice stays with either.
 func (t *chatsTab) layoutComposer() {
 	open, removed := t.selectedKey != "", domain.IsRetiredKey(t.selectedKey)
 	changed := false
@@ -370,36 +346,20 @@ func (t *chatsTab) layoutComposer() {
 	}
 	show(t.composerBox, open)
 	show(t.readOnly, removed)
-	show(t.composerRow, !removed)
-	show(t.counterLabel, !removed)
-	show(t.statusRow, !removed || t.sendStatusLabel.Text != "")
-	// The notice of a removed channel reaches the edges, without room around
-	// what is not there.
-	show(t.composerInset, t.statusRow.Visible())
-	if !open || removed {
-		t.dropComposerFocus()
-	}
+	show(t.composerArea, !removed || len(t.notices.shown) > 0)
+	// Hiding the composer itself also drops its focus and tooltips.
+	show(t.composer, open && !removed)
 	if changed {
 		t.right.Refresh()
 	}
 }
 
-// dropComposerFocus takes the focus from a hidden composer, which would keep
-// taking keys.
-func (t *chatsTab) dropComposerFocus() {
-	fyneCanvas := canvasForObject(t.root)
-	if fyneCanvas == nil {
-		return
-	}
-	if focused := fyneCanvas.Focused(); focused == fyne.Focusable(t.entry) || focused == fyne.Focusable(t.sendButton) {
-		fyneCanvas.Unfocus()
-	}
-}
-
-// focusComposer gives the composer the focus, if the open chat has one.
+// focusComposer gives the composer the focus, if the open chat has one. It goes
+// by the canvas of the tab: the composer may not have been painted yet.
 func (t *chatsTab) focusComposer() {
-	if fyneCanvas := canvasForObject(t.root); fyneCanvas != nil && !domain.IsRetiredKey(t.selectedKey) {
-		fyneCanvas.Focus(t.entry)
+	fyneCanvas := canvasForObject(t.root)
+	if fyneCanvas != nil && t.composer.Visible() {
+		fyneCanvas.Focus(t.composer.entry)
 	}
 }
 
@@ -407,6 +367,7 @@ func (t *chatsTab) focusComposer() {
 func (t *chatsTab) leave() {
 	t.list.Leave()
 	t.header.Leave()
+	t.chromeTooltips.Hide(nil)
 	t.tooltipManager.Hide(nil)
 }
 
@@ -465,7 +426,11 @@ func (t *chatsTab) deleteChat(chatKey string) {
 		}
 		chatsLogger.Warn("delete chat failed", "chat_key", chatKey, "error", err)
 		dialog.ShowError(err, t.opts.Window)
+
+		return
 	}
+	// A removed channel keeps its notices otherwise, and could bring them back.
+	t.book.removeChat(chatKey)
 }
 
 // chatOpen says why a chat is opened.
@@ -519,7 +484,7 @@ func (t *chatsTab) showChat(chatKey string, why chatOpen, view chatMessageView) 
 
 // drawOpenChat shows all which depends on the chats and on which one is open.
 func (t *chatsTab) drawOpenChat() {
-	// A reply needs its original. Dropped without a word until there are notices.
+	// A reply needs its original, and goes without a word if that is gone.
 	if _, ok := t.messageView.ByDeviceID[t.replyToDeviceMessageID]; !ok {
 		t.replyToDeviceMessageID = ""
 	}
@@ -698,42 +663,45 @@ func (t *chatsTab) updateMessageRowHeight(id widget.ListItemID, rowContainer *fy
 func (t *chatsTab) showMessageMenu(rowItem *chatMessageRowItem, position fyne.Position, message domain.ChatMessage) {
 	fyneCanvas := canvasForObject(rowItem)
 	blocked := t.opts.SendGate.Reason(message.ChatKey) != ""
+	failed := func(text string, cause error) {
+		t.addNotice(chatNoticeEntry{
+			chatKey: message.ChatKey, revision: message.ChatRevision, kind: chatNoticeReaction, text: text, cause: cause,
+		})
+	}
 	showChatMessageContextMenu(fyneCanvas, position, message, blocked, func(message domain.ChatMessage, action ChatAction) {
 		switch action {
 		case ChatActionReply:
 			_ = t.setReplyTarget(&message)
 		case ChatActionReact:
-			openReactionPicker(fyneCanvas, rowItem, message, t.opts.Sender, t.setSendStatus, chatsLogger)
+			openReactionPicker(fyneCanvas, rowItem, message, t.opts.Sender, failed, chatsLogger)
 		}
 	})
 }
 
+// refreshReplyIndicator shows in the composer what is replied to.
 func (t *chatsTab) refreshReplyIndicator() {
 	replyID := strings.TrimSpace(t.replyToDeviceMessageID)
 	// A removed channel keeps its reply out of sight, in case it comes back.
 	if replyID == "" || domain.IsRetiredKey(t.selectedKey) {
-		t.replyIndicator.Hide()
-		t.replyLabel.SetText("")
-		t.replyIndicator.Refresh()
+		t.composer.SetReply(nil)
 
 		return
 	}
-	t.replyLabel.SetText("Replying to message: original message unavailable")
+	reply := chatComposerReply{}
 	if original, ok := t.messageView.ByDeviceID[replyID]; ok {
 		meta, hasMeta := parseMessageMeta(original.MetaJSON)
-		sender, _, hasSender := messageTextParts(*original, meta, hasMeta, t.nodeName, t.opts.LocalNodeID)
-		body := compactWhitespace(original.Body)
-		if body == "" {
-			body = "(empty)"
+		sender, _, _ := messageTextParts(*original, meta, hasMeta, t.nodeName, t.opts.LocalNodeID)
+		if original.Direction == domain.MessageDirectionOut {
+			sender = "You"
+		} else if hasMeta {
+			reply.SenderID = domain.NormalizeNodeID(meta.From)
 		}
-		if hasSender {
-			t.replyLabel.SetText(fmt.Sprintf("Replying to %s: %s", sender, body))
-		} else {
-			t.replyLabel.SetText(fmt.Sprintf("Replying to message: %s", body))
+		reply.Sender, reply.Text, reply.Available = sender, original.Body, true
+		if compactWhitespace(original.Body) == "" {
+			reply.Text = "(empty)"
 		}
 	}
-	t.replyIndicator.Show()
-	t.replyIndicator.Refresh()
+	t.composer.SetReply(&reply)
 }
 
 func (t *chatsTab) clearReplyTarget() {
@@ -744,7 +712,7 @@ func (t *chatsTab) clearReplyTarget() {
 func (t *chatsTab) setReplyTarget(message *domain.ChatMessage) bool {
 	// A message menu can outlive the channel, so the open chat is checked too.
 	if message == nil || !canReplyToMessage(*message) || domain.IsRetiredKey(t.selectedKey) {
-		t.setSendStatus("Reply unavailable for this message", nil)
+		t.openChatNotice("Reply unavailable for this message")
 
 		return false
 	}
@@ -756,7 +724,7 @@ func (t *chatsTab) setReplyTarget(message *domain.ChatMessage) bool {
 }
 
 func (t *chatsTab) replyFromShortcut() {
-	if !t.entry.Visible() {
+	if !t.composer.Visible() {
 		return
 	}
 	if hoveredID := strings.TrimSpace(t.hoveredReplyTargetID); hoveredID != "" {
@@ -786,10 +754,6 @@ func (t *chatsTab) ensureReplyShortcut() {
 	t.replyShortcutRegistered = true
 }
 
-func (t *chatsTab) updateCounter(text string) {
-	t.counterLabel.SetText(fmt.Sprintf("%d/200 bytes", t.prepare(text).byteCount))
-}
-
 func (t *chatsTab) prepare(text string) preparedOutgoingText {
 	compactCyrillic := t.opts.CompactCyrillic != nil && t.opts.CompactCyrillic()
 
@@ -807,47 +771,22 @@ func (t *chatsTab) inFront() bool {
 	return fyneCanvas == nil || fyneCanvas.Overlays().Top() == nil
 }
 
-func (t *chatsTab) renderSendStatus() {
-	defer t.layoutComposer()
-	reason := ""
-	// No chat and a removed channel can't be sent to for reasons of their own.
-	if t.selectedKey != "" && !domain.IsRetiredKey(t.selectedKey) {
-		reason = t.opts.SendGate.Reason(t.selectedKey)
-	}
-	if reason != "" {
-		t.sendStatusLabel.SetText(reason)
-
-		return
-	}
-	t.sendStatusLabel.SetText(t.sendStatusText)
-}
-
-func (t *chatsTab) setSendStatus(text string, cause error) {
-	t.sendStatusText, t.sendStatusCause = text, cause
-	t.renderSendStatus()
-}
-
 func (t *chatsTab) applyComposerState() {
 	removed := domain.IsRetiredKey(t.selectedKey)
-	canSend := !t.isSending && t.selectedKey != "" && !removed && t.opts.Sender != nil
+	canType := !t.isSending && t.selectedKey != "" && !removed && t.opts.Sender != nil
 	// A blocked chat keeps the entry, so that typing and the focus stay.
-	if canSend {
-		t.entry.Enable()
-	} else {
-		t.entry.Disable()
-	}
-	if canSend && t.opts.SendGate.Reason(t.selectedKey) == "" {
-		t.sendButton.Enable()
-	} else {
-		t.sendButton.Disable()
-	}
-	t.renderSendStatus()
+	t.composer.SetState(chatComposerState{
+		CanType: canType,
+		CanSend: canType && t.opts.SendGate.Reason(t.selectedKey) == "",
+	})
+	t.renderNotices()
+	t.layoutComposer()
 }
 
 func (t *chatsTab) onSendGateChange() {
 	// Such a failure is out of date once the channel list is there.
-	if t.opts.SendGate.channelReason() == "" && errors.Is(t.sendStatusCause, radio.ErrChannelsUnknown) {
-		t.sendStatusText, t.sendStatusCause = "", nil
+	if t.opts.SendGate.channelReason() == "" {
+		t.book.dropOutdated()
 	}
 	t.applyComposerState()
 	// The header says that sending is paused, and the menus follow too.
@@ -859,14 +798,24 @@ func (t *chatsTab) setSending(inFlight bool) {
 	t.applyComposerState()
 }
 
+// sentMessage is what a send in flight was made from.
+type sentMessage struct {
+	chatKey  string
+	revision uint64
+	// draft is the text of the composer, body what of it went out.
+	draft, body string
+	replyID     string
+}
+
 func (t *chatsTab) sendCurrent() {
-	prepared := t.prepare(t.entry.Text)
+	draft := t.composer.Text()
+	prepared := t.prepare(draft)
 	if t.selectedKey == "" {
 		chatsLogger.Debug("send ignored: no selected chat")
 
 		return
 	}
-	// Enter sends too, so the disabled button is not enough.
+	// The composer is not asked to know the gate's latest state.
 	if reason := t.opts.SendGate.Reason(t.selectedKey); reason != "" {
 		chatsLogger.Info("send blocked", "chat_key", t.selectedKey, "reason", reason)
 
@@ -886,36 +835,44 @@ func (t *chatsTab) sendCurrent() {
 	chatsLogger.Info("sending chat message", "chat_key", t.selectedKey, "bytes", prepared.byteCount)
 	t.pendingScrollChatKey = t.selectedKey
 	t.pendingScrollMinCount = len(t.messageView.Timeline) + 1
-	t.setSendStatus("", nil)
-	opts := radio.TextSendOptions{
-		ReplyToDeviceMessageID: strings.TrimSpace(t.replyToDeviceMessageID),
-		ChatRevision:           t.chatRevision,
+	sent := sentMessage{
+		chatKey: t.selectedKey, revision: t.chatRevision, draft: draft, body: prepared.body,
+		replyID: strings.TrimSpace(t.replyToDeviceMessageID),
 	}
+	t.book.remove(sent.chatKey, sent.revision, chatNoticeMessage)
+	opts := radio.TextSendOptions{ReplyToDeviceMessageID: sent.replyID, ChatRevision: sent.revision}
 	t.setSending(true)
-	go func(chatKey, body string, sendOpts radio.TextSendOptions) {
-		res := <-t.opts.Sender.SendText(chatKey, body, sendOpts)
-		fyne.Do(func() { t.finishSend(chatKey, body, res.Err) })
-	}(t.selectedKey, prepared.body, opts)
+	go func() {
+		res := <-t.opts.Sender.SendText(sent.chatKey, sent.body, opts)
+		fyne.Do(func() { t.finishSend(sent, res.Err) })
+	}()
 }
 
-func (t *chatsTab) finishSend(chatKey, body string, err error) {
+func (t *chatsTab) finishSend(sent sentMessage, err error) {
+	// The chat may have moved or been closed since.
+	own := t.selectedKey != "" &&
+		t.book.keyNow(sent.chatKey, sent.revision) == t.book.keyNow(t.selectedKey, t.chatRevision)
 	if err != nil {
-		chatsLogger.Warn("chat message send failed", "chat_key", chatKey, "bytes", len([]byte(body)), "error", err)
-		// Not compared with chatKey: the chat may have moved since.
+		chatsLogger.Warn("chat message send failed", "chat_key", sent.chatKey, "bytes", len(sent.body), "error", err)
 		t.pendingScrollChatKey = ""
 		t.pendingScrollMinCount = 0
-		t.setSendStatus("Send failed: "+err.Error(), err)
-		t.setSending(false)
-
-		return
+		t.addNotice(chatNoticeEntry{
+			chatKey: sent.chatKey, revision: sent.revision, kind: chatNoticeMessage,
+			text: "Send failed: " + err.Error(), cause: err,
+		})
+	} else {
+		chatsLogger.Info("chat message sent", "chat_key", sent.chatKey, "bytes", len(sent.body))
+		if t.composer.Text() == sent.draft {
+			t.composer.SetText("")
+		}
+		if own && strings.TrimSpace(t.replyToDeviceMessageID) == sent.replyID {
+			t.clearReplyTarget()
+		}
 	}
-	chatsLogger.Info("chat message sent", "chat_key", chatKey, "bytes", len([]byte(body)))
-	t.setSendStatus("", nil)
-	t.entry.SetText("")
-	t.clearReplyTarget()
 	t.setSending(false)
-	// The button took the focus away from the composer.
-	if t.selectedKey == chatKey && t.inFront() {
+	// Sending disabled the entry, which took the focus. The user may have put
+	// it elsewhere since.
+	if fyneCanvas := canvasForObject(t.root); own && t.inFront() && fyneCanvas != nil && fyneCanvas.Focused() == nil {
 		t.focusComposer()
 	}
 }
@@ -932,7 +889,6 @@ func (t *chatsTab) closeChat() {
 	t.messageView = t.buildView(nil)
 	clear(t.messageItemHeightByID)
 	clear(t.messageItemWidthByID)
-	t.setSendStatus("", nil)
 	t.drawOpenChat()
 	// The chat list stays, with its focus.
 	if fyneCanvas := canvasForObject(t.root); fyneCanvas != nil && fyneCanvas.Focused() != fyne.Focusable(t.list.rows) {
@@ -1039,6 +995,7 @@ func (t *chatsTab) refreshFromStore() {
 		t.moves = chatsTabMoves(t.opts.Store, updated, t.chats, since)
 	}
 	t.chats = updatedChats
+	t.book.prune()
 	pruneReadIncomingByChat(t.readUpToByKey, t.chats)
 	if nextSelectedKey != openKey {
 		t.replyToDeviceMessageID = ""
@@ -1070,8 +1027,7 @@ func (t *chatsTab) showNoChat(deleted bool) {
 	t.markOpenChatRead()
 	// A closed chat keeps its draft, only a deleted one loses it.
 	if deleted {
-		t.entry.SetText("")
-		t.setSendStatus("", nil)
+		t.composer.SetText("")
 	}
 	t.pendingScrollChatKey = ""
 	t.pendingScrollMinCount = 0

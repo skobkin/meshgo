@@ -1,4 +1,3 @@
-//nolint:unused // The tab of the later stages uses it.
 package ui
 
 import (

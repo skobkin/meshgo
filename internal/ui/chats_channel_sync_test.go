@@ -122,7 +122,7 @@ func TestChatsTabFollowsChannelsSwappedOnTheNode(t *testing.T) {
 		h.window.SetContent(h.tab)
 		h.window.Resize(fyne.NewSize(1000, 700))
 		ui.run()
-		h.entry = mustFindEntryByPlaceholder(t, h.tab, closeTestPlaceholder)
+		h.entry = composerOf(h.tab).entry
 
 		return h
 	}
@@ -154,7 +154,7 @@ func TestChatsTabFollowsChannelsSwappedOnTheNode(t *testing.T) {
 	if h.entry.Text != "draft for Alpha" {
 		t.Fatalf("expected the draft to be kept, got %q", h.entry.Text)
 	}
-	fynetest.Tap(mustFindButtonByText(t, h.tab, "Send"))
+	fynetest.Tap(h.sendButton())
 	ui.waitFor(t, func() bool { return h.entry.Text == "" })
 	texts := node.Texts()
 	if len(texts) != 1 || texts[0].GetChannel() != 1 || string(texts[0].GetDecoded().GetPayload()) != "draft for Alpha" {
@@ -267,12 +267,11 @@ func TestMainViewSendsToChannelsOnlyOnceTheyAreLoaded(t *testing.T) {
 
 	tab := view.rightStack.Objects[0]
 	h := &closeTestTab{store: rt.Domain.ChatStore, window: window, tab: tab}
-	h.entry = mustFindEntryByPlaceholder(t, tab, closeTestPlaceholder)
-	send := mustFindButtonByText(t, tab, "Send")
-	status := mustFindSendStatus(t, tab)
-	window.Canvas().Focus(mustFindEscEntry(t, tab))
+	h.entry = composerOf(tab).entry
+	send := h.sendButton()
+	window.Canvas().Focus(h.entry)
 
-	ui.waitFor(t, func() bool { return status.Text == gateLoadingReason })
+	ui.waitFor(t, func() bool { return h.paused() == gateLoadingReason })
 	if !tab.Visible() || !send.Disabled() {
 		t.Fatalf("expected Send to be disabled in the channel chat on screen")
 	}
@@ -297,8 +296,8 @@ func TestMainViewSendsToChannelsOnlyOnceTheyAreLoaded(t *testing.T) {
 	node.Release()
 	ui.waitFor(t, func() bool { return !send.Disabled() })
 
-	if status.Text != "" {
-		t.Fatalf("expected the reason to be gone, got %q", status.Text)
+	if got := h.paused(); got != "" {
+		t.Fatalf("expected the reason to be gone, got %q", got)
 	}
 	fynetest.Tap(send)
 	ui.waitFor(t, func() bool { return h.entry.Text == "" })

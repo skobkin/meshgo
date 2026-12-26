@@ -1,4 +1,3 @@
-//nolint:unused // The reactions of the later stages use this.
 package ui
 
 import (
