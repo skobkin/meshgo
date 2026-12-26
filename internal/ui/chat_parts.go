@@ -270,8 +270,10 @@ type chatMenuEvents struct {
 // time and the preview.
 type chatListItem struct {
 	Chat domain.Chat
-	// Revision is that of the channel slots the key belongs to. A menu made for
-	// this item passes it on.
+	// Revision is that of the shownChats which the item was made from, so all
+	// items of one SetItems call have the same one, direct chats too. A menu
+	// made for this item passes it on, and the list tells by it whether the
+	// moves are new.
 	Revision uint64
 	Title    string
 	// PreviewSender is "You", the sender's name or empty. At is zero if the chat
@@ -287,8 +289,12 @@ type chatListItem struct {
 type chatListView interface {
 	fyne.CanvasObject
 	// SetItems replaces the rows and marks the open chat; an empty key marks
-	// none. It calls no event.
-	SetItems(items []chatListItem, openKey string)
+	// none. moves are the key moves since the revision of the items shown
+	// before, as shownChats has them, and may be nil. They must be complete: a
+	// channel without messages which was removed and came back in another slot
+	// is not in shownChats.Moves, so the tab adds it as followOpenChat finds
+	// it. A newly opened chat is scrolled into view. It calls no event.
+	SetItems(items []chatListItem, openKey string, moves map[string]string)
 }
 
 type chatListEvents struct {
