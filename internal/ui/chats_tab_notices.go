@@ -19,6 +19,10 @@ type chatNoticeEntry struct {
 	cause  error
 	// retry is set if the same request can be sent again.
 	retry *chatSendRequest
+	// attempt numbers the request which the notice is about, zero for none.
+	attempt uint64
+	// dismissed keeps out what older requests still have to tell.
+	dismissed bool
 }
 
 // chatNoticeBook keeps the notices of all chats, one of each kind for a chat.
@@ -34,17 +38,45 @@ func (b *chatNoticeBook) keyNow(chatKey string, revision uint64) string {
 	return key
 }
 
-// put adds a notice in the place of an older one of its chat and kind.
+// put adds a notice in the place of an older one of its chat and kind. Requests
+// can finish in any order, so one which was made before that of the notice
+// changes nothing, also after the user has dismissed the notice.
 func (b *chatNoticeBook) put(entry chatNoticeEntry) {
+	key := b.keyNow(entry.chatKey, entry.revision)
+	newer := func(e chatNoticeEntry) bool {
+		return e.kind == entry.kind && e.attempt > entry.attempt && b.keyNow(e.chatKey, e.revision) == key
+	}
+	if entry.attempt != 0 && slices.ContainsFunc(b.entries, newer) {
+		return
+	}
 	b.remove(entry.chatKey, entry.revision, entry.kind)
 	b.entries = append(b.entries, entry)
 }
 
+// remove takes a notice away without the user having dismissed it.
 func (b *chatNoticeBook) remove(chatKey string, revision uint64, kind chatNoticeKind) {
 	key := b.keyNow(chatKey, revision)
 	b.entries = slices.DeleteFunc(b.entries, func(e chatNoticeEntry) bool {
-		return e.kind == kind && b.keyNow(e.chatKey, e.revision) == key
+		return e.kind == kind && !e.dismissed && b.keyNow(e.chatKey, e.revision) == key
 	})
+}
+
+func (b *chatNoticeBook) dismiss(chatKey string, revision uint64, kind chatNoticeKind) {
+	key := b.keyNow(chatKey, revision)
+	var latest uint64
+	b.entries = slices.DeleteFunc(b.entries, func(e chatNoticeEntry) bool {
+		gone := e.kind == kind && b.keyNow(e.chatKey, e.revision) == key
+		if gone {
+			latest = max(latest, e.attempt)
+		}
+
+		return gone
+	})
+	if latest != 0 {
+		b.entries = append(b.entries, chatNoticeEntry{
+			chatKey: chatKey, revision: revision, kind: kind, attempt: latest, dismissed: true,
+		})
+	}
 }
 
 // removeChat drops all notices of a chat.
@@ -59,7 +91,7 @@ func (b *chatNoticeBook) of(chatKey string, revision uint64) []chatNoticeEntry {
 	key := b.keyNow(chatKey, revision)
 	var found []chatNoticeEntry
 	for _, e := range b.entries {
-		if b.keyNow(e.chatKey, e.revision) == key {
+		if !e.dismissed && b.keyNow(e.chatKey, e.revision) == key {
 			found = append(found, e)
 		}
 	}
@@ -126,7 +158,7 @@ func (t *chatsTab) noticesFollowDraft() {
 }
 
 func (t *chatsTab) dismissNotice(kind chatNoticeKind) {
-	t.book.remove(t.selectedKey, t.chatRevision, kind)
+	t.book.dismiss(t.selectedKey, t.chatRevision, kind)
 	t.renderNotices()
 	t.layoutComposer()
 	// A button dismissed by keyboard goes away with the focus on it.

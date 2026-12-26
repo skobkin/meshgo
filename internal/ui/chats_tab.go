@@ -94,6 +94,8 @@ type chatsTab struct {
 	keepNoChatOpen bool
 	isSending      bool
 	book           chatNoticeBook
+	// attempts counts what was sent or refused.
+	attempts uint64
 
 	root        fyne.CanvasObject
 	list        *chatListPanel

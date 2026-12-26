@@ -28,6 +28,8 @@ type chatSendRequest struct {
 	// node is the ID of the node which was connected when the user chose what to
 	// send, empty if it was not known.
 	node string
+	// attempt is the number which send gives to the request.
+	attempt uint64
 }
 
 const chatNodeChangedReason = "The connected node changed. Choose the message again."
@@ -101,6 +103,8 @@ func (t *chatsTab) checkSend(req chatSendRequest) (verdict chatSendVerdict, why 
 
 // send checks the request and sends it.
 func (t *chatsTab) send(req chatSendRequest) {
+	t.attempts++
+	req.attempt = t.attempts
 	switch verdict, why := t.checkSend(req); verdict {
 	case chatSendPaused:
 		chatsLogger.Info("send blocked", "chat_key", req.chatKey, "reason", t.opts.SendGate.Reason(req.chatKey))
@@ -110,7 +114,7 @@ func (t *chatsTab) send(req chatSendRequest) {
 		chatsLogger.Info("send refused", "chat_key", req.chatKey, "reason", why)
 		t.addNotice(chatNoticeEntry{
 			chatKey: req.chatKey, revision: req.revision, kind: req.kind,
-			text: req.action + " was not sent.", reason: why,
+			text: req.action + " was not sent.", reason: why, attempt: req.attempt,
 		})
 
 		return
@@ -137,7 +141,7 @@ func (t *chatsTab) send(req chatSendRequest) {
 func sendFailure(req chatSendRequest, err error) chatNoticeEntry {
 	entry := chatNoticeEntry{
 		chatKey: req.chatKey, revision: req.revision, kind: req.kind, cause: err,
-		text: req.action + " was not sent.",
+		text: req.action + " was not sent.", attempt: req.attempt,
 	}
 	switch {
 	case errors.Is(err, radio.ErrChannelsUnknown):
