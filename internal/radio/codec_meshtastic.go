@@ -20,6 +20,10 @@ import (
 const broadcastNodeNum = ^uint32(0)
 const meshtasticPositionScale = 1e-7
 
+// minWallClock is 2020-01-01. An earlier time of a node or a position is an
+// uptime, as in the firmware's lastHeardIsWallClock.
+const minWallClock = 1577836800
+
 // MeshtasticCodec implements Codec for Meshtastic protobuf frames.
 type MeshtasticCodec struct {
 	wantConfigID atomic.Uint32
@@ -325,7 +329,7 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 			out.NodeInfo = NodeInfoOwnerLocal
 			out.LocalUser = nodeInfo.GetUser()
 		}
-		nodeUpdate := decodeNodeInfo(nodeInfo, now)
+		nodeUpdate := decodeNodeInfo(nodeInfo, out.NodeInfo == NodeInfoOwnerLocal, now)
 		assignSplitNodeUpdates(&out, nodeUpdate)
 	}
 	out.RegionPresets = wire.GetRegionPresets()
@@ -383,6 +387,14 @@ func decodePacket(packet *generated.MeshPacket, now time.Time, localNode uint32,
 		out.MessageStatus = &status
 	}
 
+	heardAt := packetHeardAt(packet, localNode, now)
+	// A position without its own time is as new as a live packet with it. A
+	// replayed one can be any age.
+	positionAt := heardAt
+	if isReplayShaped(packet, localNode) {
+		positionAt = time.Time{}
+	}
+
 	switch decoded.GetPortnum() {
 	case generated.PortNum_TEXT_MESSAGE_APP, generated.PortNum_TEXT_MESSAGE_COMPRESSED_APP, generated.PortNum_DETECTION_SENSOR_APP, generated.PortNum_ALERT_APP:
 		text := strings.TrimSpace(string(decoded.GetPayload()))
@@ -414,15 +426,15 @@ func decodePacket(packet *generated.MeshPacket, now time.Time, localNode uint32,
 		}
 		out.TextMessage = &msg
 	case generated.PortNum_NODEINFO_APP:
-		if nodeUpdate, ok := decodeNodeFromPacketPayload(packet, decoded.GetPayload(), now); ok {
+		if nodeUpdate, ok := decodeNodeFromPacketPayload(packet, decoded.GetPayload(), heardAt, now); ok {
 			assignSplitNodeUpdates(out, nodeUpdate)
 		}
 	case generated.PortNum_TELEMETRY_APP:
-		if nodeUpdate, ok := decodeNodeTelemetryFromPacket(packet, decoded.GetPayload(), now); ok {
+		if nodeUpdate, ok := decodeNodeTelemetryFromPacket(packet, decoded.GetPayload(), heardAt, now); ok {
 			assignSplitNodeUpdates(out, nodeUpdate)
 		}
 	case generated.PortNum_POSITION_APP:
-		if nodeUpdate, ok := decodeNodePositionFromPacket(packet, decoded.GetPayload(), now); ok {
+		if nodeUpdate, ok := decodeNodePositionFromPacket(packet, decoded.GetPayload(), heardAt, positionAt, now); ok {
 			assignSplitNodeUpdates(out, nodeUpdate)
 		}
 	case generated.PortNum_ADMIN_APP:
@@ -496,10 +508,6 @@ func splitNodePositionUpdate(update domain.NodeUpdate) (domain.NodePositionUpdat
 	if node.Latitude == nil || node.Longitude == nil {
 		return domain.NodePositionUpdate{}, false
 	}
-	observedAt := node.LastHeardAt
-	if observedAt.IsZero() {
-		observedAt = node.UpdatedAt
-	}
 
 	return domain.NodePositionUpdate{
 		Position: domain.NodePosition{
@@ -510,7 +518,7 @@ func splitNodePositionUpdate(update domain.NodeUpdate) (domain.NodePositionUpdat
 			Altitude:              node.Altitude,
 			PositionPrecisionBits: node.PositionPrecisionBits,
 			PositionUpdatedAt:     node.PositionUpdatedAt,
-			ObservedAt:            observedAt,
+			ObservedAt:            node.LastHeardAt,
 			UpdatedAt:             node.UpdatedAt,
 		},
 		FromPacket: update.FromPacket,
@@ -542,10 +550,6 @@ func splitNodeTelemetryUpdate(update domain.NodeUpdate) (domain.NodeTelemetryUpd
 		node.PowerCurrent == nil {
 		return domain.NodeTelemetryUpdate{}, false
 	}
-	observedAt := node.LastHeardAt
-	if observedAt.IsZero() {
-		observedAt = node.UpdatedAt
-	}
 
 	return domain.NodeTelemetryUpdate{
 		Telemetry: domain.NodeTelemetry{
@@ -568,7 +572,7 @@ func splitNodeTelemetryUpdate(update domain.NodeUpdate) (domain.NodeTelemetryUpd
 			AirQualityIndex:    node.AirQualityIndex,
 			PowerVoltage:       node.PowerVoltage,
 			PowerCurrent:       node.PowerCurrent,
-			ObservedAt:         observedAt,
+			ObservedAt:         node.LastHeardAt,
 			UpdatedAt:          node.UpdatedAt,
 		},
 		FromPacket: update.FromPacket,
@@ -685,13 +689,46 @@ func decodePacketStatus(packet *generated.MeshPacket, decoded *generated.Data) (
 	return update, true
 }
 
-func decodeNodeInfo(nodeInfo *generated.NodeInfo, now time.Time) domain.NodeUpdate {
+// isReplayShaped reports whether packet looks like one which firmware 2.8
+// replays after a sync, from what it has cached about other nodes
+// (PhoneAPI::makeReplay*): an ordinary LoRa packet, but without the rx_rssi
+// which every real reception has.
+func isReplayShaped(packet *generated.MeshPacket, localNode uint32) bool {
+	return packet.GetTransportMechanism() == generated.MeshPacket_TRANSPORT_LORA &&
+		packet.RxRssi == nil &&
+		packet.GetFrom() != localNode
+}
+
+// packetHeardAt is when the packet's sender was heard, or zero if that is
+// unknown, as for a replay of a node without a wall clock time.
+func packetHeardAt(packet *generated.MeshPacket, localNode uint32, now time.Time) time.Time {
+	if packet.RxTime == nil && isReplayShaped(packet, localNode) {
+		return time.Time{}
+	}
+
+	return packetTimestamp(packet.GetRxTime(), now)
+}
+
+// nodeInfoHeardAt is like packetHeardAt for an entry of the node database. The
+// app is talking to the local node, so that one is heard now.
+func nodeInfoHeardAt(nodeInfo *generated.NodeInfo, local bool, now time.Time) time.Time {
+	if lastHeard := nodeInfo.GetLastHeard(); lastHeard >= minWallClock {
+		return time.Unix(int64(lastHeard), 0)
+	}
+	if local {
+		return now
+	}
+
+	return time.Time{}
+}
+
+func decodeNodeInfo(nodeInfo *generated.NodeInfo, local bool, now time.Time) domain.NodeUpdate {
 	user := nodeInfo.GetUser()
 	node := domain.Node{
 		NodeID:      formatNodeNum(nodeInfo.GetNum()),
 		LongName:    strings.TrimSpace(user.GetLongName()),
 		ShortName:   strings.TrimSpace(user.GetShortName()),
-		LastHeardAt: packetTimestamp(nodeInfo.GetLastHeard(), now),
+		LastHeardAt: nodeInfoHeardAt(nodeInfo, local, now),
 		UpdatedAt:   now,
 	}
 	if len(user.GetPublicKey()) > 0 {
@@ -711,7 +748,13 @@ func decodeNodeInfo(nodeInfo *generated.NodeInfo, now time.Time) domain.NodeUpda
 	}
 	applyPositionCoordinates(&node, nodeInfo.GetPosition())
 	if node.PositionUpdatedAt.IsZero() {
-		node.PositionUpdatedAt = positionUpdateTime(nodeInfo.GetPosition(), now)
+		// An entry's position can be much older than its last_heard, except for
+		// the node which the app is connected to.
+		var positionAt time.Time
+		if local {
+			positionAt = node.LastHeardAt
+		}
+		node.PositionUpdatedAt = positionUpdateTime(nodeInfo.GetPosition(), positionAt)
 	}
 	applyDeviceMetrics(&node, nodeInfo.GetDeviceMetrics())
 
@@ -728,7 +771,7 @@ func decodeNodeInfo(nodeInfo *generated.NodeInfo, now time.Time) domain.NodeUpda
 	}
 }
 
-func decodeNodeTelemetryFromPacket(packet *generated.MeshPacket, payload []byte, now time.Time) (domain.NodeUpdate, bool) {
+func decodeNodeTelemetryFromPacket(packet *generated.MeshPacket, payload []byte, heardAt, now time.Time) (domain.NodeUpdate, bool) {
 	if packet.GetFrom() == 0 {
 		return domain.NodeUpdate{}, false
 	}
@@ -741,7 +784,7 @@ func decodeNodeTelemetryFromPacket(packet *generated.MeshPacket, payload []byte,
 	node := domain.Node{
 		NodeID:      formatNodeNum(packet.GetFrom()),
 		Channel:     uint32Ptr(packet.GetChannel()),
-		LastHeardAt: packetTimestamp(packet.GetRxTime(), now),
+		LastHeardAt: heardAt,
 		UpdatedAt:   now,
 	}
 
@@ -770,7 +813,7 @@ func decodeNodeTelemetryFromPacket(packet *generated.MeshPacket, payload []byte,
 	}, true
 }
 
-func decodeNodeFromPacketPayload(packet *generated.MeshPacket, payload []byte, now time.Time) (domain.NodeUpdate, bool) {
+func decodeNodeFromPacketPayload(packet *generated.MeshPacket, payload []byte, heardAt, now time.Time) (domain.NodeUpdate, bool) {
 	if packet.GetFrom() == 0 {
 		return domain.NodeUpdate{}, false
 	}
@@ -785,7 +828,7 @@ func decodeNodeFromPacketPayload(packet *generated.MeshPacket, payload []byte, n
 		Channel:     uint32Ptr(packet.GetChannel()),
 		LongName:    strings.TrimSpace(user.GetLongName()),
 		ShortName:   strings.TrimSpace(user.GetShortName()),
-		LastHeardAt: packetTimestamp(packet.GetRxTime(), now),
+		LastHeardAt: heardAt,
 		UpdatedAt:   now,
 	}
 	if len(user.GetPublicKey()) > 0 {
@@ -818,7 +861,7 @@ func decodeNodeFromPacketPayload(packet *generated.MeshPacket, payload []byte, n
 	}, true
 }
 
-func decodeNodePositionFromPacket(packet *generated.MeshPacket, payload []byte, now time.Time) (domain.NodeUpdate, bool) {
+func decodeNodePositionFromPacket(packet *generated.MeshPacket, payload []byte, heardAt, positionAt, now time.Time) (domain.NodeUpdate, bool) {
 	if packet.GetFrom() == 0 {
 		return domain.NodeUpdate{}, false
 	}
@@ -830,13 +873,13 @@ func decodeNodePositionFromPacket(packet *generated.MeshPacket, payload []byte, 
 	node := domain.Node{
 		NodeID:      formatNodeNum(packet.GetFrom()),
 		Channel:     uint32Ptr(packet.GetChannel()),
-		LastHeardAt: packetTimestamp(packet.GetRxTime(), now),
+		LastHeardAt: heardAt,
 		UpdatedAt:   now,
 	}
 	if !applyPositionCoordinates(&node, &position) {
 		return domain.NodeUpdate{}, false
 	}
-	node.PositionUpdatedAt = positionUpdateTime(&position, packetTimestamp(packet.GetRxTime(), now))
+	node.PositionUpdatedAt = positionUpdateTime(&position, positionAt)
 	if rssi := packet.GetRxRssi(); rssi != 0 {
 		rssiVal := int(rssi)
 		node.RSSI = &rssiVal
@@ -947,10 +990,10 @@ func positionUpdateTime(position *generated.Position, fallback time.Time) time.T
 	if position == nil {
 		return fallback
 	}
-	if ts := position.GetTimestamp(); ts != 0 {
+	if ts := position.GetTimestamp(); ts >= minWallClock {
 		return packetTimestamp(ts, fallback)
 	}
-	if ts := position.GetTime(); ts != 0 {
+	if ts := position.GetTime(); ts >= minWallClock {
 		return packetTimestamp(ts, fallback)
 	}
 

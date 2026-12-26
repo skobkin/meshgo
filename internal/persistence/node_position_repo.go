@@ -30,12 +30,6 @@ func (r *NodePositionRepo) Upsert(ctx context.Context, update domain.NodePositio
 	incoming := update.Position
 
 	writtenAt := time.Now()
-	if incoming.ObservedAt.IsZero() {
-		incoming.ObservedAt = incoming.UpdatedAt
-	}
-	if incoming.ObservedAt.IsZero() {
-		incoming.ObservedAt = writtenAt
-	}
 	if incoming.UpdatedAt.IsZero() {
 		incoming.UpdatedAt = writtenAt
 	}
@@ -57,14 +51,11 @@ func (r *NodePositionRepo) Upsert(ctx context.Context, update domain.NodePositio
 		return fmt.Errorf("ensure node core row for position: %w", err)
 	}
 
-	existing, found, err := fetchNodePositionLatest(ctx, tx, nodeID)
+	existing, _, err := fetchNodePositionLatest(ctx, tx, nodeID)
 	if err != nil {
 		return err
 	}
 	next := mergeNodePosition(existing, incoming)
-	if next.ObservedAt.IsZero() {
-		next.ObservedAt = incoming.ObservedAt
-	}
 	if next.UpdatedAt.IsZero() {
 		next.UpdatedAt = incoming.UpdatedAt
 	}
@@ -78,12 +69,7 @@ func (r *NodePositionRepo) Upsert(ctx context.Context, update domain.NodePositio
 			longitude = COALESCE(excluded.longitude, node_position_latest.longitude),
 			altitude = COALESCE(excluded.altitude, node_position_latest.altitude),
 			precision_bits = COALESCE(excluded.precision_bits, node_position_latest.precision_bits),
-			position_updated_at = CASE
-				WHEN excluded.position_updated_at IS NOT NULL AND (
-					node_position_latest.position_updated_at IS NULL OR excluded.position_updated_at > node_position_latest.position_updated_at
-				) THEN excluded.position_updated_at
-				ELSE node_position_latest.position_updated_at
-			END,
+			position_updated_at = excluded.position_updated_at,
 			observed_at = excluded.observed_at,
 			written_at = excluded.written_at,
 			update_type = excluded.update_type,
@@ -105,28 +91,36 @@ func (r *NodePositionRepo) Upsert(ctx context.Context, update domain.NodePositio
 		return fmt.Errorf("upsert node position latest: %w", err)
 	}
 
-	if hasPositionCoordinates(next) && (!found || !nodePositionEqual(existing, next)) {
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO node_position_history(node_id, channel, latitude, longitude, altitude, precision_bits, position_updated_at, observed_at, written_at, update_type, from_packet)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`,
-			nodeID,
-			nullableUint32(next.Channel),
-			nullableFloat64(next.Latitude),
-			nullableFloat64(next.Longitude),
-			nullableInt32(next.Altitude),
-			nullableUint32(next.PositionPrecisionBits),
-			nullableTime(next.PositionUpdatedAt),
-			timeToUnixMillis(next.ObservedAt),
-			timeToUnixMillis(writtenAt),
-			string(update.Type),
-			boolToInt64(update.FromPacket),
-		)
+	// History has only samples with a time. It is compared with its own last
+	// entry, because the latest values may have changed without one since.
+	if !incoming.ObservedAt.IsZero() && hasPositionCoordinates(next) {
+		recorded, found, err := fetchRecordedNodePosition(ctx, tx, nodeID)
 		if err != nil {
-			return fmt.Errorf("insert node position history: %w", err)
-		}
-		if err := pruneHistoryRows(ctx, tx, "node_position_history", nodeID, historyLimit); err != nil {
 			return err
+		}
+		if !found || !nodePositionEqual(recorded, next) {
+			_, err = tx.ExecContext(ctx, `
+				INSERT INTO node_position_history(node_id, channel, latitude, longitude, altitude, precision_bits, position_updated_at, observed_at, written_at, update_type, from_packet)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`,
+				nodeID,
+				nullableUint32(next.Channel),
+				nullableFloat64(next.Latitude),
+				nullableFloat64(next.Longitude),
+				nullableInt32(next.Altitude),
+				nullableUint32(next.PositionPrecisionBits),
+				nullableTime(next.PositionUpdatedAt),
+				timeToUnixMillis(next.ObservedAt),
+				timeToUnixMillis(writtenAt),
+				string(update.Type),
+				boolToInt64(update.FromPacket),
+			)
+			if err != nil {
+				return fmt.Errorf("insert node position history: %w", err)
+			}
+			if err := pruneHistoryRows(ctx, tx, "node_position_history", nodeID, historyLimit); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -227,19 +221,38 @@ func (r *NodePositionRepo) ListHistoryByNodeID(ctx context.Context, query domain
 }
 
 func fetchNodePositionLatest(ctx context.Context, tx *sql.Tx, nodeID string) (domain.NodePosition, bool, error) {
-	rows, err := tx.QueryContext(ctx, `
+	return queryNodePosition(ctx, tx, `
 		SELECT node_id, channel, latitude, longitude, altitude, precision_bits, position_updated_at, observed_at, written_at
 		FROM node_position_latest
 		WHERE node_id = ?
 		LIMIT 1
 	`, nodeID)
+}
+
+// fetchRecordedNodePosition returns what was last added to the history.
+func fetchRecordedNodePosition(ctx context.Context, tx *sql.Tx, nodeID string) (domain.NodePosition, bool, error) {
+	return queryNodePosition(ctx, tx, `
+		SELECT node_id, channel, latitude, longitude, altitude, precision_bits, position_updated_at, observed_at, written_at
+		FROM node_position_history
+		WHERE node_id = ?
+		ORDER BY id DESC
+		LIMIT 1
+	`, nodeID)
+}
+
+func queryNodePosition(ctx context.Context, tx *sql.Tx, query, nodeID string) (domain.NodePosition, bool, error) {
+	rows, err := tx.QueryContext(ctx, query, nodeID)
 	if err != nil {
-		return domain.NodePosition{}, false, fmt.Errorf("query existing node position latest: %w", err)
+		return domain.NodePosition{}, false, fmt.Errorf("query existing node position: %w", err)
 	}
 	defer func() {
 		_ = rows.Close()
 	}()
 	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return domain.NodePosition{}, false, fmt.Errorf("read existing node position: %w", err)
+		}
+
 		return domain.NodePosition{}, false, nil
 	}
 	item, scanErr := scanNodePositionLatest(rows)
@@ -364,7 +377,14 @@ func mergeNodePosition(existing, incoming domain.NodePosition) domain.NodePositi
 	if incoming.PositionPrecisionBits != nil {
 		next.PositionPrecisionBits = incoming.PositionPrecisionBits
 	}
-	if !incoming.PositionUpdatedAt.IsZero() && (next.PositionUpdatedAt.IsZero() || incoming.PositionUpdatedAt.After(next.PositionUpdatedAt)) {
+	// A new place without a time doesn't get the time of the previous one.
+	moved := !nullableFloat64Equal(existing.Latitude, next.Latitude) || !nullableFloat64Equal(existing.Longitude, next.Longitude)
+	switch {
+	case incoming.PositionUpdatedAt.IsZero():
+		if moved {
+			next.PositionUpdatedAt = time.Time{}
+		}
+	case incoming.PositionUpdatedAt.After(next.PositionUpdatedAt):
 		next.PositionUpdatedAt = incoming.PositionUpdatedAt
 	}
 	if !incoming.ObservedAt.IsZero() {

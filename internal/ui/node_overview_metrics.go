@@ -147,12 +147,8 @@ func overviewPositionFields(node domain.Node, now time.Time) []overviewField {
 	if node.PositionPrecisionBits != nil {
 		fields = append(fields, overviewField{Label: "Precision", Value: nodeChannelPositionPrecisionLabel(*node.PositionPrecisionBits)})
 	}
-	updated := node.PositionUpdatedAt
-	if updated.IsZero() {
-		updated = node.LastHeardAt
-	}
 
-	return append(fields, overviewField{Label: "Position age", Value: nodeAgeText(updated, now)})
+	return append(fields, overviewField{Label: "Position age", Value: nodeAgeText(node.PositionUpdatedAt, now)})
 }
 
 func overviewEnvironmentFields(node domain.Node) []overviewField {

@@ -401,6 +401,14 @@ func watch(ctx context.Context, b bus.MessageBus, logger *slog.Logger) {
 	}()
 }
 
+func formatHeard(at time.Time) string {
+	if at.IsZero() {
+		return "unknown"
+	}
+
+	return at.Format(time.RFC3339)
+}
+
 func logInitialSnapshot(logger *slog.Logger, nodeStore *domain.NodeStore, chatStore *domain.ChatStore) {
 	nodes := nodeStore.SnapshotSorted()
 	logger.Info("node summary", "count", len(nodes))
@@ -411,7 +419,7 @@ func logInitialSnapshot(logger *slog.Logger, nodeStore *domain.NodeStore, chatSt
 			break
 		}
 		name := domain.NodeDisplayName(node)
-		logger.Info("node item", "id", node.NodeID, "name", name, "heard", node.LastHeardAt.Format(time.RFC3339))
+		logger.Info("node item", "id", node.NodeID, "name", name, "heard", formatHeard(node.LastHeardAt))
 	}
 
 	chats := chatStore.ChatListSorted()

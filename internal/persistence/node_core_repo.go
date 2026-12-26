@@ -195,7 +195,7 @@ func (r *NodeCoreRepo) ListSortedByLastHeard(ctx context.Context) ([]domain.Node
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT node_id, long_name, short_name, public_key, channel, board_model, firmware_version, device_role, is_favorite, is_unmessageable, last_heard_at, rssi, snr, updated_at
 		FROM nodes
-		ORDER BY last_heard_at DESC
+		ORDER BY last_heard_at DESC, node_id
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("list node core: %w", err)

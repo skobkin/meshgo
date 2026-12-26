@@ -29,12 +29,6 @@ func (r *NodeTelemetryRepo) Upsert(ctx context.Context, update domain.NodeTeleme
 	}
 	incoming := update.Telemetry
 	writtenAt := time.Now()
-	if incoming.ObservedAt.IsZero() {
-		incoming.ObservedAt = incoming.UpdatedAt
-	}
-	if incoming.ObservedAt.IsZero() {
-		incoming.ObservedAt = writtenAt
-	}
 	if incoming.UpdatedAt.IsZero() {
 		incoming.UpdatedAt = writtenAt
 	}
@@ -56,14 +50,11 @@ func (r *NodeTelemetryRepo) Upsert(ctx context.Context, update domain.NodeTeleme
 		return fmt.Errorf("ensure node core row for telemetry: %w", err)
 	}
 
-	existing, found, err := fetchNodeTelemetryLatest(ctx, tx, nodeID)
+	existing, _, err := fetchNodeTelemetryLatest(ctx, tx, nodeID)
 	if err != nil {
 		return err
 	}
 	next := mergeNodeTelemetry(existing, incoming)
-	if next.ObservedAt.IsZero() {
-		next.ObservedAt = incoming.ObservedAt
-	}
 	if next.UpdatedAt.IsZero() {
 		next.UpdatedAt = incoming.UpdatedAt
 	}
@@ -123,40 +114,47 @@ func (r *NodeTelemetryRepo) Upsert(ctx context.Context, update domain.NodeTeleme
 		return fmt.Errorf("upsert node telemetry latest: %w", err)
 	}
 
-	if hasTelemetryData(next) && (!found || !nodeTelemetryEqual(existing, next)) {
-		_, err = tx.ExecContext(ctx, `
-				INSERT INTO node_telemetry_history(node_id, channel, battery_level, voltage, uptime_seconds, channel_utilization, air_util_tx, temperature, humidity, pressure, soil_temperature, soil_moisture, gas_resistance, lux, uv_lux, radiation, air_quality_index, power_voltage, power_current, observed_at, written_at, update_type, from_packet)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			`,
-			nodeID,
-			nullableUint32(next.Channel),
-			nullableUint32(next.BatteryLevel),
-			nullableFloat64(next.Voltage),
-			nullableUint32(next.UptimeSeconds),
-			nullableFloat64(next.ChannelUtilization),
-			nullableFloat64(next.AirUtilTx),
-			nullableFloat64(next.Temperature),
-			nullableFloat64(next.Humidity),
-			nullableFloat64(next.Pressure),
-			nullableFloat64(next.SoilTemperature),
-			nullableUint32(next.SoilMoisture),
-			nullableFloat64(next.GasResistance),
-			nullableFloat64(next.Lux),
-			nullableFloat64(next.UVLux),
-			nullableFloat64(next.Radiation),
-			nullableFloat64(next.AirQualityIndex),
-			nullableFloat64(next.PowerVoltage),
-			nullableFloat64(next.PowerCurrent),
-			timeToUnixMillis(next.ObservedAt),
-			timeToUnixMillis(writtenAt),
-			string(update.Type),
-			boolToInt64(update.FromPacket),
-		)
+	// History has only samples with a time, see NodePositionRepo.Upsert.
+	if !incoming.ObservedAt.IsZero() && hasTelemetryData(next) {
+		recorded, found, err := fetchRecordedNodeTelemetry(ctx, tx, nodeID)
 		if err != nil {
-			return fmt.Errorf("insert node telemetry history: %w", err)
-		}
-		if err := pruneHistoryRows(ctx, tx, "node_telemetry_history", nodeID, historyLimit); err != nil {
 			return err
+		}
+		if !found || !nodeTelemetryEqual(recorded, next) {
+			_, err = tx.ExecContext(ctx, `
+					INSERT INTO node_telemetry_history(node_id, channel, battery_level, voltage, uptime_seconds, channel_utilization, air_util_tx, temperature, humidity, pressure, soil_temperature, soil_moisture, gas_resistance, lux, uv_lux, radiation, air_quality_index, power_voltage, power_current, observed_at, written_at, update_type, from_packet)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				`,
+				nodeID,
+				nullableUint32(next.Channel),
+				nullableUint32(next.BatteryLevel),
+				nullableFloat64(next.Voltage),
+				nullableUint32(next.UptimeSeconds),
+				nullableFloat64(next.ChannelUtilization),
+				nullableFloat64(next.AirUtilTx),
+				nullableFloat64(next.Temperature),
+				nullableFloat64(next.Humidity),
+				nullableFloat64(next.Pressure),
+				nullableFloat64(next.SoilTemperature),
+				nullableUint32(next.SoilMoisture),
+				nullableFloat64(next.GasResistance),
+				nullableFloat64(next.Lux),
+				nullableFloat64(next.UVLux),
+				nullableFloat64(next.Radiation),
+				nullableFloat64(next.AirQualityIndex),
+				nullableFloat64(next.PowerVoltage),
+				nullableFloat64(next.PowerCurrent),
+				timeToUnixMillis(next.ObservedAt),
+				timeToUnixMillis(writtenAt),
+				string(update.Type),
+				boolToInt64(update.FromPacket),
+			)
+			if err != nil {
+				return fmt.Errorf("insert node telemetry history: %w", err)
+			}
+			if err := pruneHistoryRows(ctx, tx, "node_telemetry_history", nodeID, historyLimit); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -258,19 +256,38 @@ func (r *NodeTelemetryRepo) ListHistoryByNodeID(ctx context.Context, query domai
 }
 
 func fetchNodeTelemetryLatest(ctx context.Context, tx *sql.Tx, nodeID string) (domain.NodeTelemetry, bool, error) {
-	rows, err := tx.QueryContext(ctx, `
+	return queryNodeTelemetry(ctx, tx, `
 		SELECT node_id, channel, battery_level, voltage, uptime_seconds, channel_utilization, air_util_tx, temperature, humidity, pressure, soil_temperature, soil_moisture, gas_resistance, lux, uv_lux, radiation, air_quality_index, power_voltage, power_current, observed_at, written_at
 		FROM node_telemetry_latest
 		WHERE node_id = ?
 		LIMIT 1
 	`, nodeID)
+}
+
+// fetchRecordedNodeTelemetry returns what was last added to the history.
+func fetchRecordedNodeTelemetry(ctx context.Context, tx *sql.Tx, nodeID string) (domain.NodeTelemetry, bool, error) {
+	return queryNodeTelemetry(ctx, tx, `
+		SELECT node_id, channel, battery_level, voltage, uptime_seconds, channel_utilization, air_util_tx, temperature, humidity, pressure, soil_temperature, soil_moisture, gas_resistance, lux, uv_lux, radiation, air_quality_index, power_voltage, power_current, observed_at, written_at
+		FROM node_telemetry_history
+		WHERE node_id = ?
+		ORDER BY id DESC
+		LIMIT 1
+	`, nodeID)
+}
+
+func queryNodeTelemetry(ctx context.Context, tx *sql.Tx, query, nodeID string) (domain.NodeTelemetry, bool, error) {
+	rows, err := tx.QueryContext(ctx, query, nodeID)
 	if err != nil {
-		return domain.NodeTelemetry{}, false, fmt.Errorf("query existing node telemetry latest: %w", err)
+		return domain.NodeTelemetry{}, false, fmt.Errorf("query existing node telemetry: %w", err)
 	}
 	defer func() {
 		_ = rows.Close()
 	}()
 	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return domain.NodeTelemetry{}, false, fmt.Errorf("read existing node telemetry: %w", err)
+		}
+
 		return domain.NodeTelemetry{}, false, nil
 	}
 	item, scanErr := scanNodeTelemetryLatest(rows)

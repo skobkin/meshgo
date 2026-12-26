@@ -745,8 +745,9 @@ func TestMeshtasticCodec_DecodeFromRadioNodeInfoIncludesStaticPosition(t *testin
 	assertFloatPtr(t, frame.NodePositionUpdate.Position.Longitude, -122.4194, "longitude")
 	assertInt32Ptr(t, frame.NodePositionUpdate.Position.Altitude, 123, "altitude")
 	assertUint32Ptr(t, frame.NodePositionUpdate.Position.PositionPrecisionBits, 16, "precision bits")
-	if frame.NodePositionUpdate.Position.PositionUpdatedAt.IsZero() {
-		t.Fatalf("expected position updated timestamp")
+	// The position has no time, and the node's last_heard is no substitute.
+	if at := frame.NodePositionUpdate.Position.PositionUpdatedAt; !at.IsZero() {
+		t.Fatalf("unexpected position updated timestamp: %v", at)
 	}
 }
 

@@ -193,7 +193,14 @@ func (s *NodeStore) Upsert(node Node) {
 		if node.LastHeardAt.IsZero() || existing.LastHeardAt.After(node.LastHeardAt) {
 			node.LastHeardAt = existing.LastHeardAt
 		}
-		if node.PositionUpdatedAt.IsZero() || existing.PositionUpdatedAt.After(node.PositionUpdatedAt) {
+		// A new place without a time doesn't get the time of the previous one.
+		moved := !sameCoordinate(existing.Latitude, node.Latitude) || !sameCoordinate(existing.Longitude, node.Longitude)
+		switch {
+		case node.PositionUpdatedAt.IsZero():
+			if !moved {
+				node.PositionUpdatedAt = existing.PositionUpdatedAt
+			}
+		case existing.PositionUpdatedAt.After(node.PositionUpdatedAt):
 			node.PositionUpdatedAt = existing.PositionUpdatedAt
 		}
 		if existing.UpdatedAt.After(node.UpdatedAt) {
@@ -205,6 +212,14 @@ func (s *NodeStore) Upsert(node Node) {
 	}
 	s.nodes[node.NodeID] = node
 	s.notify()
+}
+
+func sameCoordinate(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+
+	return *a == *b
 }
 
 func cloneNodePublicKey(key []byte) []byte {
@@ -263,8 +278,13 @@ func (s *NodeStore) SnapshotSorted() []Node {
 	for _, node := range s.nodes {
 		out = append(out, node)
 	}
+	// Many nodes have no time of hearing; the ID keeps them in place.
 	sort.Slice(out, func(i, j int) bool {
-		return out[i].LastHeardAt.After(out[j].LastHeardAt)
+		if !out[i].LastHeardAt.Equal(out[j].LastHeardAt) {
+			return out[i].LastHeardAt.After(out[j].LastHeardAt)
+		}
+
+		return out[i].NodeID < out[j].NodeID
 	})
 
 	return out
