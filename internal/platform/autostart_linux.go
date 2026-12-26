@@ -36,7 +36,10 @@ func (linuxAutostartManager) Sync(cfg AutostartConfig) error {
 		return err
 	}
 
-	entry := renderLinuxDesktopEntry(desktopExecLine(executable, args))
+	entry, err := linuxAutostartEntry(executable, args)
+	if err != nil {
+		return err
+	}
 	if err := writeFileAtomically(desktopPath, []byte(entry), 0o644); err != nil {
 		return fmt.Errorf("write autostart desktop entry: %w", err)
 	}
@@ -55,6 +58,15 @@ func linuxDesktopEntryPath() (string, error) {
 	}
 
 	return filepath.Join(filepath.Clean(cfgHome), "autostart", autostartEntryName+".desktop"), nil
+}
+
+func linuxAutostartEntry(executable string, args []string) (string, error) {
+	// A line break would split the Exec line and corrupt the file.
+	if strings.ContainsAny(executable, "\r\n") {
+		return "", fmt.Errorf("executable path %q contains a line break", executable)
+	}
+
+	return renderLinuxDesktopEntry(desktopExecLine(executable, args)), nil
 }
 
 func renderLinuxDesktopEntry(execLine string) string {
@@ -78,45 +90,56 @@ func desktopExecLine(executable string, args []string) string {
 	return strings.Join(fields, " ")
 }
 
-func quoteDesktopExecArg(arg string) string {
-	escaped := strings.ReplaceAll(arg, "\\", "\\\\")
-	escaped = strings.ReplaceAll(escaped, `"`, `\\"`)
-
-	return `"` + escaped + `"`
-}
-
 func writeFileAtomically(path string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return fmt.Errorf("create dir %q: %w", dir, err)
-	}
-
-	tmpFile, err := os.CreateTemp(dir, autostartEntryName+"-*.tmp")
+	tmpPath, err := writeTempFile(path, data, mode)
 	if err != nil {
-		return fmt.Errorf("create temp file: %w", err)
+		return err
 	}
-	tmpPath := tmpFile.Name()
 	defer func() {
 		_ = os.Remove(tmpPath)
 	}()
 
-	if _, err := tmpFile.Write(data); err != nil {
-		_ = tmpFile.Close()
-
-		return fmt.Errorf("write temp file: %w", err)
-	}
-	if err := tmpFile.Chmod(mode); err != nil {
-		_ = tmpFile.Close()
-
-		return fmt.Errorf("chmod temp file: %w", err)
-	}
-	if err := tmpFile.Close(); err != nil {
-		return fmt.Errorf("close temp file: %w", err)
-	}
 	// #nosec G304,G703 -- path is computed from XDG config dir and fixed file name.
 	if err := os.Rename(tmpPath, path); err != nil {
 		return fmt.Errorf("rename temp file: %w", err)
 	}
 
 	return nil
+}
+
+// writeTempFile writes data to a new temp file next to path, creating the
+// directory if needed. The caller removes the temp file.
+func writeTempFile(path string, data []byte, mode os.FileMode) (_ string, err error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return "", fmt.Errorf("create dir %q: %w", dir, err)
+	}
+
+	tmpFile, err := os.CreateTemp(dir, autostartEntryName+"-*.tmp")
+	if err != nil {
+		return "", fmt.Errorf("create temp file: %w", err)
+	}
+	tmpPath := tmpFile.Name()
+	defer func() {
+		if err != nil {
+			_ = tmpFile.Close()
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := tmpFile.Write(data); err != nil {
+		return "", fmt.Errorf("write temp file: %w", err)
+	}
+	if err := tmpFile.Chmod(mode); err != nil {
+		return "", fmt.Errorf("chmod temp file: %w", err)
+	}
+	// Without it a power loss can leave an empty file under the final name.
+	if err := tmpFile.Sync(); err != nil {
+		return "", fmt.Errorf("sync temp file: %w", err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		return "", fmt.Errorf("close temp file: %w", err)
+	}
+
+	return tmpPath, nil
 }

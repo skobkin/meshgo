@@ -78,3 +78,36 @@ func TestDesktopExecLine(t *testing.T) {
 		t.Fatalf("expected quoted arg, got %q", line)
 	}
 }
+
+func TestLinuxAutostartEntry(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		executable string
+		mode       AutostartMode
+		wantExec   string
+	}{
+		{"normal", "/opt/meshgo/meshgo", AutostartModeNormal, `"/opt/meshgo/meshgo"`},
+		{"background", "/opt/meshgo/meshgo", AutostartModeBackground, `"/opt/meshgo/meshgo" "--start-hidden"`},
+		{"special characters", `/a b/$x/100%/c\d=`, AutostartModeNormal, `"/a b/\\$x/100%%/c\\\\d="`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := linuxAutostartEntry(tc.executable, launchArgsForMode(tc.mode))
+			if err != nil {
+				t.Fatalf("render entry: %v", err)
+			}
+			want := "[Desktop Entry]\nType=Application\nVersion=1.0\nName=meshgo\nExec=" + tc.wantExec +
+				"\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+			if got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestLinuxAutostartEntryRefusesLineBreaks(t *testing.T) {
+	for _, executable := range []string{"/a\nb/meshgo", "/a\rb/meshgo"} {
+		if entry, err := linuxAutostartEntry(executable, nil); err == nil {
+			t.Errorf("expected error for %q, got %q", executable, entry)
+		}
+	}
+}
