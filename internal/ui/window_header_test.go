@@ -721,6 +721,82 @@ func TestWindowHeaderTooltipExpires(t *testing.T) {
 	}
 }
 
+func TestWindowHeaderTooltipFollowsPointer(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	header, _, window, _ := newHeaderWindow(t)
+	header.SetState(headerNodesState(1, 120))
+	area := header.statusArea
+	left, bottom := area.Position().X, header.Size().Height
+	assertAt := func(pointerX float32) fyne.CanvasObject {
+		t.Helper()
+		bubble := headerBubble(t, window)
+		low := theme.Padding()
+		high := window.Canvas().Size().Width - bubble.Size().Width - theme.Padding()
+		if got, want := bubble.Position().X, max(min(left+pointerX, high), low); got != want {
+			t.Fatalf("pointer at %v: tooltip x = %v, want %v", pointerX, got, want)
+		}
+		if got, want := bubble.Position().Y, area.Position().Y+area.Size().Height+theme.Padding(); got != want {
+			t.Fatalf("tooltip y = %v, want %v", got, want)
+		}
+		if bubble.Position().Y < bottom {
+			t.Fatalf("expected the tooltip below the header, got y = %v", bubble.Position().Y)
+		}
+
+		return bubble
+	}
+
+	area.MouseIn(headerPointer(300))
+	bubble := assertAt(300)
+	for _, x := range []float32{310, 0, area.Size().Width, 200} {
+		area.MouseMoved(headerPointer(x))
+		if assertAt(x) != bubble {
+			t.Fatal("expected a move not to rebuild the tooltip")
+		}
+	}
+
+	width := bubble.Size().Width
+	for i, x := range []float32{200, area.Size().Width} {
+		area.MouseMoved(headerPointer(x))
+		header.SetState([]windowHeaderState{headerReadyState("Node"), headerNodesState(2, 120)}[i])
+		if got := assertAt(x); i == 0 && got.Size().Width == width {
+			t.Fatal("expected the new text to have another width")
+		}
+	}
+
+	header.tooltips.Expire()
+	area.MouseMoved(headerPointer(400))
+	assertAt(400)
+
+	// An event without a position keeps the last one.
+	area.MouseMoved(nil)
+	assertAt(400)
+	area.MouseOut()
+	area.MouseIn(nil)
+	assertAt(400)
+
+	// A tiling shortcut can shrink the window under an open tooltip.
+	window.Resize(fyne.NewSize(600, 200))
+	area.MouseMoved(headerPointer(area.Size().Width))
+	assertAt(area.Size().Width)
+}
+
+func headerPointer(x float32) *desktop.MouseEvent {
+	return &desktop.MouseEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(x, 10)}}
+}
+
+// headerBubble is the tooltip in the layer of a newHeaderWindow.
+func headerBubble(t *testing.T, window fyne.Window) fyne.CanvasObject {
+	t.Helper()
+	layer := window.Content().(*fyne.Container).Objects[1].(*fyne.Container)
+	if len(layer.Objects) != 1 {
+		t.Fatal("expected an open tooltip")
+	}
+
+	return layer.Objects[0]
+}
+
 // Another owner's tooltip, as of a focused sidebar button, stays where it is.
 func TestWindowHeaderStateChangeKeepsOtherTooltip(t *testing.T) {
 	if raceDetectorEnabled {
@@ -736,10 +812,19 @@ func TestWindowHeaderStateChangeKeepsOtherTooltip(t *testing.T) {
 			}
 			header.tooltips.ShowBeside(entry, widget.NewLabel("other"))
 
+			at := headerBubble(t, window).Position()
+
+			// A move brings an expired header tooltip back, over any other.
+			if !expired {
+				header.statusArea.MouseMoved(headerPointer(500))
+			}
 			header.SetState(headerNodesState(2, 120))
 
 			if got := headerTooltip(window); got != "other" {
 				t.Fatalf("expected the other tooltip to stay, got %q", got)
+			}
+			if got := headerBubble(t, window).Position(); got != at {
+				t.Fatalf("expected the other tooltip not to move, got %v, want %v", got, at)
 			}
 		})
 	}

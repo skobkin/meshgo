@@ -267,10 +267,16 @@ func HideTooltipWidgets(objects []fyne.CanvasObject) {
 	}
 }
 
+// tooltipPosition places a popup next to its anchor, inside the canvas.
+type tooltipPosition func(anchorPos fyne.Position, anchorSize, popupSize, canvasSize fyne.Size) fyne.Position
+
 // HoverTooltipManager manages the display and positioning of hover tooltips.
 type HoverTooltipManager struct {
 	layer *fyne.Container
 	owner fyne.CanvasObject
+
+	position tooltipPosition // of the open tooltip
+	pointerX float32         // of ShowAtPointer, relative to the owner
 
 	// expired is the owner whose tooltip was closed by Expire. It is still hovered.
 	expired fyne.CanvasObject
@@ -298,19 +304,41 @@ func (m *HoverTooltipManager) ShowBeside(owner, content fyne.CanvasObject) {
 	m.show(owner, content, tooltipBesidePosition)
 }
 
-// Update replaces the content of the tooltip which Show has open for the owner,
-// and leaves its idle time running. It doesn't open one.
+// ShowAtPointer is Show with the tooltip starting at the pointer's x, which is
+// relative to the owner. It suits a wide owner.
+func (m *HoverTooltipManager) ShowAtPointer(owner, content fyne.CanvasObject, pointerX float32) {
+	if m == nil {
+		return
+	}
+	m.pointerX = pointerX
+	m.show(owner, content, m.atPointerPosition)
+}
+
+// FollowPointer moves the tooltip which ShowAtPointer has open for the owner.
+func (m *HoverTooltipManager) FollowPointer(owner fyne.CanvasObject, pointerX float32) {
+	if m == nil || owner == nil || owner != m.owner {
+		return
+	}
+	m.pointerX = pointerX
+	m.move(owner, m.layer.Objects[0], m.position)
+}
+
+func (m *HoverTooltipManager) atPointerPosition(anchorPos fyne.Position, anchorSize, popupSize, canvasSize fyne.Size) fyne.Position {
+	anchorPos.X += m.pointerX
+
+	return tooltipPopupPosition(anchorPos, anchorSize, popupSize, canvasSize)
+}
+
+// Update replaces the content of the tooltip which is open for the owner. It
+// keeps the placement and leaves the idle time running, and doesn't open one.
 func (m *HoverTooltipManager) Update(owner, content fyne.CanvasObject) {
 	if m == nil || owner == nil || owner != m.owner {
 		return
 	}
-	m.place(owner, content, tooltipPopupPosition)
+	m.place(owner, content, m.position)
 }
 
-func (m *HoverTooltipManager) show(
-	owner, content fyne.CanvasObject,
-	position func(anchorPos fyne.Position, anchorSize, popupSize, canvasSize fyne.Size) fyne.Position,
-) {
+func (m *HoverTooltipManager) show(owner, content fyne.CanvasObject, position tooltipPosition) {
 	if m.place(owner, content, position) {
 		m.stopIdle()
 		// Another owner's expired tooltip is still to come back on a move.
@@ -321,14 +349,28 @@ func (m *HoverTooltipManager) show(
 }
 
 // place puts the content into the layer and tells whether it could.
-func (m *HoverTooltipManager) place(
-	owner, content fyne.CanvasObject,
-	position func(anchorPos fyne.Position, anchorSize, popupSize, canvasSize fyne.Size) fyne.Position,
-) bool {
+func (m *HoverTooltipManager) place(owner, content fyne.CanvasObject, position tooltipPosition) bool {
 	if m == nil || m.layer == nil || owner == nil || content == nil {
 		return false
 	}
 
+	bubble := NewTooltipBubble(content)
+	bubble.Resize(bubble.MinSize())
+	if !m.move(owner, bubble, position) {
+		return false
+	}
+	m.position = position
+
+	m.layer.Objects = []fyne.CanvasObject{bubble}
+	m.owner = owner
+	m.layer.Refresh()
+
+	return true
+}
+
+// move puts the bubble next to the owner as both are laid out now, and tells
+// whether it could.
+func (m *HoverTooltipManager) move(owner, bubble fyne.CanvasObject, position tooltipPosition) bool {
 	app := fyne.CurrentApp()
 	if app == nil {
 		return false
@@ -349,19 +391,7 @@ func (m *HoverTooltipManager) place(
 	if layerSize.Width <= 0 || layerSize.Height <= 0 {
 		layerSize = cnv.Size()
 	}
-
-	bubble := NewTooltipBubble(content)
-	bubble.Resize(bubble.MinSize())
-	bubble.Move(position(
-		ownerPos,
-		owner.Size(),
-		bubble.Size(),
-		layerSize,
-	))
-
-	m.layer.Objects = []fyne.CanvasObject{bubble}
-	m.owner = owner
-	m.layer.Refresh()
+	bubble.Move(position(ownerPos, owner.Size(), bubble.Size(), layerSize))
 
 	return true
 }

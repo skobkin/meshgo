@@ -111,6 +111,7 @@ func newWindowHeader(
 	}, h.showStatus)
 	h.statusArea.hover = h.hoverStatus
 	h.statusArea.moved = func() {
+		h.tooltips.FollowPointer(h.statusArea, h.statusArea.pointerX)
 		h.tooltips.PointerMoved(h.statusArea, func() { h.hoverStatus(true) })
 	}
 	h.nodeArea = newHeaderArea(func() string {
@@ -435,7 +436,7 @@ func (h *windowHeader) hoverStatus(in bool) {
 		return
 	}
 	if content := h.statusTooltip(); content != nil {
-		h.tooltips.Show(h.statusArea, content)
+		h.tooltips.ShowAtPointer(h.statusArea, content, h.statusArea.pointerX)
 		h.tooltips.HideWhenIdle(h.statusArea)
 	}
 }
