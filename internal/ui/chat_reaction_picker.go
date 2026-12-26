@@ -50,14 +50,6 @@ func openChatReactionPicker(
 	})
 }
 
-// chatReactionPickerText is what draws an emoji in the middle of its place.
-// Fyne sets the baseline of a text of emoji alone by the emoji font, whose
-// descent is small, which puts it too high. A zero width space in front brings
-// the text font's baseline.
-func chatReactionPickerText(emoji string) string {
-	return "\u200b" + emoji
-}
-
 // chatReactionPickerGrid is the emojis in as many columns as the canvas has
 // room for.
 type chatReactionPickerGrid struct {
@@ -78,7 +70,7 @@ func newChatReactionPickerGrid(fyneCanvas fyne.Canvas, closePicker func(), choos
 		if resource := chatEmojiResource(emoji); resource != nil {
 			picture.Resource = resource
 		} else {
-			look.Text = chatReactionPickerText(emoji)
+			look.Text = chatEmojiText(emoji)
 			picture.Hide()
 		}
 		cell := newChatButton("React with "+emoji, look, func(fyne.Focusable) { choose(emoji) })

@@ -29,7 +29,7 @@ type chatLine struct {
 // than the width. Without a width only the line breaks of the text apply.
 //
 // Whole lines are measured, because the widths of their parts don't add up.
-func wrapChatText(text string, width, textSize float32, style fyne.TextStyle) []chatLine { //nolint:unparam // The rows will use more sizes.
+func wrapChatText(text string, width, textSize float32, style fyne.TextStyle) []chatLine {
 	w := chatWrapper{text: text, width: width, textSize: textSize, style: style}
 	from := 0
 	for i := 0; i < len(text); {
