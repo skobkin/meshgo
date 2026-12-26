@@ -865,6 +865,10 @@ func walkCanvasObjects(root fyne.CanvasObject, visit func(fyne.CanvasObject) boo
 				return true
 			}
 		}
+	case *surfaceCard:
+		if walkCanvasObjects(object.Content, visit) {
+			return true
+		}
 	case *widget.Card:
 		if walkCanvasObjects(object.Content, visit) {
 			return true

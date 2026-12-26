@@ -12,20 +12,25 @@ import (
 
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/resources"
+	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
 const (
-	nodesRowMinHeight = 56
+	nodesRowMinHeight = 60
 	// Constant, so that a row can never widen the window.
-	nodesRowMinWidth  = 240
-	nodesRowPaddingY  = 8
-	nodesRowAccent    = 3
-	nodesRowTintAlpha = 0.13
+	nodesRowMinWidth = 240
+	nodesRowPaddingY = 8
+	nodesRowAccent   = 3
+	nodesRowDivider  = 1
+	// The accent's alpha over the local row's fill while it is highlighted. More
+	// would leave the muted text too little contrast.
+	nodesRowLocalHighlight = 0x10
 
 	nodesRowBadgeGap = 12
 	nodesRowTagGap   = 7
 	nodesRowStarSize = 15
 	nodesRowIconGap  = 7
+	nodesMoreRadius  = 5
 )
 
 // nodesRowModel is what a row shows of one node.
@@ -78,6 +83,17 @@ func nodesBlend(top, bottom color.Color) color.NRGBA {
 	return color.NRGBA{R: mix(over.R, under.R), G: mix(over.G, under.G), B: mix(over.B, under.B), A: 255}
 }
 
+// nodesRowHighlight is the fill of a row under the pointer or the keys.
+func nodesRowHighlight(th fyne.Theme, local bool) color.Color {
+	if !local {
+		return nodeThemeColor(th, widgets.WindowColorHover)
+	}
+	accent := toNRGBA(nodeThemeColor(th, widgets.WindowColorAccent))
+	accent.A = nodesRowLocalHighlight
+
+	return nodesBlend(accent, nodeThemeColor(th, widgets.WindowColorSelected))
+}
+
 // nodeRowItem is a recycled row of the nodes list.
 type nodeRowItem struct {
 	widget.BaseWidget
@@ -89,8 +105,11 @@ type nodeRowItem struct {
 	onMenu func(nodeID string, position fyne.Position)
 	// keyboard marks the row the keys act on.
 	keyboard bool
+	// hovered is the pointer's mark. The row draws it, as the list item's own
+	// hover has the app's color on rows made later.
+	hovered bool
 
-	hover, tint, accent *canvas.Rectangle
+	hover, tint, accent, divider *canvas.Rectangle
 
 	badge              *nodeShortBadge
 	name, id           *themedText
@@ -107,6 +126,7 @@ type nodeRowItem struct {
 var (
 	_ fyne.Tappable          = (*nodeRowItem)(nil)
 	_ fyne.SecondaryTappable = (*nodeRowItem)(nil)
+	_ desktop.Hoverable      = (*nodeRowItem)(nil)
 )
 
 func newNodeRowItem() *nodeRowItem {
@@ -122,21 +142,22 @@ func newNodeRowItem() *nodeRowItem {
 		hover:    canvas.NewRectangle(color.Transparent),
 		tint:     canvas.NewRectangle(color.Transparent),
 		accent:   canvas.NewRectangle(color.Transparent),
+		divider:  canvas.NewRectangle(color.Transparent),
 		badge:    newNodeShortBadge(false),
-		name:     text(theme.ColorNameForeground, 1, bold),
+		name:     text(widgets.WindowColorText, 1, bold),
 		id:       text(nodeColorMuted, -1, fyne.TextStyle{Monospace: true}),
 		localTag: newNodeTag(nodeTagLocal),
 		infraTag: newNodeTag(nodeTagInfra),
 		star:     newNodeGlyphIcon(resources.GlyphStar, nodeColorFair),
 		plug:     newNodeGlyphIcon(resources.GlyphPlug, nodeColorMuted),
-		board:    text(theme.ColorNameForeground, 0, fyne.TextStyle{}),
+		board:    text(widgets.WindowColorText, 0, fyne.TextStyle{}),
 		role:     text(nodeColorMuted, -1, fyne.TextStyle{}),
 		bars:     newNodeSignalBars(domain.SignalUnknown),
-		level:    text(theme.ColorNameForeground, 0, bold),
+		level:    text(widgets.WindowColorText, 0, bold),
 		raw:      text(nodeColorMuted, -2, fyne.TextStyle{}),
 		battery:  newNodeBattery(nodePowerView{}),
-		power:    text(theme.ColorNameForeground, 0, fyne.TextStyle{}),
-		age:      text(theme.ColorNameForeground, 0, fyne.TextStyle{}),
+		power:    text(widgets.WindowColorText, 0, fyne.TextStyle{}),
+		age:      text(widgets.WindowColorText, 0, fyne.TextStyle{}),
 	}
 	r.age.Alignment = fyne.TextAlignTrailing
 	r.more = newNodesMoreButton(r)
@@ -148,8 +169,8 @@ func newNodeRowItem() *nodeRowItem {
 // bind shows a node. It sets everything, as the row may have shown another one.
 func (r *nodeRowItem) bind(model nodesRowModel) {
 	if r.nodeID != model.identity.ID {
-		// The pointer was on the button of the node shown before.
-		r.more.hovered = false
+		// The pointer was on the node shown before.
+		r.hovered, r.more.hovered = false, false
 	}
 	r.model, r.nodeID = model, model.identity.ID
 
@@ -170,7 +191,7 @@ func (r *nodeRowItem) bind(model nodesRowModel) {
 			return nodeColorMuted
 		}
 
-		return theme.ColorNameForeground
+		return widgets.WindowColorText
 	}
 	r.board.SetColorName(textColor(model.board))
 	r.board.SetText(model.board)
@@ -211,6 +232,21 @@ func (r *nodeRowItem) TappedSecondary(event *fyne.PointEvent) {
 	}
 }
 
+func (r *nodeRowItem) MouseIn(*desktop.MouseEvent) { r.setHovered(true) }
+
+// MouseMoved brings the hover back if the row got another node under a resting
+// pointer.
+func (r *nodeRowItem) MouseMoved(*desktop.MouseEvent) { r.setHovered(true) }
+
+func (r *nodeRowItem) MouseOut() { r.setHovered(false) }
+
+func (r *nodeRowItem) setHovered(hovered bool) {
+	if r.hovered != hovered {
+		r.hovered = hovered
+		r.Refresh()
+	}
+}
+
 // openMenuAtButton opens the menu below the overflow button.
 func (r *nodeRowItem) openMenuAtButton() {
 	if r.onMenu == nil {
@@ -223,7 +259,7 @@ func (r *nodeRowItem) openMenuAtButton() {
 func (r *nodeRowItem) CreateRenderer() fyne.WidgetRenderer {
 	renderer := &nodeRowItemRenderer{row: r}
 	renderer.objects = []fyne.CanvasObject{
-		r.hover, r.tint, r.accent, r.badge, r.name, r.localTag, r.star, r.infraTag, r.id,
+		r.tint, r.hover, r.accent, r.divider, r.badge, r.name, r.localTag, r.star, r.infraTag, r.id,
 		r.board, r.role, r.bars, r.level, r.raw, r.battery, r.plug, r.power, r.age, r.more,
 	}
 	renderer.Refresh()
@@ -247,22 +283,15 @@ func (r *nodeRowItemRenderer) MinSize() fyne.Size {
 func (r *nodeRowItemRenderer) Refresh() {
 	row := r.row
 	th := row.Theme()
-	palette := currentNodePalette(th)
+	local := row.model.identity.Local
 
-	// Opaque, so that the highlighted row looks the same with Fyne's hover below
-	// it as without.
-	row.hover.FillColor = nodesBlend(
-		th.Color(theme.ColorNameHover, currentThemeVariant()),
-		th.Color(theme.ColorNameBackground, currentThemeVariant()),
-	)
-	row.hover.CornerRadius = th.Size(theme.SizeNameSelectionRadius)
-	tint := toNRGBA(palette.localText)
-	tint.A = uint8(float32(tint.A) * nodesRowTintAlpha)
-	row.tint.FillColor = tint
-	row.accent.FillColor = palette.localText
-	row.hover.Hidden = !row.keyboard && !row.more.hovered
-	row.tint.Hidden = !row.model.identity.Local
-	row.accent.Hidden = !row.model.identity.Local
+	row.tint.FillColor = nodeThemeColor(th, widgets.WindowColorSelected)
+	row.hover.FillColor = nodesRowHighlight(th, local)
+	row.accent.FillColor = nodeThemeColor(th, widgets.WindowColorAccent)
+	row.divider.FillColor = nodeThemeColor(th, widgets.WindowColorDivider)
+	row.hover.Hidden = !row.keyboard && !row.hovered && !row.more.hovered
+	row.tint.Hidden = !local
+	row.accent.Hidden = !local
 
 	// Recycled widgets may have missed a theme change.
 	row.badge.sync()
@@ -278,6 +307,7 @@ func (r *nodeRowItemRenderer) Refresh() {
 	canvas.Refresh(row.hover)
 	canvas.Refresh(row.tint)
 	canvas.Refresh(row.accent)
+	canvas.Refresh(row.divider)
 }
 
 func (r *nodeRowItemRenderer) Layout(size fyne.Size) {
@@ -291,6 +321,8 @@ func (r *nodeRowItemRenderer) Layout(size fyne.Size) {
 	row.hover.Resize(size)
 	row.tint.Resize(size)
 	row.accent.Resize(fyne.NewSize(nodesRowAccent*s, size.Height))
+	row.divider.Move(fyne.NewPos(0, size.Height-nodesRowDivider))
+	row.divider.Resize(fyne.NewSize(size.Width, nodesRowDivider))
 
 	textHeight := func(t *themedText) float32 {
 		return fyne.MeasureText("Ag", th.Size(theme.SizeNameText)+t.SizeOffset, t.Style).Height
@@ -462,7 +494,11 @@ func (b *nodesMoreButton) TappedSecondary(*fyne.PointEvent) { b.row.openMenuAtBu
 // MouseIn takes the hover away from the list item, so the row draws it itself.
 func (b *nodesMoreButton) MouseIn(*desktop.MouseEvent) { b.setHovered(true) }
 
-func (b *nodesMoreButton) MouseMoved(*desktop.MouseEvent) {}
+func (b *nodesMoreButton) MouseMoved(*desktop.MouseEvent) {
+	if !b.hovered {
+		b.setHovered(true)
+	}
+}
 
 func (b *nodesMoreButton) MouseOut() { b.setHovered(false) }
 
@@ -510,8 +546,9 @@ func (r *nodesMoreRenderer) Layout(size fyne.Size) {
 
 func (r *nodesMoreRenderer) Refresh() {
 	th := r.button.Theme()
-	r.background.FillColor = th.Color(theme.ColorNameHover, currentThemeVariant())
-	r.background.CornerRadius = th.Size(theme.SizeNameSelectionRadius)
+	// Visible on the highlighted row, which has the hover color already.
+	r.background.FillColor = nodeThemeColor(th, widgets.WindowColorDivider)
+	r.background.CornerRadius = nodesMoreRadius
 	r.background.Hidden = !r.button.hovered
 	for _, circle := range r.dots {
 		circle.FillColor = nodeThemeColor(th, nodeColorMuted)

@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"image/color"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/driver/desktop"
 	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
@@ -47,7 +49,29 @@ func TestMainViewPutsTheHeaderAboveTheSidebarAndTabs(t *testing.T) {
 	pad := theme.Padding()
 	expect("header", view.header, fyne.NewPos(0, 0), fyne.NewSize(1000, 32))
 	expect("sidebar", view.left, fyne.NewPos(0, 32), fyne.NewSize(61, 668))
-	expect("tabs", view.rightStack, fyne.NewPos(61+pad, 32+pad), fyne.NewSize(1000-61-2*pad, 700-32-2*pad))
+	expect("tabs", view.rightStack, fyne.NewPos(61, 32), fyne.NewSize(1000-61, 700-32))
+	chats := view.sidebar.tabs["Chats"]
+	expect("chats", chats, fyne.NewPos(61+pad, 32+pad), fyne.NewSize(1000-61-2*pad, 700-32-2*pad))
+}
+
+// As in a stack, a tab which isn't shown doesn't widen the window.
+func TestTabsLayoutMinSizeLeavesHiddenTabsOut(t *testing.T) {
+	app := fynetest.NewApp()
+	t.Cleanup(app.Quit)
+	edge, padded := canvas.NewRectangle(color.Black), canvas.NewRectangle(color.Black)
+	edge.SetMinSize(fyne.NewSize(50, 60))
+	padded.SetMinSize(fyne.NewSize(400, 500))
+	layout := tabsLayout{edgeToEdge: edge}
+	tabs := []fyne.CanvasObject{edge, padded}
+
+	pad := 2 * theme.Padding()
+	if got, want := layout.MinSize(tabs), fyne.NewSize(400+pad, 500+pad); got != want {
+		t.Errorf("both shown: %v, want %v", got, want)
+	}
+	padded.Hide()
+	if got, want := layout.MinSize(tabs), fyne.NewSize(50, 60); got != want {
+		t.Errorf("one hidden: %v, want %v", got, want)
+	}
 }
 
 func TestMainViewTabOrderGoesHeaderSidebarContent(t *testing.T) {

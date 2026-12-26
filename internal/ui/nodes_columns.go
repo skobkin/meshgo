@@ -44,16 +44,16 @@ func nodeColumns(width, textScale, scrollbar float32) nodesColumnSet {
 	s := max(textScale, 0.1)
 
 	out := nodesColumnSet{Mode: nodesColumnsWide}
-	left, gap := 20*s, 14*s
+	left, gap := 21*s, 14*s
 	signal, power, age := 134*s, 106*s, 91*s
 	switch {
 	case width < nodesMediumFrom*s:
 		out.Mode = nodesColumnsNarrow
-		left, gap = 12*s, 8*s
+		left, gap = 21*s, 8*s
 		signal, power, age = 84*s, 0, 72*s
 	case width < nodesWideFrom*s:
 		out.Mode = nodesColumnsMedium
-		left, gap = 12*s, 8*s
+		left, gap = 21*s, 8*s
 		signal, power, age = 80*s, 86*s, 72*s
 	}
 	right := 5*s + scrollbar

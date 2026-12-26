@@ -107,10 +107,10 @@ func buildNodeExternalNotificationSettingsForm(onChanged func()) nodeManagedSett
 		onChanged()
 	}
 	content := container.NewVBox(
-		widget.NewCard("External notification config", "", configForm),
-		widget.NewCard("Notifications on message receipt", "", messageForm),
-		widget.NewCard("Notifications on alert bell receipt", "", bellForm),
-		widget.NewCard("Advanced", "", container.NewVBox(
+		newSurfaceCard("External notification config", configForm),
+		newSurfaceCard("Notifications on message receipt", messageForm),
+		newSurfaceCard("Notifications on alert bell receipt", bellForm),
+		newSurfaceCard("Advanced", container.NewVBox(
 			advancedForm,
 			activeHighItem,
 			pwmItem,

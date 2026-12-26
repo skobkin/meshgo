@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"image/color"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/resources"
+	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
 // NodesTabActions contains optional callbacks for node row interactions.
@@ -27,8 +29,17 @@ const nodeFilterDebounce = 500 * time.Millisecond
 
 const (
 	nodesToolbarHeight      = 64
-	nodesToolbarEntryWidth  = 316
+	nodesToolbarControl     = 37
+	nodesToolbarEntryWidth  = 317
 	nodesToolbarEntryMin    = 120
+	nodesToolbarButtonWidth = 113
+	nodesToolbarEnd         = 20
+	nodesToolbarGap         = 9
+	// Between the title and the count, past the title label's own padding.
+	nodesToolbarCountGap = 4
+	// The end and the gap while the button has its icon only.
+	nodesToolbarCompactEnd  = 12
+	nodesToolbarCompactGap  = 6
 	nodesColumnHeaderHeight = 34
 )
 
@@ -38,6 +49,7 @@ type nodesView struct {
 	localNodeID func() string
 
 	content fyne.CanvasObject
+	surface *container.ThemeOverride
 
 	toolbar   *nodesToolbar
 	count     *themedText
@@ -103,7 +115,8 @@ func newNodesView(
 		v.entry.Disable()
 		v.favorites.Disable()
 		v.paintFavorites()
-		v.content = container.NewBorder(toolbar, nil, nil, nil, nodesStateMessage("Nodes are unavailable"))
+		v.surface = newNodesSurface(toolbar, nodesStateMessage("Nodes are unavailable"))
+		v.content = v.surface
 
 		return v
 	}
@@ -113,11 +126,14 @@ func newNodesView(
 	})
 	v.list.onOpen, v.list.onMenu = actions.OnOpen, actions.OnMenu
 
-	v.body = container.NewBorder(newNodesColumnHeader(), nil, nil, nil, v.list)
+	// The rows draw their own divider and touch each other.
+	v.list.HideSeparators = true
+	v.body = container.New(nodesStackLayout{}, newNodesColumnHeader(),
+		container.NewThemeOverride(v.list, nodesTheme{list: true}))
 	v.noNodes = nodesStateMessage("No nodes yet")
 	v.noMatches = nodesStateMessage("No matching nodes", widget.NewButton("Clear filters", v.clearFilters))
-	v.content = container.NewBorder(toolbar, nil, nil, nil,
-		container.NewStack(v.body, v.noNodes, v.noMatches))
+	v.surface = newNodesSurface(toolbar, container.NewStack(v.body, v.noNodes, v.noMatches))
+	v.content = v.surface
 
 	// The tab lives as long as the app, so the listener is never stopped.
 	listenNodeStoreChanges(messageBus, v.reload)
@@ -158,10 +174,11 @@ func (v *nodesView) apply(text string) {
 }
 
 func (v *nodesView) textChanged(text string) {
-	if text == "" {
-		v.clear.Hide()
-	} else {
-		v.clear.Show()
+	// The clear button comes with the text, and the placeholder comes back
+	// without it.
+	if shown := text != ""; shown != v.clear.Visible() {
+		setObjectShown(v.clear, shown)
+		v.surface.Refresh()
 	}
 	seq := v.debounceSeq.Add(1)
 	delay := v.debounce
@@ -207,15 +224,24 @@ func (v *nodesView) setFavoritesOnly(on bool) {
 	}
 	v.paintFavorites()
 	v.favorites.Refresh()
+	v.toolbar.Refresh()
 }
 
-// paintFavorites draws the star filled while the filter is on.
+// paintFavorites draws the star filled while the filter is on. Its color names
+// are the window's, as a glyph doesn't see the tab's theme.
 func (v *nodesView) paintFavorites() {
 	glyph := resources.GlyphStarOutline
 	if v.favoritesOnly {
 		glyph = resources.GlyphStar
 	}
-	setNodeButtonGlyph(v.favorites, glyph)
+	colorName := widgets.WindowColorText
+	switch {
+	case v.favorites.Disabled():
+		colorName = widgets.WindowColorDisabled
+	case v.favoritesOnly:
+		colorName = widgets.WindowColorContent
+	}
+	v.favorites.SetIcon(newNodeGlyph(glyph, colorName))
 }
 
 func (v *nodesView) clearFilters() {
@@ -249,16 +275,16 @@ func (v *nodesView) show() {
 		v.toolbar.Refresh()
 	}
 
-	v.body.Hide()
-	v.noNodes.Hide()
-	v.noMatches.Hide()
+	shown := v.body
 	switch {
 	case len(v.allNodes) == 0:
-		v.noNodes.Show()
+		shown = v.noNodes
 	case len(v.nodes) == 0:
-		v.noMatches.Show()
-	default:
-		v.body.Show()
+		shown = v.noMatches
+	}
+	cameBack := !shown.Visible()
+	for _, part := range []fyne.CanvasObject{v.body, v.noNodes, v.noMatches} {
+		setObjectShown(part, part == shown)
 	}
 
 	ids := make([]string, len(v.nodes))
@@ -266,6 +292,10 @@ func (v *nodesView) show() {
 		ids[i] = strings.TrimSpace(node.NodeID)
 	}
 	v.list.setNodes(ids)
+	// After the nodes are set, which the list is laid out anew with.
+	if cameBack {
+		v.surface.Refresh()
+	}
 }
 
 // nodesToolbar holds the title, the count and the filters.
@@ -276,10 +306,13 @@ type nodesToolbar struct {
 	count     *themedText
 	entry     fyne.CanvasObject
 	favorites *widget.Button
+	// border is drawn over the button, which can't draw one itself.
+	border *canvas.Rectangle
 }
 
 func newNodesToolbar(title *widget.Label, count *themedText, entry fyne.CanvasObject, favorites *widget.Button) *nodesToolbar {
 	t := &nodesToolbar{title: title, count: count, entry: entry, favorites: favorites}
+	t.border = canvas.NewRectangle(color.Transparent)
 	t.ExtendBaseWidget(t)
 
 	return t
@@ -303,10 +336,13 @@ func (t *nodesToolbar) fitFavorites(width float32) {
 }
 
 func (t *nodesToolbar) CreateRenderer() fyne.WidgetRenderer {
-	return &nodesToolbarRenderer{
+	r := &nodesToolbarRenderer{
 		toolbar: t,
-		objects: []fyne.CanvasObject{t.title, t.count, t.entry, t.favorites},
+		objects: []fyne.CanvasObject{t.title, t.count, t.entry, t.favorites, t.border},
 	}
+	r.paintBorder()
+
+	return r
 }
 
 type nodesToolbarRenderer struct {
@@ -318,48 +354,67 @@ func (r *nodesToolbarRenderer) Destroy() {}
 
 func (r *nodesToolbarRenderer) Objects() []fyne.CanvasObject { return r.objects }
 
+// controlHeight is the height of the filter and the button. It isn't scaled:
+// with larger text the entry is taller anyway, and it keeps its text at the top
+// of any extra height.
+func (r *nodesToolbarRenderer) controlHeight() float32 {
+	return max(r.toolbar.entry.MinSize().Height, nodesToolbarControl)
+}
+
+// titleStart is where the title label goes for its text to be above the columns.
+func (r *nodesToolbarRenderer) titleStart(width float32) float32 {
+	th := r.toolbar.Theme()
+
+	return nodeColumns(width, nodeTextScale(th), 0).Identity.X - th.Size(theme.SizeNameInnerPadding)
+}
+
+// MinSize is of the narrowest layout, which leaves out the count if it has to.
 func (r *nodesToolbarRenderer) MinSize() fyne.Size {
 	t := r.toolbar
 	s := nodeTextScale(t.Theme())
-	// The button's width with its icon only, whatever it shows now.
-	button := t.favorites.MinSize().Height
+	gap := nodesToolbarCompactGap * s
 
 	return fyne.NewSize(
-		t.title.MinSize().Width+t.count.MinSize().Width+nodesToolbarEntryMin+button+2*nodesToolbarInset*s,
+		r.titleStart(0)+t.title.MinSize().Width+gap+nodesToolbarEntryMin+gap+
+			r.controlHeight()+nodesToolbarCompactEnd*s,
 		max(nodesToolbarHeight*s, t.entry.MinSize().Height+16),
 	)
 }
 
-const nodesToolbarInset = 12
-
 func (r *nodesToolbarRenderer) Layout(size fyne.Size) {
 	t := r.toolbar
-	th := t.Theme()
-	s := nodeTextScale(th)
-	columns := nodeColumns(size.Width, s, 0)
-	left := columns.Identity.X
-	gap := 9 * s
+	s := nodeTextScale(t.Theme())
+	// Whole units keep the 1-unit borders sharp.
 	center := func(o fyne.CanvasObject, x, width, height float32) {
-		o.Move(fyne.NewPos(x, (size.Height-height)/2))
+		o.Move(fyne.NewPos(x, float32(int((size.Height-height)/2))))
 		o.Resize(fyne.NewSize(width, height))
 	}
 
 	title := t.title.MinSize()
-	titleX := left - th.Size(theme.SizeNameInnerPadding)
+	titleX := r.titleStart(size.Width)
 	center(t.title, titleX, title.Width, title.Height)
-	count := t.count.MinSize()
-	countX := titleX + title.Width
-	center(t.count, countX, count.Width, count.Height)
 
-	height := t.entry.MinSize().Height
-	buttonWidth := t.favorites.MinSize().Width
+	height := r.controlHeight()
+	gap, end := nodesToolbarGap*s, nodesToolbarEnd*s
+	buttonWidth := max(t.favorites.MinSize().Width, nodesToolbarButtonWidth*s)
 	if t.favorites.Text == "" {
-		buttonWidth = max(buttonWidth, height*1.3)
+		gap, end = nodesToolbarCompactGap*s, nodesToolbarCompactEnd*s
+		buttonWidth = height
 	}
-	buttonX := size.Width - left - buttonWidth
+	buttonX := size.Width - end - buttonWidth
 	center(t.favorites, buttonX, buttonWidth, height)
+	center(t.border, buttonX, buttonWidth, height)
 
+	count := t.count.MinSize()
+	countX := titleX + title.Width + nodesToolbarCountGap*s
+	center(t.count, countX, count.Width, count.Height)
 	room := buttonX - gap - (countX + count.Width + gap)
+	// The filter's width comes before the count.
+	fits := room >= nodesToolbarEntryMin
+	setObjectShown(t.count, fits)
+	if !fits {
+		room = buttonX - gap - (titleX + title.Width + gap)
+	}
 	width := max(min(room, nodesToolbarEntryWidth*s), 0)
 	center(t.entry, buttonX-gap-width, width, height)
 }
@@ -367,9 +422,20 @@ func (r *nodesToolbarRenderer) Layout(size fyne.Size) {
 func (r *nodesToolbarRenderer) Refresh() {
 	r.toolbar.fitFavorites(r.toolbar.Size().Width)
 	r.Layout(r.toolbar.Size())
+	r.paintBorder()
 	for _, object := range r.objects {
 		object.Refresh()
 	}
+}
+
+// paintBorder leaves the button without one while it is filled with the accent.
+func (r *nodesToolbarRenderer) paintBorder() {
+	t := r.toolbar
+	th := t.Theme()
+	t.border.StrokeColor = nodeThemeColor(th, widgets.WindowColorDivider)
+	t.border.StrokeWidth = 1
+	t.border.CornerRadius = th.Size(theme.SizeNameButtonRadius)
+	t.border.Hidden = t.favorites.Importance == widget.HighImportance
 }
 
 // nodesColumnHeader names the columns, laid out as the rows below it.
@@ -394,7 +460,6 @@ func (h *nodesColumnHeader) CreateRenderer() fyne.WidgetRenderer {
 	r := &nodesColumnHeaderRenderer{
 		header:     h,
 		background: canvas.NewRectangle(nil),
-		line:       widget.NewSeparator(),
 		node:       label("Node"),
 		board:      label("Hardware / Role"),
 		signal:     label("Signal"),
@@ -402,7 +467,7 @@ func (h *nodesColumnHeader) CreateRenderer() fyne.WidgetRenderer {
 		age:        label("Last heard"),
 	}
 	r.age.Alignment = fyne.TextAlignTrailing
-	r.objects = []fyne.CanvasObject{r.background, r.node, r.board, r.signal, r.power, r.age, r.line}
+	r.objects = []fyne.CanvasObject{r.background, r.node, r.board, r.signal, r.power, r.age}
 	r.Refresh()
 
 	return r
@@ -411,7 +476,6 @@ func (h *nodesColumnHeader) CreateRenderer() fyne.WidgetRenderer {
 type nodesColumnHeaderRenderer struct {
 	header     *nodesColumnHeader
 	background *canvas.Rectangle
-	line       *widget.Separator
 
 	node, board, signal, power, age *themedText
 
@@ -432,9 +496,6 @@ func (r *nodesColumnHeaderRenderer) Layout(size fyne.Size) {
 	th := r.header.Theme()
 	columns := nodeColumns(size.Width, nodeTextScale(th), th.Size(theme.SizeNameScrollBar))
 	r.background.Resize(size)
-	thickness := th.Size(theme.SizeNameSeparatorThickness)
-	r.line.Move(fyne.NewPos(0, size.Height-thickness))
-	r.line.Resize(fyne.NewSize(size.Width, thickness))
 
 	place := func(t *themedText, span nodesColumnSpan) {
 		height := t.MinSize().Height
@@ -456,7 +517,7 @@ func (r *nodesColumnHeaderRenderer) Layout(size fyne.Size) {
 }
 
 func (r *nodesColumnHeaderRenderer) Refresh() {
-	r.background.FillColor = currentNodePalette(r.header.Theme()).cardFill
+	r.background.FillColor = nodeThemeColor(r.header.Theme(), widgets.WindowColorHeader)
 	r.background.Refresh()
 	for _, t := range []*themedText{r.node, r.board, r.signal, r.power, r.age} {
 		t.Refresh()

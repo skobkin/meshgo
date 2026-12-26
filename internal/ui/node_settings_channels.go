@@ -699,7 +699,7 @@ func buildNodeChannelRow(
 	left := container.NewBorder(nil, nil, nil, indicators, title)
 	actions := container.NewHBox(moveUpButton, moveDownButton, editButton, deleteButton)
 
-	return widget.NewCard("", "", container.NewBorder(nil, nil, nil, actions, left))
+	return newSurfaceCard("", container.NewBorder(nil, nil, nil, actions, left))
 }
 
 func buildNodeChannelIndicatorIcons(channel app.NodeChannelSettings, variant fyne.ThemeVariant, isPrimary bool) []fyne.CanvasObject {

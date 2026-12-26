@@ -657,17 +657,17 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 	historyHelp.Wrapping = fyne.TextWrapWord
 	historyContent := container.NewVBox(historyForm, historyHelp)
 
-	connectionBlock := widget.NewCard("Connection", "", container.NewVBox(
+	connectionBlock := newSurfaceCard("Connection", container.NewVBox(
 		connStatus,
 		connectionFields,
 	))
-	startupBlock := widget.NewCard("Startup", "", startupForm)
-	messagingBlock := widget.NewCard("Messaging", "", messagingContent)
-	notificationsBlock := widget.NewCard("Notifications", "", notificationsContent)
-	mapBlock := widget.NewCard("Map", "", mapContent)
-	historyBlock := widget.NewCard("History", "", historyContent)
-	loggingBlock := widget.NewCard("Logging", "", loggingForm)
-	maintenanceBlock := widget.NewCard("Maintenance", "", container.NewGridWithColumns(2,
+	startupBlock := newSurfaceCard("Startup", startupForm)
+	messagingBlock := newSurfaceCard("Messaging", messagingContent)
+	notificationsBlock := newSurfaceCard("Notifications", notificationsContent)
+	mapBlock := newSurfaceCard("Map", mapContent)
+	historyBlock := newSurfaceCard("History", historyContent)
+	loggingBlock := newSurfaceCard("Logging", loggingForm)
+	maintenanceBlock := newSurfaceCard("Maintenance", container.NewGridWithColumns(2,
 		clearDBButton,
 		clearCacheButton,
 	))
@@ -686,7 +686,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 		widget.NewLabel("Powered by "),
 		meshtasticLink,
 	)
-	versionBlock := widget.NewCard("", "", container.NewVBox(
+	versionBlock := newSurfaceCard("", container.NewVBox(
 		container.NewHBox(logo, layout.NewSpacer()),
 		widget.NewLabel("Version: "+app.BuildVersionWithDate()),
 		sourceLink,

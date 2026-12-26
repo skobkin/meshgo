@@ -1,7 +1,10 @@
 package ui
 
 import (
+	"image/color"
+
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -35,31 +38,106 @@ func (v mainView) mount(window fyne.Window) {
 	window.SetContent(v.root)
 }
 
-// windowLayout puts the header above the sidebar and the tabs, in this order,
-// without the gaps of a border layout. The tabs keep the padding which the
-// window had.
+// windowLayout puts the content surface behind the tabs, and the header above
+// the sidebar and the tabs, without the gaps of a border layout. The objects are
+// the surface, the header, the sidebar and the tabs.
 type windowLayout struct{}
 
 func (windowLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
-	header, sidebar, tabs := objects[0].MinSize(), objects[1].MinSize(), objects[2].MinSize()
-	pad := 2 * theme.Padding()
+	header, sidebar, tabs := objects[1].MinSize(), objects[2].MinSize(), objects[3].MinSize()
 
 	return fyne.NewSize(
-		max(header.Width, sidebar.Width+tabs.Width+pad),
-		header.Height+max(sidebar.Height, tabs.Height+pad),
+		max(header.Width, sidebar.Width+tabs.Width),
+		header.Height+max(sidebar.Height, tabs.Height),
 	)
 }
 
 func (windowLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
-	header, sidebar, tabs := objects[0], objects[1], objects[2]
-	top, left, pad := header.MinSize().Height, sidebar.MinSize().Width, theme.Padding()
+	surface, header, sidebar, tabs := objects[0], objects[1], objects[2], objects[3]
+	top, left := header.MinSize().Height, sidebar.MinSize().Width
 
+	surface.Resize(fyne.NewSize(size.Width-left, size.Height-top))
+	surface.Move(fyne.NewPos(left, top))
 	header.Resize(fyne.NewSize(size.Width, top))
 	header.Move(fyne.NewPos(0, 0))
 	sidebar.Resize(fyne.NewSize(left, size.Height-top))
 	sidebar.Move(fyne.NewPos(0, top))
-	tabs.Resize(fyne.NewSize(size.Width-left-2*pad, size.Height-top-2*pad))
-	tabs.Move(fyne.NewPos(left+pad, top+pad))
+	tabs.Resize(fyne.NewSize(size.Width-left, size.Height-top))
+	tabs.Move(fyne.NewPos(left, top))
+}
+
+// tabsLayout stacks the tabs. They keep the padding which the window had, except
+// the ones which reach its edges.
+type tabsLayout struct {
+	edgeToEdge fyne.CanvasObject
+}
+
+func (l tabsLayout) inset(tab fyne.CanvasObject) float32 {
+	if tab == l.edgeToEdge {
+		return 0
+	}
+
+	return theme.Padding()
+}
+
+func (l tabsLayout) MinSize(tabs []fyne.CanvasObject) fyne.Size {
+	var size fyne.Size
+	for _, tab := range tabs {
+		if !tab.Visible() {
+			continue
+		}
+		pad := 2 * l.inset(tab)
+		size = size.Max(tab.MinSize().AddWidthHeight(pad, pad))
+	}
+
+	return size
+}
+
+func (l tabsLayout) Layout(tabs []fyne.CanvasObject, size fyne.Size) {
+	for _, tab := range tabs {
+		pad := l.inset(tab)
+		tab.Resize(size.SubtractWidthHeight(2*pad, 2*pad))
+		tab.Move(fyne.NewSquareOffsetPos(pad))
+	}
+}
+
+// contentSurface is the background behind all tabs.
+type contentSurface struct {
+	widget.BaseWidget
+}
+
+func newContentSurface() *contentSurface {
+	s := &contentSurface{}
+	s.ExtendBaseWidget(s)
+
+	return s
+}
+
+func (s *contentSurface) CreateRenderer() fyne.WidgetRenderer {
+	r := &contentSurfaceRenderer{surface: s, background: canvas.NewRectangle(color.Transparent)}
+	r.Refresh()
+
+	return r
+}
+
+type contentSurfaceRenderer struct {
+	surface    *contentSurface
+	background *canvas.Rectangle
+}
+
+func (r *contentSurfaceRenderer) Destroy() {}
+
+func (r *contentSurfaceRenderer) Objects() []fyne.CanvasObject {
+	return []fyne.CanvasObject{r.background}
+}
+
+func (r *contentSurfaceRenderer) MinSize() fyne.Size { return fyne.Size{} }
+
+func (r *contentSurfaceRenderer) Layout(size fyne.Size) { r.background.Resize(size) }
+
+func (r *contentSurfaceRenderer) Refresh() {
+	r.background.FillColor = nodeThemeColor(r.surface.Theme(), widgets.WindowColorContent)
+	r.background.Refresh()
 }
 
 func buildMainView(
@@ -179,6 +257,7 @@ func buildMainView(
 		tabIcons,
 		updateIndicator.Button(),
 	)
+	sidebar.rightStack.Layout = tabsLayout{edgeToEdge: nodesTab}
 	switchToChats = func() {
 		sidebar.SwitchTab("Chats")
 	}
@@ -205,7 +284,7 @@ func buildMainView(
 	return mainView{
 		root: container.NewStack(
 			// The order of these is the order of the focus.
-			container.New(windowLayout{}, header, sidebar.left, sidebar.rightStack),
+			container.New(windowLayout{}, newContentSurface(), header, sidebar.left, sidebar.rightStack),
 			tooltipLayer,
 		),
 		header:              header,

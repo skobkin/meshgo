@@ -9,36 +9,19 @@ import (
 	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
-// Color names of the node views, next to Fyne's own. Only nodeThemeColor knows
-// them, so they work with this file's users and not with Fyne's widgets. In a
-// dark theme they are the theme's colors; its light ones are too pale to read.
+// Color names of the node views, all shared window colors. Only nodeThemeColor
+// knows them, so they don't work with Fyne's widgets.
 const (
-	nodeColorGood  fyne.ThemeColorName = "meshgoNodeGood"
-	nodeColorFair  fyne.ThemeColorName = "meshgoNodeFair"
-	nodeColorBad   fyne.ThemeColorName = "meshgoNodeBad"
-	nodeColorMuted fyne.ThemeColorName = "meshgoNodeMuted"
+	nodeColorGood  = widgets.WindowColorGood
+	nodeColorFair  = widgets.WindowColorWarn
+	nodeColorBad   = widgets.WindowColorBad
+	nodeColorMuted = widgets.WindowColorMuted
 )
-
-var nodeColors = map[fyne.ThemeColorName]struct {
-	dark  fyne.ThemeColorName
-	light color.NRGBA
-}{
-	nodeColorGood:  {theme.ColorNameSuccess, color.NRGBA{R: 0x07, G: 0x73, B: 0x52, A: 0xff}},
-	nodeColorFair:  {theme.ColorNameWarning, color.NRGBA{R: 0x93, G: 0x50, B: 0x00, A: 0xff}},
-	nodeColorBad:   {theme.ColorNameError, color.NRGBA{R: 0xb6, G: 0x34, B: 0x35, A: 0xff}},
-	nodeColorMuted: {theme.ColorNamePlaceHolder, color.NRGBA{R: 0x52, G: 0x64, B: 0x7a, A: 0xff}},
-}
 
 // nodeThemeColor resolves a node or window color name, or one of Fyne's.
 func nodeThemeColor(th fyne.Theme, name fyne.ThemeColorName) color.Color {
 	if own, ok := widgets.WindowColor(th, name); ok {
 		return own
-	}
-	if own, ok := nodeColors[name]; ok {
-		if currentNodePalette(th) == nodePaletteLight {
-			return own.light
-		}
-		name = own.dark
 	}
 
 	return th.Color(name, currentThemeVariant())
@@ -46,13 +29,16 @@ func nodeThemeColor(th fyne.Theme, name fyne.ThemeColorName) color.Color {
 
 // nodeSignalColorName replaces a signal color name by the node view's one.
 func nodeSignalColorName(name fyne.ThemeColorName) fyne.ThemeColorName {
-	for own, colors := range nodeColors {
-		if own != nodeColorMuted && colors.dark == name {
-			return own
-		}
+	switch name {
+	case theme.ColorNameSuccess:
+		return nodeColorGood
+	case theme.ColorNameWarning:
+		return nodeColorFair
+	case theme.ColorNameError:
+		return nodeColorBad
+	default:
+		return name
 	}
-
-	return name
 }
 
 // nodeLook is what the theme contributes to a node widget's drawing. A widget

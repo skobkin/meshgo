@@ -11,7 +11,7 @@ func TestNodeColumns(t *testing.T) {
 		// identity, board, signal, power and age are widths; 0 is not checked.
 		widths [5]float32
 	}{
-		{name: "default window", width: 936, scale: 1, mode: nodesColumnsWide, widths: [5]float32{257, 209, 134, 106, 91}},
+		{name: "default window", width: 936, scale: 1, mode: nodesColumnsWide, widths: [5]float32{256, 209, 134, 106, 91}},
 		{name: "raw boundary", width: 820, scale: 1, mode: nodesColumnsWide},
 		{name: "below raw boundary", width: 819, scale: 1, mode: nodesColumnsMedium},
 		{name: "small window", width: 678, scale: 1, mode: nodesColumnsMedium},

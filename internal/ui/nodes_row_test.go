@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 
 	"github.com/skobkin/meshgo/internal/domain"
+	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
 func nodesRowTestNode(id, short, long string) domain.Node {
@@ -149,8 +150,8 @@ func TestNodeRowItemReuseReplacesEveryValue(t *testing.T) {
 		"node": "!9", "badge": "OMV", "name": "omavel", "id": "!9", "board": "RAK4631", "role": "ROUTER",
 		"level": "Good", "bars": fmt.Sprint(domain.SignalGood), "raw": "-101 dBm · -6.50 dB",
 		"battery": "12 true", "power": "12%", "age": "21 min", "star": "false",
-		"board color": string(theme.ColorNameForeground), "power color": string(theme.ColorNameForeground),
-		"age color": string(theme.ColorNameForeground), "level color": string(nodeColorGood),
+		"board color": string(widgets.WindowColorText), "power color": string(widgets.WindowColorText),
+		"age color": string(widgets.WindowColorText), "level color": string(nodeColorGood),
 	}
 	for field, value := range want {
 		if after[field] != value {

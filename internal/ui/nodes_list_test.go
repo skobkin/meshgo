@@ -16,6 +16,7 @@ import (
 
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/resources"
+	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
 type nodesListTest struct {
@@ -28,6 +29,15 @@ type nodesListTest struct {
 	menuAt  fyne.Position
 }
 
+// refreshFyneCacheClock must run before a test which captures builds its
+// widgets. Fyne dates what is created by a clock which only its cache cleanup
+// moves, and a capture starts with one. After a minute without a capture
+// anywhere in the package, as in a slow run, the first capture would drop every
+// renderer and theme override just built.
+func refreshFyneCacheClock() {
+	fynetest.NewCanvas().Capture()
+}
+
 // nodesListTestNewView shows count nodes, !00 heard last and so listed first.
 func nodesListTestNewView(t *testing.T, count int, size fyne.Size) *nodesListTest {
 	t.Helper()
@@ -35,6 +45,7 @@ func nodesListTestNewView(t *testing.T, count int, size fyne.Size) *nodesListTes
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 	nodesRowTestApp(t)
+	refreshFyneCacheClock()
 	test := &nodesListTest{store: domain.NewNodeStore()}
 	for i := range count {
 		test.hear(i, -time.Duration(i)*time.Minute)
@@ -145,9 +156,17 @@ func TestNodesListHoverShowsOnTheWholeRow(t *testing.T) {
 	if !row.more.hovered || !row.hover.Visible() {
 		t.Error("the overflow button took the row's hover away")
 	}
+	button := nodeWidgetTestRenderer[*nodesMoreRenderer](t, row.more).background
+	if toNRGBA(button.FillColor) == toNRGBA(row.hover.FillColor) {
+		t.Error("the overflow button doesn't show on the highlighted row")
+	}
 	fynetest.MoveMouse(l.window.Canvas(), at.AddXY(-200, 5))
-	if row.more.hovered || row.hover.Visible() {
-		t.Error("the row keeps the button's hover")
+	if row.more.hovered || !row.hovered || !row.hover.Visible() {
+		t.Error("the row lost its hover, or the button kept one")
+	}
+	fynetest.MoveMouse(l.window.Canvas(), fyne.NewPos(1, 1))
+	if row.hovered || row.hover.Visible() {
+		t.Error("the row keeps the hover")
 	}
 
 	// Hovering doesn't change what Enter opens.
@@ -516,32 +535,18 @@ func TestNodesListKeyboardHighlight(t *testing.T) {
 	}
 	fill := toNRGBA(l.row(t, "!00").hover.FillColor)
 	if fill.A != 0xff || fill == toNRGBA(theme.Color(theme.ColorNameBackground)) {
-		t.Errorf("the highlight must cover Fyne's and differ from the background: %v", fill)
+		t.Errorf("the highlight must differ from the background: %v", fill)
 	}
 	l.key(fyne.KeyDown)
 	if got := l.marked(); !slices.Equal(got, []string{"!01"}) {
 		t.Errorf("after Down: %v", got)
 	}
-	// Fyne still draws the hover of another row.
+	// Another row shows the pointer next to the keys' row.
 	fynetest.MoveMouse(canvas, at.AddXY(0, 3*stride))
-	hovered := false
-	walkRenderedObjects(l.view.list, func(o fyne.CanvasObject) {
-		if _, ok := o.(desktop.Hoverable); ok {
-			widgetObject, isWidget := o.(fyne.Widget)
-			if !isWidget {
-				return
-			}
-			objects := fynetest.WidgetRenderer(widgetObject).Objects()
-			if len(objects) == 2 {
-				if row, ok := objects[1].(*nodeRowItem); ok && row.nodeID == "!03" {
-					hovered = objects[0].Visible()
-				}
-			}
-		}
-	})
-	if !hovered {
-		t.Error("another row doesn't show the hover")
+	if got := l.marked(); !slices.Equal(got, []string{"!01", "!03"}) {
+		t.Errorf("with the pointer on another row: %v", got)
 	}
+	fynetest.MoveMouse(canvas, at.AddXY(0, -80))
 	canvas.Unfocus()
 	if got := l.marked(); len(got) != 0 {
 		t.Errorf("marked after losing focus: %v", got)
@@ -720,7 +725,7 @@ func TestNodesViewFavoritesToggle(t *testing.T) {
 	}
 
 	setVariant(theme.VariantDark)
-	check("off", resources.GlyphStarOutline, theme.ColorNameForeground)
+	check("off", resources.GlyphStarOutline, widgets.WindowColorText)
 	for _, when := range []string{"on", "off again"} {
 		v.list.ScrollToBottom()
 		fynetest.Tap(v.favorites)
@@ -728,13 +733,13 @@ func TestNodesViewFavoritesToggle(t *testing.T) {
 			t.Errorf("%s: scrolled to %v", when, got)
 		}
 		if v.favoritesOnly {
-			check(when, resources.GlyphStar, theme.ColorNameForegroundOnPrimary)
+			check(when, resources.GlyphStar, widgets.WindowColorContent)
 		} else {
-			check(when, resources.GlyphStarOutline, theme.ColorNameForeground)
+			check(when, resources.GlyphStarOutline, widgets.WindowColorText)
 		}
 	}
 	setVariant(theme.VariantLight)
-	check("light", resources.GlyphStarOutline, theme.ColorNameForeground)
+	check("light", resources.GlyphStarOutline, widgets.WindowColorText)
 }
 
 func TestNodesViewToolbarFollowsTheCount(t *testing.T) {

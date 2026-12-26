@@ -15,6 +15,7 @@ import (
 
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/resources"
+	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
 func nodeWidgetTestRenderer[R fyne.WidgetRenderer](t *testing.T, w fyne.Widget) R {
@@ -61,6 +62,7 @@ func TestNodeWidgetsFollowThemeSwitch(t *testing.T) {
 		th := tracerouteTestTheme{Theme: theme.DefaultTheme(), variant: variant, textScale: 1.5}
 		app.Settings().SetTheme(th)
 		themed := func(name fyne.ThemeColorName) color.Color { return th.Color(name, variant) }
+		window := func(name fyne.ThemeColorName) color.Color { return nodeThemeColor(th, name) }
 		size := th.Size(theme.SizeNameText)
 
 		if textDrawn.Color != toNRGBA(themed(theme.ColorNamePlaceHolder)) || textDrawn.TextSize != size {
@@ -69,22 +71,24 @@ func TestNodeWidgetsFollowThemeSwitch(t *testing.T) {
 		if barsDrawn.bars[1].FillColor != toNRGBA(nodeThemeColor(th, nodeColorFair)) {
 			t.Errorf("variant %d: lit bar %v", variant, barsDrawn.bars[1].FillColor)
 		}
-		if dim, ok := barsDrawn.bars[2].FillColor.(color.NRGBA); !ok || dim.A >= 0x80 {
+		if barsDrawn.bars[2].FillColor != window(widgets.WindowColorDivider) {
 			t.Errorf("variant %d: unused bar %v", variant, barsDrawn.bars[2].FillColor)
 		}
 		if batteryDrawn.level.FillColor != toNRGBA(nodeThemeColor(th, nodeColorMuted)) {
 			t.Errorf("variant %d: battery %v", variant, batteryDrawn.level.FillColor)
 		}
-		if localDrawn.label.Color != toNRGBA(palette.localText) || localDrawn.background.StrokeColor != palette.localBorder {
+		if localDrawn.label.Color != toNRGBA(window(widgets.WindowColorAccent)) ||
+			localDrawn.background.StrokeColor != window(widgets.WindowColorLocalBorder) {
 			t.Errorf("variant %d: local tag %v", variant, localDrawn.label.Color)
 		}
 		if infraDrawn.label.Color != toNRGBA(palette.infraText) || infraDrawn.background.FillColor != toNRGBA(palette.infraFill) {
 			t.Errorf("variant %d: INFRA tag %v", variant, infraDrawn.label.Color)
 		}
-		if badgeDrawn.background.FillColor != toNRGBA(palette.badgeFill) || badgeDrawn.label.Color != toNRGBA(themed(theme.ColorNameForeground)) {
+		if badgeDrawn.background.FillColor != toNRGBA(window(widgets.WindowColorHeader)) || badgeDrawn.label.Color != toNRGBA(window(widgets.WindowColorText)) {
 			t.Errorf("variant %d: badge %v", variant, badgeDrawn.label.Color)
 		}
-		if localBadgeDrawn.background.FillColor != toNRGBA(palette.localFill) || localBadgeDrawn.label.Color != toNRGBA(palette.localText) {
+		if localBadgeDrawn.background.FillColor != toNRGBA(window(widgets.WindowColorSelected)) ||
+			localBadgeDrawn.label.Color != toNRGBA(window(widgets.WindowColorAccent)) {
 			t.Errorf("variant %d: local badge %v", variant, localBadgeDrawn.label.Color)
 		}
 		if cardDrawn.background.FillColor != toNRGBA(palette.cardFill) || cardDrawn.background.StrokeColor != toNRGBA(palette.cardBorder) {
@@ -107,7 +111,7 @@ func TestNodeBatteryLevel(t *testing.T) {
 	battery.setPower(nodePower(new(uint32(100))))
 	full := drawn.level.Size().Width
 	battery.setPower(nodePower(new(uint32(10))))
-	if !drawn.level.Visible() || drawn.level.Size().Width >= full/2 || drawn.level.FillColor != toNRGBA(theme.Color(theme.ColorNameError)) {
+	if !drawn.level.Visible() || drawn.level.Size().Width >= full/2 || drawn.level.FillColor != toNRGBA(nodeThemeColor(battery.Theme(), nodeColorBad)) {
 		t.Errorf("low level: width %v of %v, color %v", drawn.level.Size().Width, full, drawn.level.FillColor)
 	}
 	battery.setPower(nodePower(new(uint32(0))))
@@ -138,7 +142,7 @@ func TestNodeSignalBarsQuality(t *testing.T) {
 	lit := func() int {
 		count := 0
 		for _, bar := range drawn.bars {
-			if _, _, _, alpha := bar.FillColor.RGBA(); alpha == 0xffff {
+			if bar.FillColor != nodeThemeColor(bars.Theme(), widgets.WindowColorDivider) {
 				count++
 			}
 		}
@@ -203,29 +207,28 @@ func nodeColorTestContrast(a, b color.Color) float64 {
 
 func TestNodeColors(t *testing.T) {
 	app := newTracerouteTestApp(t, 1)
-	light := tracerouteTestTheme{Theme: theme.DefaultTheme(), variant: theme.VariantLight, textScale: 1}
-	app.Settings().SetTheme(light)
-	backgrounds := map[string]color.Color{
-		"card":       nodePaletteLight.cardFill,
-		"background": light.Color(theme.ColorNameBackground, theme.VariantLight),
-		"local":      nodePaletteLight.localFill,
-	}
-	for _, name := range []fyne.ThemeColorName{nodeColorGood, nodeColorFair, nodeColorBad, nodeColorMuted} {
-		for where, background := range backgrounds {
-			if ratio := nodeColorTestContrast(nodeThemeColor(light, name), background); ratio < 4.5 {
-				t.Errorf("%s on %s: contrast %.2f", name, where, ratio)
-			}
+	for _, variant := range []fyne.ThemeVariant{theme.VariantLight, theme.VariantDark} {
+		th := tracerouteTestTheme{Theme: theme.DefaultTheme(), variant: variant, textScale: 1}
+		app.Settings().SetTheme(th)
+		backgrounds := map[string]color.Color{
+			"card":                  currentNodePalette(th).cardFill,
+			"highlighted local row": nodesRowHighlight(th, true),
 		}
-	}
-
-	dark := tracerouteTestTheme{Theme: theme.DefaultTheme(), variant: theme.VariantDark, textScale: 1}
-	app.Settings().SetTheme(dark)
-	for name, fyneName := range map[fyne.ThemeColorName]fyne.ThemeColorName{
-		nodeColorGood: theme.ColorNameSuccess, nodeColorFair: theme.ColorNameWarning,
-		nodeColorBad: theme.ColorNameError, nodeColorMuted: theme.ColorNamePlaceHolder,
-	} {
-		if nodeThemeColor(dark, name) != dark.Color(fyneName, theme.VariantDark) {
-			t.Errorf("%s differs from the dark theme's %s", name, fyneName)
+		for _, name := range []fyne.ThemeColorName{
+			widgets.WindowColorContent, widgets.WindowColorHeader, widgets.WindowColorSelected,
+			widgets.WindowColorSidebar, widgets.WindowColorHover,
+		} {
+			backgrounds[string(name)] = nodeThemeColor(th, name)
+		}
+		for _, name := range []fyne.ThemeColorName{
+			widgets.WindowColorText, widgets.WindowColorAccent,
+			nodeColorGood, nodeColorFair, nodeColorBad, nodeColorMuted,
+		} {
+			for where, background := range backgrounds {
+				if ratio := nodeColorTestContrast(nodeThemeColor(th, name), background); ratio < 4.5 {
+					t.Errorf("variant %d: %s on %s: contrast %.2f", variant, name, where, ratio)
+				}
+			}
 		}
 	}
 }
@@ -284,7 +287,7 @@ func TestNodeWidgetsRebindAfterDetachedThemeChange(t *testing.T) {
 	if tagDrawn.label.Color != toNRGBA(nodePaletteLight.infraText) || tagDrawn.label.TextSize != size-3 {
 		t.Errorf("tag %v %v", tagDrawn.label.Color, tagDrawn.label.TextSize)
 	}
-	if badgeDrawn.background.FillColor != toNRGBA(nodePaletteLight.badgeFill) || badgeDrawn.label.TextSize != size-1 {
+	if badgeDrawn.background.FillColor != toNRGBA(nodeThemeColor(th, widgets.WindowColorHeader)) || badgeDrawn.label.TextSize != size-1 {
 		t.Errorf("badge %v %v", badgeDrawn.background.FillColor, badgeDrawn.label.TextSize)
 	}
 	nodeGlyphTestCheck(t, "rebound icon", iconDrawn.image.Image, muted)

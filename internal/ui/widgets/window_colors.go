@@ -10,6 +10,7 @@ import (
 // Color names of the shared window surfaces, next to Fyne's own. Only
 // WindowColor knows them, so they don't work with Fyne's widgets.
 const (
+	WindowColorContent       fyne.ThemeColorName = "meshgoWindowContent"
 	WindowColorHeader        fyne.ThemeColorName = "meshgoWindowHeader"
 	WindowColorSidebar       fyne.ThemeColorName = "meshgoWindowSidebar"
 	WindowColorDivider       fyne.ThemeColorName = "meshgoWindowDivider"
@@ -26,9 +27,11 @@ const (
 	WindowColorGood          fyne.ThemeColorName = "meshgoWindowGood"
 	WindowColorWarn          fyne.ThemeColorName = "meshgoWindowWarn"
 	WindowColorBad           fyne.ThemeColorName = "meshgoWindowBad"
+	WindowColorLocalBorder   fyne.ThemeColorName = "meshgoWindowLocalBorder"
 )
 
 var windowColors = map[fyne.ThemeColorName]struct{ dark, light color.NRGBA }{
+	WindowColorContent:       {opaque(0x19, 0x1f, 0x27), opaque(0xfc, 0xfd, 0xff)},
 	WindowColorHeader:        {opaque(0x20, 0x2a, 0x35), opaque(0xef, 0xf4, 0xfa)},
 	WindowColorSidebar:       {opaque(0x14, 0x1a, 0x21), opaque(0xf3, 0xf6, 0xfb)},
 	WindowColorDivider:       {opaque(0x30, 0x3e, 0x4e), opaque(0xcb, 0xd6, 0xe2)},
@@ -45,6 +48,7 @@ var windowColors = map[fyne.ThemeColorName]struct{ dark, light color.NRGBA }{
 	WindowColorGood:          {opaque(0x56, 0xe4, 0xae), opaque(0x08, 0x70, 0x4e)},
 	WindowColorWarn:          {opaque(0xff, 0xc1, 0x65), opaque(0x92, 0x50, 0x00)},
 	WindowColorBad:           {opaque(0xff, 0x88, 0x86), opaque(0xae, 0x34, 0x34)},
+	WindowColorLocalBorder:   {opaque(0x41, 0x67, 0x8f), opaque(0x9d, 0xbd, 0xe0)},
 }
 
 // WindowColor resolves a window color name; false means the name is not one.

@@ -9,6 +9,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/domain"
+	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
 // Sizes are for the default text size; nodeTextScale grows them with it.
@@ -18,8 +19,6 @@ const (
 	nodeSignalBarWidth  = 4
 	nodeSignalBarGap    = 2
 	nodeSignalBarHeight = 14
-	// Opacity of the bars the rating doesn't reach.
-	nodeSignalDimAlpha = 0.22
 
 	nodeBatteryWidth  = 21
 	nodeBatteryHeight = 11
@@ -43,45 +42,30 @@ var (
 	nodeBadgeLargeSize = fyne.NewSize(62, 44)
 )
 
-// nodePalette holds the node view colors the app theme has no names for.
+// nodePalette holds the node view colors which are not shared window colors.
 type nodePalette struct {
-	// local marks our own node: its row, badge and tag.
-	localFill, localBorder, localText color.Color
-	badgeFill, badgeBorder            color.Color
-	cardFill, cardBorder              color.Color
-	infraFill, infraText              color.Color
+	cardFill, cardBorder color.Color
+	infraFill, infraText color.Color
 }
 
 var (
-	nodePaletteDark = newNodePalette(traceroutePaletteDark,
-		color.NRGBA{R: 0x1e, G: 0x27, B: 0x32, A: 0xff},
-		color.NRGBA{R: 0x33, G: 0x40, B: 0x4f, A: 0xff},
-		color.NRGBA{R: 0x30, G: 0x2b, B: 0x45, A: 0xff},
-	)
-	nodePaletteLight = newNodePalette(traceroutePaletteLight,
-		color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff},
-		color.NRGBA{R: 0xcc, G: 0xd6, B: 0xe2, A: 0xff},
-		color.NRGBA{R: 0xf1, G: 0xea, B: 0xfa, A: 0xff},
-	)
+	nodePaletteDark = nodePalette{
+		cardFill:   color.NRGBA{R: 0x1e, G: 0x27, B: 0x32, A: 0xff},
+		cardBorder: color.NRGBA{R: 0x33, G: 0x40, B: 0x4f, A: 0xff},
+		infraFill:  color.NRGBA{R: 0x30, G: 0x2b, B: 0x42, A: 0xff},
+		infraText:  color.NRGBA{R: 0xc3, G: 0xa4, B: 0xff, A: 0xff},
+	}
+	nodePaletteLight = nodePalette{
+		cardFill:   color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff},
+		cardBorder: color.NRGBA{R: 0xcc, G: 0xd6, B: 0xe2, A: 0xff},
+		infraFill:  color.NRGBA{R: 0xf1, G: 0xea, B: 0xfa, A: 0xff},
+		infraText:  color.NRGBA{R: 0x69, G: 0x43, B: 0xac, A: 0xff},
+	}
 )
 
-func newNodePalette(route traceroutePalette, cardFill, cardBorder, infraFill color.Color) nodePalette {
-	return nodePalette{
-		localFill:   route.endpointFill,
-		localBorder: route.endpointBorder,
-		localText:   route.outbound,
-		badgeFill:   route.relayFill,
-		badgeBorder: route.relayBorder,
-		cardFill:    cardFill,
-		cardBorder:  cardBorder,
-		infraFill:   infraFill,
-		infraText:   route.returning,
-	}
-}
-
-// currentNodePalette picks dark or light the same way the traceroute does.
+// currentNodePalette picks dark or light the same way the window colors do.
 func currentNodePalette(th fyne.Theme) nodePalette {
-	if currentTraceroutePalette(th) == traceroutePaletteDark {
+	if widgets.IsDarkTheme(th) {
 		return nodePaletteDark
 	}
 
@@ -176,8 +160,8 @@ func (r *nodeSignalBarsRenderer) Refresh() {
 	th := r.widget.Theme()
 	r.widget.drawn = r.widget.look()
 	lit := r.widget.drawn.first
-	dim := lit
-	dim.A = uint8(float32(lit.A) * nodeSignalDimAlpha)
+	// The bars the rating doesn't reach.
+	dim := nodeThemeColor(th, widgets.WindowColorDivider)
 	reached := map[domain.SignalQuality]int{domain.SignalBad: 1, domain.SignalFair: 2, domain.SignalGood: 3}[r.widget.quality]
 	for i, bar := range r.bars {
 		bar.FillColor = dim
@@ -333,7 +317,8 @@ func (t *nodeTag) sync() {
 func (t *nodeTag) look() nodeLook {
 	th := t.Theme()
 	palette := currentNodePalette(th)
-	fill, textColor := palette.localFill, palette.localText
+	fill := nodeThemeColor(th, widgets.WindowColorSelected)
+	textColor := nodeThemeColor(th, widgets.WindowColorAccent)
 	if t.kind == nodeTagInfra {
 		fill, textColor = palette.infraFill, palette.infraText
 	}
@@ -385,7 +370,7 @@ func (r *nodeTagRenderer) Layout(size fyne.Size) {
 func (r *nodeTagRenderer) Refresh() {
 	th := r.tag.Theme()
 	r.tag.drawn = r.tag.look()
-	border := currentNodePalette(th).localBorder
+	border := nodeThemeColor(th, widgets.WindowColorLocalBorder)
 	var stroke float32 = 1
 	if r.tag.kind == nodeTagInfra {
 		border, stroke = color.Transparent, 0
@@ -437,10 +422,11 @@ func (b *nodeShortBadge) sync() {
 
 func (b *nodeShortBadge) look() nodeLook {
 	th := b.Theme()
-	palette := currentNodePalette(th)
-	fill, textColor := palette.badgeFill, th.Color(theme.ColorNameForeground, currentThemeVariant())
+	fill := nodeThemeColor(th, widgets.WindowColorHeader)
+	textColor := nodeThemeColor(th, widgets.WindowColorText)
 	if b.local {
-		fill, textColor = palette.localFill, palette.localText
+		fill = nodeThemeColor(th, widgets.WindowColorSelected)
+		textColor = nodeThemeColor(th, widgets.WindowColorAccent)
 	}
 	textSize := smallTextSize(th.Size(theme.SizeNameText))
 	if b.large {
@@ -510,11 +496,11 @@ func (r *nodeShortBadgeRenderer) Layout(size fyne.Size) {
 }
 
 func (r *nodeShortBadgeRenderer) Refresh() {
-	palette := currentNodePalette(r.badge.Theme())
+	th := r.badge.Theme()
 	r.badge.drawn = r.badge.look()
-	border := palette.badgeBorder
+	border := nodeThemeColor(th, widgets.WindowColorDivider)
 	if r.badge.local {
-		border = palette.localBorder
+		border = nodeThemeColor(th, widgets.WindowColorLocalBorder)
 	}
 	r.background.FillColor = r.badge.drawn.second
 	r.background.StrokeColor, r.background.StrokeWidth = border, 1
