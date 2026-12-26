@@ -359,3 +359,33 @@ type NodeChannelSettingsList struct {
 type NodeProfileImportOptions struct {
 	KeepExistingChannels bool
 }
+
+// NodeProfileSection is a part of a device profile which can be left out.
+type NodeProfileSection int
+
+const (
+	NodeProfileSectionTAK NodeProfileSection = iota + 1
+	NodeProfileSectionTrafficManagement
+	NodeProfileSectionMeshBeacon
+	// NodeProfileSectionLicensed is the owner's licensed flag.
+	NodeProfileSectionLicensed
+	// NodeProfileSectionUnknown is what a newer schema has added.
+	NodeProfileSectionUnknown
+	// NodeProfileSectionFixedCoordinates is where a node with a fixed position is.
+	NodeProfileSectionFixedCoordinates
+	// NodeProfileSectionLongName is the end of a long name which the node cuts.
+	NodeProfileSectionLongName
+	// NodeProfileSectionRingtone and NodeProfileSectionCannedMessages are
+	// strings which the node didn't answer for.
+	NodeProfileSectionRingtone
+	NodeProfileSectionCannedMessages
+)
+
+// NodeProfileSkip is a section which an export or import has left out.
+type NodeProfileSkip struct {
+	Section NodeProfileSection
+	// Availability tells why the node lacks the section, if that is the reason.
+	Availability Availability
+	// Limit is the number of bytes which the node keeps of a long name.
+	Limit int
+}
