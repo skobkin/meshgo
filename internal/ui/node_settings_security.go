@@ -42,6 +42,10 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 	debugLogAPIBox := widget.NewCheck("", nil)
 	adminChannelBox := widget.NewCheck("", nil)
 
+	// Set below; the control needs markDirty.
+	var onPolicyChanged func()
+	authenticity := newPacketAuthenticityControl(dep, func() { onPolicyChanged() })
+
 	publicKeyField := container.NewBorder(nil, nil, nil, publicKeyCopyButton, publicKeyEntry)
 	privateKeyField := container.NewBorder(nil, nil, nil, privateKeyCopyButton, privateKeyEntry)
 
@@ -55,6 +59,7 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		widget.NewFormItem("Public key (read-only)", publicKeyField),
 		widget.NewFormItem("Private key (read-only)", privateKeyField),
 		adminKeysItem,
+		widget.NewFormItem("Packet authenticity", authenticity.field.content),
 		widget.NewFormItem("Managed mode", managedBox),
 		widget.NewFormItem("Serial console over Stream API", serialEnabledBox),
 		widget.NewFormItem("Debug log over API", debugLogAPIBox),
@@ -101,6 +106,7 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		serialEnabledBox.SetChecked(settings.SerialEnabled)
 		debugLogAPIBox.SetChecked(settings.DebugLogAPIEnabled)
 		adminChannelBox.SetChecked(settings.AdminChannelEnabled)
+		authenticity.set(settings.PacketSignaturePolicy)
 		updateKeyCopyButtons()
 	}
 
@@ -134,7 +140,9 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		canSave := dep.Actions.NodeSettings != nil && connected && !saving && dirty && (activePage == "" || activePage == pageID)
 		canCancel := !saving && dirty
 		canReload := dep.Actions.NodeSettings != nil && !saving
+		isSaving := saving
 		mu.Unlock()
+		authenticity.update(isSaving)
 
 		if canSave {
 			saveButton.Enable()
@@ -160,8 +168,10 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		if applyingForm.Load() {
 			return
 		}
+		policy, policyErr := authenticity.value()
 		mu.Lock()
-		dirty = managedBox.Checked != baseline.IsManaged ||
+		dirty = policyErr != nil || policy != baseline.PacketSignaturePolicy ||
+			managedBox.Checked != baseline.IsManaged ||
 			serialEnabledBox.Checked != baseline.SerialEnabled ||
 			debugLogAPIBox.Checked != baseline.DebugLogAPIEnabled ||
 			adminChannelBox.Checked != baseline.AdminChannelEnabled ||
@@ -187,6 +197,11 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			return app.NodeSecuritySettings{}, err
 		}
 
+		policy, err := authenticity.value()
+		if err != nil {
+			return app.NodeSecuritySettings{}, err
+		}
+
 		mu.Lock()
 		next := cloneNodeSecuritySettings(baseline)
 		mu.Unlock()
@@ -197,6 +212,10 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		next.SerialEnabled = serialEnabledBox.Checked
 		next.DebugLogAPIEnabled = debugLogAPIBox.Checked
 		next.AdminChannelEnabled = adminChannelBox.Checked
+		// Support may be gone since the user has chosen one.
+		if nodeCapabilitiesOf(dep).SignatureSupport() == app.SignatureSupported {
+			next.PacketSignaturePolicy = policy
+		}
 
 		return next, nil
 	}
@@ -243,6 +262,7 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		}()
 	}
 
+	onPolicyChanged = markDirty
 	adminKeysEntry.OnChanged = func(_ string) { markDirty() }
 	managedBox.OnChanged = func(_ bool) { markDirty() }
 	serialEnabledBox.OnChanged = func(_ bool) { markDirty() }
@@ -385,6 +405,7 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			}
 		}()
 	}
+	watchNodeCapabilities(dep, updateButtons)
 	updateButtons()
 
 	adminKeysHint := widget.NewLabel("Use base64-encoded admin public keys, one key per line. Up to 3 keys are supported.")

@@ -71,21 +71,25 @@ func buildNodeNetworkSettingsForm(onChanged func()) nodeManagedSettingsForm[app.
 	udpBroadcastEnabled := newSettingsCheck(onChanged)
 	ipv6Enabled := newSettingsCheck(onChanged)
 
+	wifiEnabledField := newNodeGatedField(wifiEnabled)
+	ethernetEnabledField := newNodeGatedField(ethernetEnabled)
+	udpBroadcastField := newNodeGatedField(udpBroadcastEnabled)
+	ipv6Field := newNodeGatedField(ipv6Enabled)
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeID),
-		widget.NewFormItem("WiFi enabled", wifiEnabled),
-		widget.NewFormItem("WiFi SSID", wifiSSID),
-		widget.NewFormItem("WiFi password", wifiPSK),
+		widget.NewFormItem("Wi-Fi enabled", wifiEnabledField.content),
+		widget.NewFormItem("Wi-Fi SSID", wifiSSID),
+		widget.NewFormItem("Wi-Fi password", wifiPSK),
 		widget.NewFormItem("NTP server", ntpServer),
-		widget.NewFormItem("Ethernet enabled", ethernetEnabled),
+		widget.NewFormItem("Ethernet enabled", ethernetEnabledField.content),
 		widget.NewFormItem("Address mode", addressMode),
 		widget.NewFormItem("IPv4 address", ipv4Address),
 		widget.NewFormItem("IPv4 gateway", ipv4Gateway),
 		widget.NewFormItem("IPv4 subnet", ipv4Subnet),
 		widget.NewFormItem("IPv4 DNS", ipv4DNS),
 		widget.NewFormItem("Rsyslog server", rsyslogServer),
-		widget.NewFormItem("UDP broadcast enabled", udpBroadcastEnabled),
-		widget.NewFormItem("IPv6 enabled", ipv6Enabled),
+		widget.NewFormItem("UDP broadcast enabled", udpBroadcastField.content),
+		widget.NewFormItem("IPv6 enabled", ipv6Field.content),
 	)
 
 	return nodeManagedSettingsForm[app.NodeNetworkSettings]{
@@ -148,9 +152,24 @@ func buildNodeNetworkSettingsForm(onChanged func()) nodeManagedSettingsForm[app.
 			return base, nil
 		},
 		setSaving: disableWidgets(
-			wifiEnabled, wifiSSID, wifiPSK, ntpServer, ethernetEnabled, addressMode, ipv4Address,
-			ipv4Gateway, ipv4Subnet, ipv4DNS, rsyslogServer, udpBroadcastEnabled, ipv6Enabled,
+			ntpServer, addressMode, ipv4Address, ipv4Gateway, ipv4Subnet, ipv4DNS, rsyslogServer,
 		),
+		gate: func(capabilities app.NodeCapabilities, saving bool) {
+			wifiNote, ethernetNote := "", ""
+			if !capabilities.HasWifi() {
+				wifiNote = "This device has no Wi-Fi"
+			}
+			if !capabilities.HasEthernet() {
+				ethernetNote = "This device has no Ethernet"
+			}
+			wifiEnabledField.update(wifiNote, saving)
+			disableWidgets(wifiSSID, wifiPSK)(saving || wifiNote != "")
+			ethernetEnabledField.update(ethernetNote, saving)
+
+			message := &generated.Config_NetworkConfig{}
+			udpBroadcastField.update(nodeFieldNote(capabilities, message, "enabled_protocols", false), saving)
+			ipv6Field.update(nodeFieldNote(capabilities, message, "ipv6_enabled", false), saving)
+		},
 	}
 }
 

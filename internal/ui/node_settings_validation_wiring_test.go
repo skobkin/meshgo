@@ -79,7 +79,7 @@ func TestNodeSettingsFieldsShowValidationErrors(t *testing.T) {
 		)},
 		{name: "detection sensor", build: newNodeDetectionSensorSettingsPage, fields: number("Monitor pin")},
 		{name: "external notification", build: newNodeExternalNotificationSettingsPage, fields: number("Output LED GPIO", "Output buzzer GPIO", "Output vibra GPIO")},
-		{name: "paxcounter", build: newNodePaxcounterSettingsPage, fields: signedNumber("WiFi threshold", "BLE threshold")},
+		{name: "paxcounter", build: newNodePaxcounterSettingsPage, fields: signedNumber("Wi-Fi threshold", "BLE threshold")},
 		{name: "serial", build: newNodeSerialSettingsPage, fields: number("RX GPIO", "TX GPIO", "Timeout")},
 		{name: "store and forward", build: newNodeStoreForwardSettingsPage, fields: number("Records", "History return max", "History return window")},
 		{name: "remote hardware", build: newNodeRemoteHardwareSettingsPage, fields: []field{

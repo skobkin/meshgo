@@ -3,6 +3,9 @@ package ui
 import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+
+	"github.com/skobkin/meshgo/internal/bus"
+	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
 func newNodeTab(dep RuntimeDependencies) fyne.CanvasObject {
@@ -20,54 +23,73 @@ func selectNodeOverviewTab(tab fyne.CanvasObject) {
 func newNodeTabWithOnShow(dep RuntimeDependencies) fyne.CanvasObject {
 	nodeSettingsTabLogger.Info("building node settings tab")
 	saveGate := &nodeSettingsSaveGate{}
-	loraPage, onLoRaTabOpened := newNodeLoRaSettingsPage(dep, saveGate)
+	gates := &nodePageGates{dep: dep}
+	// The User page waits by itself.
+	waits := waitForNodeSettingsLoad(dep)
+	loraPage, onLoRaTabOpened := waits(newNodeLoRaSettingsPage(dep, saveGate))
 	loraTab := container.NewTabItem("LoRa", loraPage)
-	channelsPage, onChannelsTabOpened := newNodeChannelsSettingsPage(dep, saveGate)
+	channelsPage, onChannelsTabOpened := waits(newNodeChannelsSettingsPage(dep, saveGate))
 	channelsTab := container.NewTabItem("Channels", channelsPage)
-	securityPage, onSecurityTabOpened := newNodeSecuritySettingsPage(dep, saveGate)
+	securityPage, onSecurityTabOpened := waits(newNodeSecuritySettingsPage(dep, saveGate))
 	securityTab := container.NewTabItem("Security", securityPage)
 	userPage, onUserTabOpened := newNodeUserSettingsPage(dep, saveGate)
 	userTab := container.NewTabItem("User", userPage)
-	devicePage, onDeviceTabOpened := newNodeDeviceSettingsPage(dep, saveGate)
+	devicePage, onDeviceTabOpened := waits(newNodeDeviceSettingsPage(dep, saveGate))
 	deviceTab := container.NewTabItem("Device", devicePage)
-	positionPage, onPositionTabOpened := newNodePositionSettingsPage(dep, saveGate)
+	positionPage, onPositionTabOpened := waits(newNodePositionSettingsPage(dep, saveGate))
 	positionTab := container.NewTabItem("Position", positionPage)
-	powerPage, onPowerTabOpened := newNodePowerSettingsPage(dep, saveGate)
+	powerPage, onPowerTabOpened := waits(newNodePowerSettingsPage(dep, saveGate))
 	powerTab := container.NewTabItem("Power", powerPage)
-	displayPage, onDisplayTabOpened := newNodeDisplaySettingsPage(dep, saveGate)
+	displayPage, onDisplayTabOpened := waits(newNodeDisplaySettingsPage(dep, saveGate))
 	displayTab := container.NewTabItem("Display", displayPage)
-	bluetoothPage, onBluetoothTabOpened := newNodeBluetoothSettingsPage(dep, saveGate)
+	bluetoothPage, onBluetoothTabOpened := gates.wrap(nodeBluetoothRequirement)(waits(newNodeBluetoothSettingsPage(dep, saveGate)))
 	bluetoothTab := container.NewTabItem("Bluetooth", bluetoothPage)
-	networkPage, onNetworkTabOpened := newNodeNetworkSettingsPage(dep, saveGate)
+	networkPage, onNetworkTabOpened := gates.wrap(nodeNetworkRequirement)(waits(newNodeNetworkSettingsPage(dep, saveGate)))
 	networkTab := container.NewTabItem("Network", networkPage)
-	mqttPage, onMQTTTabOpened := newNodeMQTTSettingsPage(dep, saveGate)
+	mqttPage, onMQTTTabOpened := gates.wrap(nodeModuleRequirement("mqtt", generated.ExcludedModules_MQTT_CONFIG))(
+		waits(newNodeMQTTSettingsPage(dep, saveGate)))
 	mqttTab := container.NewTabItem("MQTT", mqttPage)
-	serialPage, onSerialTabOpened := newNodeSerialSettingsPage(dep, saveGate)
+	serialPage, onSerialTabOpened := gates.wrap(nodeModuleRequirement("serial", generated.ExcludedModules_SERIAL_CONFIG))(
+		waits(newNodeSerialSettingsPage(dep, saveGate)))
 	serialTab := container.NewTabItem("Serial", serialPage)
-	externalNotificationPage, onExternalNotificationTabOpened := newNodeExternalNotificationSettingsPage(dep, saveGate)
+	externalNotificationPage, onExternalNotificationTabOpened := gates.wrap(nodeModuleRequirement("external_notification", generated.ExcludedModules_EXTNOTIF_CONFIG))(
+		waits(newNodeExternalNotificationSettingsPage(dep, saveGate)))
 	externalNotificationTab := container.NewTabItem("External notification", externalNotificationPage)
-	storeForwardPage, onStoreForwardTabOpened := newNodeStoreForwardSettingsPage(dep, saveGate)
+	storeForwardPage, onStoreForwardTabOpened := gates.wrap(nodeModuleRequirement("store_forward", generated.ExcludedModules_STOREFORWARD_CONFIG))(
+		waits(newNodeStoreForwardSettingsPage(dep, saveGate)))
 	storeForwardTab := container.NewTabItem("Store & Forward", storeForwardPage)
-	rangeTestPage, onRangeTestTabOpened := newNodeRangeTestSettingsPage(dep, saveGate)
+	rangeTestPage, onRangeTestTabOpened := gates.wrap(nodeModuleRequirement("range_test", generated.ExcludedModules_RANGETEST_CONFIG))(
+		waits(newNodeRangeTestSettingsPage(dep, saveGate)))
 	rangeTestTab := container.NewTabItem("Range test", rangeTestPage)
-	telemetryPage, onTelemetryTabOpened := newNodeTelemetrySettingsPage(dep, saveGate)
+	telemetryPage, onTelemetryTabOpened := gates.wrap(nodeModuleRequirement("telemetry", generated.ExcludedModules_TELEMETRY_CONFIG))(
+		waits(newNodeTelemetrySettingsPage(dep, saveGate)))
 	telemetryTab := container.NewTabItem("Telemetry", telemetryPage)
-	cannedMessagePage, onCannedMessageTabOpened := newNodeCannedMessageSettingsPage(dep, saveGate)
+	cannedMessagePage, onCannedMessageTabOpened := gates.wrap(nodeModuleRequirement("canned_message", generated.ExcludedModules_CANNEDMSG_CONFIG))(
+		waits(newNodeCannedMessageSettingsPage(dep, saveGate)))
 	cannedMessageTab := container.NewTabItem("Canned Message", cannedMessagePage)
-	audioPage, onAudioTabOpened := newNodeAudioSettingsPage(dep, saveGate)
+	audioPage, onAudioTabOpened := gates.wrap(nodeModuleRequirement("audio", generated.ExcludedModules_AUDIO_CONFIG))(
+		waits(newNodeAudioSettingsPage(dep, saveGate)))
 	audioTab := container.NewTabItem("Audio", audioPage)
-	remoteHardwarePage, onRemoteHardwareTabOpened := newNodeRemoteHardwareSettingsPage(dep, saveGate)
+	remoteHardwarePage, onRemoteHardwareTabOpened := gates.wrap(nodeModuleRequirement("remote_hardware", generated.ExcludedModules_REMOTEHARDWARE_CONFIG))(
+		waits(newNodeRemoteHardwareSettingsPage(dep, saveGate)))
 	remoteHardwareTab := container.NewTabItem("Remote Hardware", remoteHardwarePage)
-	neighborInfoPage, onNeighborInfoTabOpened := newNodeNeighborInfoSettingsPage(dep, saveGate)
+	neighborInfoPage, onNeighborInfoTabOpened := gates.wrap(nodeModuleRequirement("neighbor_info", generated.ExcludedModules_NEIGHBORINFO_CONFIG))(
+		waits(newNodeNeighborInfoSettingsPage(dep, saveGate)))
 	neighborInfoTab := container.NewTabItem("Neighbor Info", neighborInfoPage)
-	ambientLightingPage, onAmbientLightingTabOpened := newNodeAmbientLightingSettingsPage(dep, saveGate)
+	ambientLightingPage, onAmbientLightingTabOpened := gates.wrap(nodeModuleRequirement("ambient_lighting", generated.ExcludedModules_AMBIENTLIGHTING_CONFIG))(
+		waits(newNodeAmbientLightingSettingsPage(dep, saveGate)))
 	ambientLightingTab := container.NewTabItem("Ambient Lighting", ambientLightingPage)
-	detectionSensorPage, onDetectionSensorTabOpened := newNodeDetectionSensorSettingsPage(dep, saveGate)
+	detectionSensorPage, onDetectionSensorTabOpened := gates.wrap(nodeModuleRequirement("detection_sensor", generated.ExcludedModules_DETECTIONSENSOR_CONFIG))(
+		waits(newNodeDetectionSensorSettingsPage(dep, saveGate)))
 	detectionSensorTab := container.NewTabItem("Detection Sensor", detectionSensorPage)
-	paxcounterPage, onPaxcounterTabOpened := newNodePaxcounterSettingsPage(dep, saveGate)
+	paxcounterPage, onPaxcounterTabOpened := gates.wrap(nodeModuleRequirement("paxcounter", generated.ExcludedModules_PAXCOUNTER_CONFIG))(
+		waits(newNodePaxcounterSettingsPage(dep, saveGate)))
 	paxcounterTab := container.NewTabItem("Paxcounter", paxcounterPage)
-	statusMessagePage, onStatusMessageTabOpened := newNodeStatusMessageSettingsPage(dep, saveGate)
+	statusMessagePage, onStatusMessageTabOpened := gates.wrap(nodeModuleRequirement("statusmessage", generated.ExcludedModules_STATUSMESSAGE_CONFIG))(
+		waits(newNodeStatusMessageSettingsPage(dep, saveGate)))
 	statusMessageTab := container.NewTabItem("Status Message", statusMessagePage)
+	takPage, onTAKTabOpened := gates.wrap(nodeTAKRequirement)(waits(newNodeTAKSettingsPage(dep, saveGate)))
+	takTab := container.NewTabItem("TAK", takPage)
 
 	radioTabs := container.NewAppTabs(
 		loraTab,
@@ -152,6 +174,7 @@ func newNodeTabWithOnShow(dep RuntimeDependencies) fyne.CanvasObject {
 		detectionSensorTab,
 		paxcounterTab,
 		statusMessageTab,
+		takTab,
 	)
 	moduleTabs.SetTabLocation(container.TabLocationTop)
 	openSelectedModuleTab := func() {
@@ -212,6 +235,10 @@ func newNodeTabWithOnShow(dep RuntimeDependencies) fyne.CanvasObject {
 			if onStatusMessageTabOpened != nil {
 				onStatusMessageTabOpened()
 			}
+		case takTab:
+			if onTAKTabOpened != nil {
+				onTAKTabOpened()
+			}
 		}
 	}
 	moduleTabs.OnSelected = func(_ *container.TabItem) { openSelectedModuleTab() }
@@ -244,6 +271,28 @@ func newNodeTabWithOnShow(dep RuntimeDependencies) fyne.CanvasObject {
 			openSelectedModuleTab()
 		}
 	}
+
+	// A shown page may become usable, or the node ready to answer it.
+	openShownPage := func() {
+		switch topTabs.Selected() {
+		case radioConfigTab:
+			openSelectedRadioTab()
+		case deviceConfigTab:
+			if deviceTabs.Selected() != userTab {
+				openSelectedDeviceTab()
+			}
+		case moduleConfigTab:
+			openSelectedModuleTab()
+		}
+	}
+	watchNodeCapabilities(dep, func() {
+		gates.refresh()
+		openShownPage()
+	})
+	listenChangesOn(dep.Data.Bus, bus.TopicDownloadStatus, scheduleOnUI, openShownPage)
+
+	// For a change between building the pages and subscribing.
+	gates.refresh()
 
 	return topTabs
 }

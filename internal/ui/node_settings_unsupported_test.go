@@ -5,6 +5,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	fynetest "fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
 )
 
 func TestNodeSettingsPagesWithoutRingtoneAndMessages(t *testing.T) {
@@ -21,26 +22,21 @@ func TestNodeSettingsPagesWithoutRingtoneAndMessages(t *testing.T) {
 	for _, tc := range pages {
 		for name, lacks := range map[string]bool{"lacked": true, "present": false} {
 			t.Run(tc.entry+" "+name, func(t *testing.T) {
-				_ = fynetest.NewTempApp(t)
+				ui := useQueuedUI(t)
 				page, open := tc.build(newNodeSettingsRuntimeDeps(&nodeSettingsActionSpy{lacksStrings: lacks}), nil)
 				window := fynetest.NewTempWindow(t, page)
 				window.Resize(fyne.NewSize(600, 800))
 				open()
 				reload := mustFindButtonByText(t, page, "Reload")
-				waitForCondition(t, func() bool {
-					var done bool
-					fyne.DoAndWait(func() { done = !reload.Disabled() })
+				ui.waitFor(t, func() bool { return !reload.Disabled() })
 
-					return done
-				})
-
-				entry := mustFindFormEntry(t, page, tc.entry)
+				entry, note := gatedField[*widget.Entry](t, page, tc.entry)
 				want := ""
 				if lacks {
 					want = "Not supported by firmware"
 				}
-				if entry.Disabled() != lacks || entry.PlaceHolder != want {
-					t.Fatalf("disabled %t, placeholder %q", entry.Disabled(), entry.PlaceHolder)
+				if entry.Disabled() != lacks || note != want {
+					t.Fatalf("disabled %t, note %q", entry.Disabled(), note)
 				}
 			})
 		}

@@ -26,12 +26,13 @@ type NodeSecuritySettings struct {
 	NodeID    string
 	PublicKey []byte
 	//nolint:gosec // Private key bytes are intentionally modeled for device settings read/write.
-	PrivateKey          []byte
-	AdminKeys           [][]byte
-	IsManaged           bool
-	SerialEnabled       bool
-	DebugLogAPIEnabled  bool
-	AdminChannelEnabled bool
+	PrivateKey            []byte
+	AdminKeys             [][]byte
+	IsManaged             bool
+	SerialEnabled         bool
+	DebugLogAPIEnabled    bool
+	AdminChannelEnabled   bool
+	PacketSignaturePolicy int32
 }
 
 // NodeLoRaSettings contains editable LoRa config settings.
@@ -124,6 +125,8 @@ type NodeDisplaySettings struct {
 	WakeOnTapOrMotion      bool
 	CompassOrientation     int32
 	Use12HClock            bool
+	UseLongNodeName        bool
+	EnableMessageBubbles   bool
 }
 
 // NodeBluetoothSettings contains editable Bluetooth config settings.
@@ -358,6 +361,13 @@ type NodeChannelSettingsList struct {
 // NodeProfileImportOptions controls optional parts of a device profile import.
 type NodeProfileImportOptions struct {
 	KeepExistingChannels bool
+}
+
+// NodeTAKSettings contains editable TAK module settings.
+type NodeTAKSettings struct {
+	NodeID string
+	Team   int32
+	Role   int32
 }
 
 // NodeProfileSection is a part of a device profile which can be left out.

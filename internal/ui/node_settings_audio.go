@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/app"
+	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
 func newNodeAudioSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSaveGate) (fyne.CanvasObject, func()) {
@@ -40,6 +41,7 @@ func buildNodeAudioSettingsForm(onChanged func()) nodeManagedSettingsForm[app.No
 	i2sSd := newUint32Entry(onChanged)
 	i2sDin := newUint32Entry(onChanged)
 	i2sSck := newUint32Entry(onChanged)
+	var held app.NodeAudioSettings
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeID),
 		widget.NewFormItem("Codec2 enabled", codec2Enabled),
@@ -54,6 +56,7 @@ func buildNodeAudioSettingsForm(onChanged func()) nodeManagedSettingsForm[app.No
 	return nodeManagedSettingsForm[app.NodeAudioSettings]{
 		content: form,
 		set: func(v app.NodeAudioSettings) {
+			held = v
 			nodeID.SetText(orUnknown(v.NodeID))
 			codec2Enabled.SetChecked(v.Codec2Enabled)
 			pttPin.SetText(strconv.FormatUint(uint64(v.PTTPin), 10))
@@ -95,5 +98,10 @@ func buildNodeAudioSettingsForm(onChanged func()) nodeManagedSettingsForm[app.No
 			return base, nil
 		},
 		setSaving: disableWidgets(codec2Enabled, pttPin, bitrate, i2sWs, i2sSd, i2sDin, i2sSck),
+		gate: func(capabilities app.NodeCapabilities, _ bool) {
+			nodeSettingsOfferInt32Options(bitrate, nodeSettingsAudioBitrateOptions, held.Bitrate, func(value int32, isSet bool) bool {
+				return capabilities.OffersEnumValue(generated.ModuleConfig_AudioConfig_Audio_Baud(value), isSet).OK()
+			})
+		},
 	}
 }

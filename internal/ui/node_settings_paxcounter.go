@@ -41,7 +41,7 @@ func buildNodePaxcounterSettingsForm(onChanged func()) nodeManagedSettingsForm[a
 		widget.NewFormItem("Node ID", nodeID),
 		widget.NewFormItem("Enabled", enabled),
 		widget.NewFormItem("Update interval secs", updateInterval),
-		widget.NewFormItem("WiFi threshold", wifiThreshold),
+		widget.NewFormItem("Wi-Fi threshold", wifiThreshold),
 		widget.NewFormItem("BLE threshold", bleThreshold),
 	)
 
@@ -64,7 +64,7 @@ func buildNodePaxcounterSettingsForm(onChanged func()) nodeManagedSettingsForm[a
 			}
 			base.WifiThreshold, err = parseOptionalInt32(wifiThreshold.Text)
 			if err != nil {
-				return app.NodePaxcounterSettings{}, fieldParseError("WiFi threshold", err)
+				return app.NodePaxcounterSettings{}, fieldParseError("Wi-Fi threshold", err)
 			}
 			base.BLEThreshold, err = parseOptionalInt32(bleThreshold.Text)
 			if err != nil {

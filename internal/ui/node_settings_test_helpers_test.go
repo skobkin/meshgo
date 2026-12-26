@@ -32,6 +32,25 @@ type nodeSettingsActionSpy struct {
 	loadDetectionCalls     atomic.Int32
 	loadPaxCalls           atomic.Int32
 	loadStatusMessageCalls atomic.Int32
+	loadTAKCalls           atomic.Int32
+
+	savedDisplay atomic.Pointer[app.NodeDisplaySettings]
+	savedSerial  atomic.Pointer[app.NodeSerialSettings]
+	serialErr    error
+	savedAudio   atomic.Pointer[app.NodeAudioSettings]
+	mqtt         app.NodeMQTTSettings
+	// mqttSaves, if set, holds every MQTT save until it gets a value.
+	mqttSaves chan struct{}
+
+	tak      app.NodeTAKSettings
+	savedTAK atomic.Pointer[app.NodeTAKSettings]
+
+	canned        app.NodeCannedMessageSettings
+	audio         app.NodeAudioSettings
+	serial        app.NodeSerialSettings
+	display       app.NodeDisplaySettings
+	security      app.NodeSecuritySettings
+	savedSecurity atomic.Pointer[app.NodeSecuritySettings]
 
 	user      app.NodeUserSettings
 	userErr   error
@@ -86,10 +105,15 @@ func (s *nodeSettingsActionSpy) SaveUserSettings(_ context.Context, _ app.NodeSe
 func (s *nodeSettingsActionSpy) LoadSecuritySettings(_ context.Context, target app.NodeSettingsTarget) (app.NodeSecuritySettings, error) {
 	s.loadSecurityCalls.Add(1)
 
-	return app.NodeSecuritySettings{NodeID: target.NodeID}, nil
+	security := s.security
+	security.NodeID = target.NodeID
+
+	return security, nil
 }
 
-func (s *nodeSettingsActionSpy) SaveSecuritySettings(_ context.Context, _ app.NodeSettingsTarget, _ app.NodeSecuritySettings) error {
+func (s *nodeSettingsActionSpy) SaveSecuritySettings(_ context.Context, _ app.NodeSettingsTarget, settings app.NodeSecuritySettings) error {
+	s.savedSecurity.Store(&settings)
+
 	return nil
 }
 
@@ -146,10 +170,15 @@ func (s *nodeSettingsActionSpy) SavePowerSettings(_ context.Context, _ app.NodeS
 func (s *nodeSettingsActionSpy) LoadDisplaySettings(_ context.Context, target app.NodeSettingsTarget) (app.NodeDisplaySettings, error) {
 	s.loadDisplayCalls.Add(1)
 
-	return app.NodeDisplaySettings{NodeID: target.NodeID}, nil
+	display := s.display
+	display.NodeID = target.NodeID
+
+	return display, nil
 }
 
-func (s *nodeSettingsActionSpy) SaveDisplaySettings(_ context.Context, _ app.NodeSettingsTarget, _ app.NodeDisplaySettings) error {
+func (s *nodeSettingsActionSpy) SaveDisplaySettings(_ context.Context, _ app.NodeSettingsTarget, settings app.NodeDisplaySettings) error {
+	s.savedDisplay.Store(&settings)
+
 	return nil
 }
 
@@ -176,20 +205,32 @@ func (s *nodeSettingsActionSpy) SaveNetworkSettings(_ context.Context, _ app.Nod
 func (s *nodeSettingsActionSpy) LoadMQTTSettings(_ context.Context, target app.NodeSettingsTarget) (app.NodeMQTTSettings, error) {
 	s.loadMQTTCalls.Add(1)
 
-	return app.NodeMQTTSettings{NodeID: target.NodeID}, nil
+	mqtt := s.mqtt
+	mqtt.NodeID = target.NodeID
+
+	return mqtt, nil
 }
 
 func (s *nodeSettingsActionSpy) SaveMQTTSettings(_ context.Context, _ app.NodeSettingsTarget, _ app.NodeMQTTSettings) error {
+	if s.mqttSaves != nil {
+		<-s.mqttSaves
+	}
+
 	return nil
 }
 
 func (s *nodeSettingsActionSpy) LoadSerialSettings(_ context.Context, target app.NodeSettingsTarget) (app.NodeSerialSettings, error) {
 	s.loadSerialCalls.Add(1)
 
-	return app.NodeSerialSettings{NodeID: target.NodeID}, nil
+	serial := s.serial
+	serial.NodeID = target.NodeID
+
+	return serial, s.serialErr
 }
 
-func (s *nodeSettingsActionSpy) SaveSerialSettings(_ context.Context, _ app.NodeSettingsTarget, _ app.NodeSerialSettings) error {
+func (s *nodeSettingsActionSpy) SaveSerialSettings(_ context.Context, _ app.NodeSettingsTarget, settings app.NodeSerialSettings) error {
+	s.savedSerial.Store(&settings)
+
 	return nil
 }
 
@@ -236,7 +277,11 @@ func (s *nodeSettingsActionSpy) SaveTelemetrySettings(_ context.Context, _ app.N
 func (s *nodeSettingsActionSpy) LoadCannedMessageSettings(_ context.Context, target app.NodeSettingsTarget) (app.NodeCannedMessageSettings, error) {
 	s.loadCannedMessageCalls.Add(1)
 
-	return app.NodeCannedMessageSettings{NodeID: target.NodeID, MessagesUnsupported: s.lacksStrings}, nil
+	canned := s.canned
+	canned.NodeID = target.NodeID
+	canned.MessagesUnsupported = s.lacksStrings
+
+	return canned, nil
 }
 
 func (s *nodeSettingsActionSpy) SaveCannedMessageSettings(_ context.Context, _ app.NodeSettingsTarget, _ app.NodeCannedMessageSettings) error {
@@ -246,10 +291,15 @@ func (s *nodeSettingsActionSpy) SaveCannedMessageSettings(_ context.Context, _ a
 func (s *nodeSettingsActionSpy) LoadAudioSettings(_ context.Context, target app.NodeSettingsTarget) (app.NodeAudioSettings, error) {
 	s.loadAudioCalls.Add(1)
 
-	return app.NodeAudioSettings{NodeID: target.NodeID}, nil
+	audio := s.audio
+	audio.NodeID = target.NodeID
+
+	return audio, nil
 }
 
-func (s *nodeSettingsActionSpy) SaveAudioSettings(_ context.Context, _ app.NodeSettingsTarget, _ app.NodeAudioSettings) error {
+func (s *nodeSettingsActionSpy) SaveAudioSettings(_ context.Context, _ app.NodeSettingsTarget, settings app.NodeAudioSettings) error {
+	s.savedAudio.Store(&settings)
+
 	return nil
 }
 
@@ -376,3 +426,19 @@ func (s *nodeSettingsActionSpy) PaxLoadCalls() int       { return int(s.loadPaxC
 func (s *nodeSettingsActionSpy) StatusMessageLoadCalls() int {
 	return int(s.loadStatusMessageCalls.Load())
 }
+
+func (s *nodeSettingsActionSpy) LoadTAKSettings(_ context.Context, target app.NodeSettingsTarget) (app.NodeTAKSettings, error) {
+	s.loadTAKCalls.Add(1)
+	tak := s.tak
+	tak.NodeID = target.NodeID
+
+	return tak, nil
+}
+
+func (s *nodeSettingsActionSpy) SaveTAKSettings(_ context.Context, _ app.NodeSettingsTarget, settings app.NodeTAKSettings) error {
+	s.savedTAK.Store(&settings)
+
+	return nil
+}
+
+func (s *nodeSettingsActionSpy) TAKLoadCalls() int { return int(s.loadTAKCalls.Load()) }

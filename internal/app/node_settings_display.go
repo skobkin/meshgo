@@ -33,6 +33,8 @@ func (s *NodeSettingsService) LoadDisplaySettings(ctx context.Context, target No
 		WakeOnTapOrMotion:      display.GetWakeOnTapOrMotion(),
 		CompassOrientation:     int32(display.GetCompassOrientation()),
 		Use12HClock:            display.GetUse_12HClock(),
+		UseLongNodeName:        display.GetUseLongNodeName(),
+		EnableMessageBubbles:   display.GetEnableMessageBubbles(),
 	}, nil
 }
 
@@ -50,5 +52,7 @@ func (s *NodeSettingsService) SaveDisplaySettings(ctx context.Context, target No
 			display.WakeOnTapOrMotion = settings.WakeOnTapOrMotion
 			display.CompassOrientation = generated.Config_DisplayConfig_CompassOrientation(settings.CompassOrientation)
 			display.Use_12HClock = settings.Use12HClock
+			display.UseLongNodeName = settings.UseLongNodeName
+			display.EnableMessageBubbles = settings.EnableMessageBubbles
 		})
 }

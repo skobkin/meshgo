@@ -9,6 +9,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/app"
+	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
 func newNodeTelemetrySettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSaveGate) (fyne.CanvasObject, func()) {
@@ -55,6 +56,8 @@ func buildNodeTelemetrySettingsForm(onChanged func()) nodeManagedSettingsForm[ap
 	healthScreen := newSettingsCheck(onChanged)
 	deviceTelemetry := newSettingsCheck(onChanged)
 	airQualityScreen := newSettingsCheck(onChanged)
+	deviceTelemetryField := newNodeGatedField(deviceTelemetry)
+	airQualityScreenField := newNodeGatedField(airQualityScreen)
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeID),
 		widget.NewFormItem("Device update interval", deviceUpdateInterval),
@@ -70,8 +73,8 @@ func buildNodeTelemetrySettingsForm(onChanged func()) nodeManagedSettingsForm[ap
 		widget.NewFormItem("Health measurement enabled", healthMeasurement),
 		widget.NewFormItem("Health update interval", healthUpdateInterval),
 		widget.NewFormItem("Health screen enabled", healthScreen),
-		widget.NewFormItem("Device telemetry enabled", deviceTelemetry),
-		widget.NewFormItem("Air quality screen enabled", airQualityScreen),
+		widget.NewFormItem("Device telemetry enabled", deviceTelemetryField.content),
+		widget.NewFormItem("Air quality screen enabled", airQualityScreenField.content),
 	)
 
 	return nodeManagedSettingsForm[app.NodeTelemetrySettings]{
@@ -130,6 +133,11 @@ func buildNodeTelemetrySettingsForm(onChanged func()) nodeManagedSettingsForm[ap
 
 			return base, nil
 		},
-		setSaving: disableWidgets(deviceUpdateInterval, environmentUpdateInterval, environmentMeasurement, environmentScreen, displayFahrenheit, airQualityEnabled, airQualityInterval, powerMeasurement, powerUpdateInterval, powerScreen, healthMeasurement, healthUpdateInterval, healthScreen, deviceTelemetry, airQualityScreen),
+		setSaving: disableWidgets(deviceUpdateInterval, environmentUpdateInterval, environmentMeasurement, environmentScreen, displayFahrenheit, airQualityEnabled, airQualityInterval, powerMeasurement, powerUpdateInterval, powerScreen, healthMeasurement, healthUpdateInterval, healthScreen),
+		gate: func(capabilities app.NodeCapabilities, saving bool) {
+			message := &generated.ModuleConfig_TelemetryConfig{}
+			deviceTelemetryField.update(nodeFieldNote(capabilities, message, "device_telemetry_enabled", false), saving)
+			airQualityScreenField.update(nodeFieldNote(capabilities, message, "air_quality_screen_enabled", false), saving)
+		},
 	}
 }

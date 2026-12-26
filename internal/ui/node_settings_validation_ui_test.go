@@ -82,7 +82,11 @@ func isMarkedRequired(item *widget.FormItem) bool {
 func mustFindFormEntry(t *testing.T, root fyne.CanvasObject, label string) *widget.Entry {
 	t.Helper()
 
-	entry, ok := mustFindFormItem(t, root, label).Widget.(*widget.Entry)
+	field := mustFindFormItem(t, root, label).Widget
+	if gated, ok := field.(*fyne.Container); ok {
+		field = gated.Objects[0]
+	}
+	entry, ok := field.(*widget.Entry)
 	if !ok {
 		t.Fatalf("form item %q is not an entry", label)
 	}

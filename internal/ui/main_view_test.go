@@ -790,7 +790,9 @@ func TestMainViewDoubleClickOnANodeOnlyOpensItsOverview(t *testing.T) {
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
-	app := fynetest.NewApp()
+	// The chats listener must not refresh the list while the test lays it out.
+	useQueuedUI(t)
+	app := fyne.CurrentApp()
 	t.Cleanup(app.Quit)
 
 	window := app.NewWindow("main")
