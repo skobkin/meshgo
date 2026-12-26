@@ -39,7 +39,6 @@ type sentText struct {
 
 type movesTestTab struct {
 	*closeTestTab
-	ui     *uiQueue
 	canvas *canvasRecord
 	known  []domain.ChannelSlot
 	sent   chan sentText
@@ -139,8 +138,7 @@ func newMovesTestTab(t *testing.T, options movesTabOptions) *movesTestTab {
 	}
 	now := time.Now()
 	h := &movesTestTab{
-		closeTestTab: &closeTestTab{store: domain.NewChatStore()},
-		ui:           useQueuedUI(t),
+		closeTestTab: &closeTestTab{store: domain.NewChatStore(), ui: useQueuedUI(t)},
 		sent:         make(chan sentText, 4),
 	}
 	h.known = setChannels(h.store, nil, testChannel{0, "Alpha"}, testChannel{1, "Beta"})
@@ -148,10 +146,7 @@ func newMovesTestTab(t *testing.T, options movesTabOptions) *movesTestTab {
 		h.store.AppendMessage(incomingMessage("channel:0", "1", "in alpha", now))
 	}
 	h.store.AppendMessage(incomingMessage("channel:1", "2", "in beta", now.Add(time.Minute)))
-	select {
-	case <-h.store.Changes():
-	default:
-	}
+	drainChatChanges(h.store)
 	var deleteChat func(string) error
 	if options.deleteChat != nil {
 		deleteChat = func(key string) error { return options.deleteChat(h.store, key) }

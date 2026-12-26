@@ -141,6 +141,7 @@ func newLongChatView(t *testing.T, configure ...func(*RuntimeDependencies)) (mai
 		[]domain.Chat{{Key: "channel:0", Type: domain.ChatTypeChannel, Title: "General"}},
 		map[string][]domain.ChatMessage{"channel:0": history},
 	)
+	drainChatChanges(chatStore)
 
 	window := app.NewWindow("main")
 	dep := RuntimeDependencies{Data: DataDependencies{
@@ -688,6 +689,9 @@ func TestMainViewChatFromNodeOverviewShowsChatsTab(t *testing.T) {
 		t.Errorf("%d overlays left over the chat", got)
 	}
 	composer := mustFindEscEntry(t, chatsTab)
+	// The tab has queued the focus of its first chat, and Chat adds the new
+	// chat in the store and the request to open it.
+	ui.runWhenQueued(t, 3)
 	ui.waitFor(t, func() bool { return window.Canvas().Focused() == composer })
 	if shown.showCalls != 1 {
 		t.Errorf("expected one OnShow, got %d", shown.showCalls)
@@ -790,8 +794,8 @@ func TestMainViewDoubleClickOnANodeOnlyOpensItsOverview(t *testing.T) {
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
-	app := fynetest.NewApp()
-	t.Cleanup(app.Quit)
+	ui := useQueuedUI(t)
+	app := fyne.CurrentApp()
 
 	window := app.NewWindow("main")
 	nodeStore := domain.NewNodeStore()
@@ -840,6 +844,9 @@ func TestMainViewDoubleClickOnANodeOnlyOpensItsOverview(t *testing.T) {
 	if !chatsTab.Visible() {
 		t.Error("a later click didn't reach the Chat button")
 	}
+	// The tab has queued the focus of its first chat, and Chat adds the new
+	// chat in the store and the request to open it.
+	ui.runWhenQueued(t, 3)
 }
 
 func TestOverviewDialogStartsItsClickGuard(t *testing.T) {

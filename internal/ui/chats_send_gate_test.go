@@ -31,7 +31,6 @@ type gateSend struct {
 
 type gateTestTab struct {
 	*closeTestTab
-	ui    *uiQueue
 	gate  *channelSendGate
 	sends chan gateSend
 }
@@ -63,14 +62,10 @@ func newGateTestTab(t *testing.T) *gateTestTab {
 			"dm:!00000002": incoming("dm:!00000002", "12", "from bob"),
 		},
 	)
-	select {
-	case <-store.Changes():
-	default:
-	}
+	drainChatChanges(store)
 
 	h := &gateTestTab{
-		closeTestTab: &closeTestTab{store: store},
-		ui:           ui,
+		closeTestTab: &closeTestTab{store: store, ui: ui},
 		gate: newChannelSendGate(gateDeps(false),
 			busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}),
 		sends: make(chan gateSend, 8),

@@ -16,6 +16,7 @@ const closeTestPlaceholder = "Type message (max 200 bytes)"
 
 type closeTestTab struct {
 	store    *domain.ChatStore
+	ui       *uiQueue
 	window   fyne.Window
 	tab      fyne.CanvasObject
 	entry    *widget.Entry
@@ -30,10 +31,10 @@ func newCloseTestTab(t *testing.T, previousOnKey func(*fyne.KeyEvent)) *closeTes
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
-	fynetest.NewTempApp(t)
+	ui := useQueuedUI(t)
 
 	now := time.Now()
-	h := &closeTestTab{store: domain.NewChatStore(), requests: make(chan string)}
+	h := &closeTestTab{store: domain.NewChatStore(), ui: ui, requests: make(chan string)}
 	h.store.Load(
 		[]domain.Chat{
 			{Key: "dm:!00000001", Title: "Alpha", Type: domain.ChatTypeDM, UpdatedAt: now},
@@ -46,12 +47,7 @@ func newCloseTestTab(t *testing.T, previousOnKey func(*fyne.KeyEvent)) *closeTes
 			}},
 		},
 	)
-	// The test driver runs fyne.Do on the calling goroutine, so a refresh for
-	// the load above would run concurrently with the test.
-	select {
-	case <-h.store.Changes():
-	default:
-	}
+	drainChatChanges(h.store)
 	h.window = fynetest.NewTempWindow(t, widget.NewLabel(""))
 	h.window.Canvas().SetOnTypedKey(previousOnKey)
 	h.tab = newChatsTab(
@@ -69,6 +65,7 @@ func newCloseTestTab(t *testing.T, previousOnKey func(*fyne.KeyEvent)) *closeTes
 	)
 	h.window.SetContent(h.tab)
 	h.window.Resize(fyne.NewSize(900, 600))
+	ui.run()
 	h.entry = mustFindEntryByPlaceholder(t, h.tab, closeTestPlaceholder)
 	// Tapping the already open row does nothing, so go through the other chat.
 	h.tapChat(t, "Beta")
@@ -214,14 +211,12 @@ func TestChatsTabClosedChatStaysClosedOnNewMessage(t *testing.T) {
 		ChatKey: "dm:!00000001", DeviceMessageID: "2", Direction: domain.MessageDirectionIn,
 		Body: "again", At: time.Now().Add(time.Second),
 	})
-	waitForCondition(t, func() bool { return findLabelByPrefix(h.tab, chatUnreadMarker(true)) != nil })
+	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, chatUnreadMarker(true)) != nil })
 
-	fyne.DoAndWait(func() {
-		h.assertClosed(t)
-		if h.entry.Text != "draft" {
-			t.Fatalf("expected draft to be kept, got %q", h.entry.Text)
-		}
-	})
+	h.assertClosed(t)
+	if h.entry.Text != "draft" {
+		t.Fatalf("expected draft to be kept, got %q", h.entry.Text)
+	}
 }
 
 func TestChatsTabClosedChatCanBeReopened(t *testing.T) {
@@ -246,8 +241,8 @@ func TestChatsTabClosedChatCanBeReopened(t *testing.T) {
 
 		h.requests <- "dm:!00000001"
 
-		waitForCondition(t, func() bool { return findLabelByPrefix(h.tab, "No chat selected") == nil })
-		fyne.DoAndWait(func() { h.assertOpen(t) })
+		h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "No chat selected") == nil })
+		h.assertOpen(t)
 	})
 }
 
@@ -256,12 +251,13 @@ func TestChatsTabEscDropsPendingOpenRequest(t *testing.T) {
 	h.requests <- "dm:!00000002"
 	// The channel is unbuffered: this returns once the request above is handled.
 	h.requests <- ""
+	h.ui.run()
 	h.press(fyne.KeyEscape)
 
 	h.store.UpsertChat(domain.Chat{Key: "dm:!00000002", Title: "Gamma", Type: domain.ChatTypeDM})
-	waitForCondition(t, func() bool { return findLabelByPrefix(h.tab, "Gamma") != nil })
+	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "Gamma") != nil })
 
-	fyne.DoAndWait(func() { h.assertClosed(t) })
+	h.assertClosed(t)
 }
 
 func TestChatsTabSecondTapKeepsChatOpen(t *testing.T) {
@@ -322,7 +318,7 @@ func TestChatsTabDeletedChatStillClearsDraft(t *testing.T) {
 
 	h.store.DeleteChat("dm:!00000001")
 
-	waitForCondition(t, func() bool { return h.entry.Text == "" })
+	h.ui.waitFor(t, func() bool { return h.entry.Text == "" })
 }
 
 func TestChatsTabReopenedThenDeletedChatClearsDraft(t *testing.T) {
@@ -333,5 +329,5 @@ func TestChatsTabReopenedThenDeletedChatClearsDraft(t *testing.T) {
 
 	h.store.DeleteChat("dm:!00000001")
 
-	waitForCondition(t, func() bool { return h.entry.Text == "" })
+	h.ui.waitFor(t, func() bool { return h.entry.Text == "" })
 }

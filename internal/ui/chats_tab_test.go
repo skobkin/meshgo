@@ -91,12 +91,14 @@ func TestChatsTabCompactCyrillicComposerBehavior(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			ui := useQueuedUI(t)
 			sent := make(chan string, 1)
 			store := domain.NewChatStore()
 			store.Load(
 				[]domain.Chat{{Key: "ch:general", Title: "General", Type: domain.ChatTypeChannel, UpdatedAt: time.Now()}},
 				map[string][]domain.ChatMessage{},
 			)
+			drainChatChanges(store)
 			tab := newChatsTab(
 				nil,
 				store,
@@ -121,6 +123,7 @@ func TestChatsTabCompactCyrillicComposerBehavior(t *testing.T) {
 				nil,
 			)
 			_ = fynetest.NewTempWindow(t, tab)
+			ui.run()
 			entry := mustFindEntryByPlaceholder(t, tab, "Type message (max 200 bytes)")
 			entry.SetText(tc.input)
 			if counter := findLabelByPrefix(tab, tc.wantCounter); counter == nil {
@@ -136,6 +139,8 @@ func TestChatsTabCompactCyrillicComposerBehavior(t *testing.T) {
 				if got != tc.wantBody {
 					t.Fatalf("expected sent body %q, got %q", tc.wantBody, got)
 				}
+				// The completion must not run after the test.
+				ui.runNext(t)
 			case <-time.After(time.Second):
 				if tc.wantSend {
 					t.Fatalf("expected message to be sent")
@@ -150,6 +155,7 @@ func TestChatsTabSendReadsCurrentCompactCyrillicPreference(t *testing.T) {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 
+	ui := useQueuedUI(t)
 	enabled := false
 	sent := make(chan string, 1)
 	store := domain.NewChatStore()
@@ -157,6 +163,7 @@ func TestChatsTabSendReadsCurrentCompactCyrillicPreference(t *testing.T) {
 		[]domain.Chat{{Key: "ch:general", Title: "General", Type: domain.ChatTypeChannel, UpdatedAt: time.Now()}},
 		map[string][]domain.ChatMessage{},
 	)
+	drainChatChanges(store)
 	tab := newChatsTab(
 		nil,
 		store,
@@ -181,6 +188,7 @@ func TestChatsTabSendReadsCurrentCompactCyrillicPreference(t *testing.T) {
 		nil,
 	)
 	_ = fynetest.NewTempWindow(t, tab)
+	ui.run()
 	entry := mustFindEntryByPlaceholder(t, tab, "Type message (max 200 bytes)")
 	entry.SetText("А")
 	if counter := findLabelByPrefix(tab, "2/200 bytes"); counter == nil {
@@ -195,6 +203,7 @@ func TestChatsTabSendReadsCurrentCompactCyrillicPreference(t *testing.T) {
 		if got != "A" {
 			t.Fatalf("expected current preference to transform body, got %q", got)
 		}
+		ui.runNext(t)
 	case <-time.After(time.Second):
 		t.Fatalf("expected message to be sent")
 	}
@@ -965,11 +974,13 @@ func TestChatsTabSendFailureShowsStatusAndKeepsEntryText(t *testing.T) {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 
+	ui := useQueuedUI(t)
 	store := domain.NewChatStore()
 	store.Load(
 		[]domain.Chat{{Key: "ch:general", Title: "General", Type: domain.ChatTypeChannel, UpdatedAt: time.Now()}},
 		map[string][]domain.ChatMessage{},
 	)
+	drainChatChanges(store)
 
 	tab := newChatsTab(
 		nil,
@@ -994,6 +1005,7 @@ func TestChatsTabSendFailureShowsStatusAndKeepsEntryText(t *testing.T) {
 		nil,
 	)
 	_ = fynetest.NewTempWindow(t, tab)
+	ui.run()
 
 	entry := mustFindEntryByPlaceholder(t, tab, "Type message (max 200 bytes)")
 	sendButton := mustFindButtonByText(t, tab, "Send")
@@ -1001,7 +1013,7 @@ func TestChatsTabSendFailureShowsStatusAndKeepsEntryText(t *testing.T) {
 
 	fynetest.Tap(sendButton)
 
-	waitForCondition(t, func() bool {
+	ui.waitFor(t, func() bool {
 		label := findLabelByPrefix(tab, "Send failed: ")
 
 		return label != nil && strings.TrimSpace(label.Text) == "Send failed: send failed"
@@ -1021,11 +1033,13 @@ func TestChatsTabSendSuccessClearsPreviousFailureStatus(t *testing.T) {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 
+	ui := useQueuedUI(t)
 	store := domain.NewChatStore()
 	store.Load(
 		[]domain.Chat{{Key: "ch:general", Title: "General", Type: domain.ChatTypeChannel, UpdatedAt: time.Now()}},
 		map[string][]domain.ChatMessage{},
 	)
+	drainChatChanges(store)
 
 	sendAttempt := 0
 	tab := newChatsTab(
@@ -1056,6 +1070,7 @@ func TestChatsTabSendSuccessClearsPreviousFailureStatus(t *testing.T) {
 		nil,
 	)
 	_ = fynetest.NewTempWindow(t, tab)
+	ui.run()
 
 	entry := mustFindEntryByPlaceholder(t, tab, "Type message (max 200 bytes)")
 	sendButton := mustFindButtonByText(t, tab, "Send")
@@ -1063,7 +1078,7 @@ func TestChatsTabSendSuccessClearsPreviousFailureStatus(t *testing.T) {
 	fynetest.Tap(sendButton)
 
 	var statusLabel *widget.Label
-	waitForCondition(t, func() bool {
+	ui.waitFor(t, func() bool {
 		statusLabel = findLabelByPrefix(tab, "Send failed: ")
 
 		return statusLabel != nil &&
@@ -1077,7 +1092,7 @@ func TestChatsTabSendSuccessClearsPreviousFailureStatus(t *testing.T) {
 	})
 	fynetest.Tap(sendButton)
 
-	waitForCondition(t, func() bool {
+	ui.waitFor(t, func() bool {
 		return statusLabel.Text == "" && entry.Text == ""
 	})
 }
@@ -1087,6 +1102,7 @@ func TestChatsTabMessageRichTextWrapsLongSingleLine(t *testing.T) {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 
+	ui := useQueuedUI(t)
 	store := domain.NewChatStore()
 	store.Load(
 		[]domain.Chat{{Key: "ch:general", Title: "General", Type: domain.ChatTypeChannel, UpdatedAt: time.Now()}},
@@ -1102,6 +1118,7 @@ func TestChatsTabMessageRichTextWrapsLongSingleLine(t *testing.T) {
 			},
 		},
 	)
+	drainChatChanges(store)
 
 	tab := newChatsTab(
 		nil,
@@ -1126,8 +1143,9 @@ func TestChatsTabMessageRichTextWrapsLongSingleLine(t *testing.T) {
 		nil,
 	)
 	_ = fynetest.NewTempWindow(t, tab)
+	ui.run()
 
-	waitForCondition(t, func() bool {
+	ui.waitFor(t, func() bool {
 		return findRichTextBySubstringAndWrapping(tab, "wrap-token", fyne.TextWrapWord) != nil
 	})
 }
@@ -1137,6 +1155,7 @@ func TestChatsTabOpenRequestSelectsExistingChat(t *testing.T) {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 
+	ui := useQueuedUI(t)
 	store := domain.NewChatStore()
 	base := time.Now()
 	store.Load(
@@ -1146,6 +1165,7 @@ func TestChatsTabOpenRequestSelectsExistingChat(t *testing.T) {
 		},
 		map[string][]domain.ChatMessage{},
 	)
+	drainChatChanges(store)
 
 	openRequests := make(chan string, 1)
 	var selectedKeysMu sync.Mutex
@@ -1177,10 +1197,11 @@ func TestChatsTabOpenRequestSelectsExistingChat(t *testing.T) {
 		nil,
 	)
 	_ = fynetest.NewTempWindow(t, tab)
+	ui.run()
 
 	openRequests <- "dm:!0000002a"
 
-	waitForCondition(t, func() bool {
+	ui.waitFor(t, func() bool {
 		selectedKeysMu.Lock()
 		defer selectedKeysMu.Unlock()
 		if len(selectedKeys) == 0 {
@@ -1243,6 +1264,7 @@ func TestChatsTabStoreDeleteSelectedDMClearsSelectionAndDisablesComposer(t *test
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 
+	ui := useQueuedUI(t)
 	store := domain.NewChatStore()
 	base := time.Now()
 	store.Load(
@@ -1256,6 +1278,7 @@ func TestChatsTabStoreDeleteSelectedDMClearsSelectionAndDisablesComposer(t *test
 			},
 		},
 	)
+	drainChatChanges(store)
 
 	tab := newChatsTab(
 		nil,
@@ -1280,6 +1303,7 @@ func TestChatsTabStoreDeleteSelectedDMClearsSelectionAndDisablesComposer(t *test
 		nil,
 	)
 	_ = fynetest.NewTempWindow(t, tab)
+	ui.run()
 
 	fyne.DoAndWait(func() {
 		store.DeleteChat("dm:!0000002a")
@@ -1287,7 +1311,7 @@ func TestChatsTabStoreDeleteSelectedDMClearsSelectionAndDisablesComposer(t *test
 
 	entry := mustFindEntryByPlaceholder(t, tab, "Type message (max 200 bytes)")
 	sendButton := mustFindButtonByText(t, tab, "Send")
-	waitForCondition(t, func() bool {
+	ui.waitFor(t, func() bool {
 		title := findLabelByPrefix(tab, "No chat selected")
 
 		return title != nil && entry.Disabled() && sendButton.Disabled()

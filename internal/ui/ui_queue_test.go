@@ -7,6 +7,8 @@ import (
 
 	"fyne.io/fyne/v2"
 	fynetest "fyne.io/fyne/v2/test"
+
+	"github.com/skobkin/meshgo/internal/domain"
 )
 
 // uiQueue holds UI callbacks until the test goroutine runs them. The Fyne test
@@ -38,33 +40,49 @@ func (q *uiQueue) run() {
 func (q *uiQueue) waitFor(t *testing.T, check func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(nodeStoreListenerTimeout)
-	for time.Now().Before(deadline) {
+	for {
+		// A slow machine can pass the deadline in one sleep, so what was queued
+		// by then still runs.
+		expired := time.Now().After(deadline)
 		q.run()
 		if check() {
 			return
 		}
+		if expired {
+			t.Fatalf("condition was not met before timeout")
+		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatalf("condition was not met before timeout")
 }
 
 // runNext waits for a callback to be queued and runs what is queued then. It is
 // for callbacks which leave nothing to wait for.
 func (q *uiQueue) runNext(t *testing.T) {
 	t.Helper()
+	q.runWhenQueued(t, 1)
+}
+
+// runWhenQueued waits until count callbacks are queued and runs them. A test
+// which ends before all it caused have been queued leaves the others to run
+// beside the next test.
+func (q *uiQueue) runWhenQueued(t *testing.T, count int) {
+	t.Helper()
 	deadline := time.Now().Add(nodeStoreListenerTimeout)
-	for time.Now().Before(deadline) {
+	for {
+		expired := time.Now().After(deadline)
 		q.mu.Lock()
 		queued := len(q.pending)
 		q.mu.Unlock()
-		if queued > 0 {
+		if queued >= count {
 			q.run()
 
 			return
 		}
+		if expired {
+			t.Fatalf("%d of %d callbacks were queued before timeout", queued, count)
+		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatalf("no callback was queued before timeout")
 }
 
 type queuedUIDriver struct {
@@ -106,4 +124,14 @@ func useQueuedUI(t *testing.T) *uiQueue {
 	})
 
 	return queue
+}
+
+// drainChatChanges drops the change which loading a store has signalled. A tab
+// built afterwards has nothing to apply, so its listener stays idle unless the
+// test changes the store.
+func drainChatChanges(store *domain.ChatStore) {
+	select {
+	case <-store.Changes():
+	default:
+	}
 }
