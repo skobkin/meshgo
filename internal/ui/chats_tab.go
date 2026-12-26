@@ -880,12 +880,6 @@ func (t *chatsTab) sendCurrent() {
 
 		return
 	}
-	// The composer is not asked to know the gate's latest state.
-	if reason := t.opts.SendGate.Reason(t.selectedKey); reason != "" {
-		chatsLogger.Info("send blocked", "chat_key", t.selectedKey, "reason", reason)
-
-		return
-	}
 	if prepared.body == "" {
 		chatsLogger.Debug("send ignored: empty message text")
 
