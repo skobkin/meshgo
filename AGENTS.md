@@ -26,9 +26,9 @@
 - Extend the list in `TestApplicationIcons_Table`: it pins the order on purpose.
 
 ## Windows Icon Regeneration
-- Source icon: `internal/resources/ui/light/icon_64.png`.
-- Regenerate ICO (multi-size): `magick internal/resources/ui/light/icon_64.png -define icon:auto-resize=64,48,32,24,16 cmd/gui/icon_windows.ico`
-- Regenerate Windows resource object: `rsrc -arch amd64 -ico cmd/gui/icon_windows.ico -o cmd/gui/icon_windows_amd64.syso`
+- Source artwork: `internal/resources/ui/app_icons/receiver` (the default icon). The EXE icon doesn't follow the in-app setting.
+- Regenerate the multi-size ICO with `sh cmd/gui/render-ico.sh` (needs Inkscape and ImageMagick 7).
+- Regenerate the Windows resource object from the repository root: `go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico cmd/gui/icon_windows.ico -o cmd/gui/icon_windows_amd64.syso`
 - Commit both files together when icon changes: `cmd/gui/icon_windows.ico` and `cmd/gui/icon_windows_amd64.syso`.
 
 ## Coding Style & Naming Conventions
