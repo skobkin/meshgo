@@ -133,11 +133,11 @@ func TestChatReactionPickerByKeyboard(t *testing.T) {
 	at(1)
 	f.press(t, fyne.KeyLeft)
 	f.press(t, fyne.KeyLeft)
-	at(9)
+	at(len(grid.cells) - 1)
 	f.press(t, fyne.KeyRight)
 	at(0)
 	f.press(t, fyne.KeyEnd)
-	at(9)
+	at(len(grid.cells) - 1)
 	f.press(t, fyne.KeyHome)
 	at(0)
 	f.window.Canvas().FocusNext()
@@ -298,7 +298,7 @@ func TestChatReactionPickerDrawsPictures(t *testing.T) {
 			t.Errorf("label %q", got)
 		}
 	}
-	if pictures < 9 {
+	if pictures < 13 {
 		t.Fatalf("%d pictures", pictures)
 	}
 	// A click on the picture is one on its cell.

@@ -7,7 +7,8 @@ import (
 
 // defaultReactionEmojis is the curated list of reactions available from
 // the chat message context menu. The order is roughly positive → joy →
-// sad → negative → love → agree → disagree → hype → acknowledge → unsure.
+// sad → negative → love → agree → disagree → hype → acknowledge → unsure,
+// then later additions.
 //
 // The list is hardcoded for v1; a user-configurable picker will be
 // tracked in a separate issue. See https://github.com/skobkin/meshgo/issues/51
@@ -23,7 +24,11 @@ var defaultReactionEmojis = []string{
 	"🔥",  // hot / important
 	"🫡",  // salute / formal acknowledge
 	// Without a gender sign: the emoji font has no picture of 🤷‍♂️ or 🤷‍♀️.
-	"🤷", // shrug / idk
+	"🤷",  // shrug / idk
+	"🖐️", // raised hand / hello
+	"🤔",  // thinking / doubt
+	"✅",  // done / confirmed
+	"🎉",  // celebration
 }
 
 // reactionPickerPosition keeps the picker inside the canvas, because Fyne pop-ups
