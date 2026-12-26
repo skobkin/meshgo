@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"sort"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -134,23 +135,34 @@ func (r *themedTextRenderer) apply() {
 	}
 }
 
-// truncateText shortens text with an ellipsis until it fits the width. It tries
-// every length, because a shorter text can be wider: cutting a joined emoji
-// splits it into its parts.
+// truncateText shortens text with an ellipsis until it fits the width. It cuts
+// between characters as they are seen, so that no emoji falls apart. The cut is
+// searched in halves, which needs few measurements.
 func truncateText(text string, width, textSize float32, style fyne.TextStyle) string {
-	if fyne.MeasureText(text, textSize, style).Width <= width {
+	fits := func(shown string) bool {
+		return fyne.MeasureText(shown, textSize, style).Width <= width
+	}
+	if fits(text) {
 		return text
 	}
-	runes := []rune(text)
-	for len(runes) > 0 {
-		runes = runes[:len(runes)-1]
-		short := strings.TrimRight(string(runes), " ") + textEllipsis
-		if fyne.MeasureText(short, textSize, style).Width <= width {
-			return short
+	ends := graphemeEnds(text)
+	shortened := func(n int) string {
+		return strings.TrimRight(text[:ends[n]], " ") + textEllipsis
+	}
+	// The whole text, the last of ends, is known not to fit.
+	n := sort.Search(len(ends)-1, func(i int) bool { return !fits(shortened(i)) }) - 1
+	// Shaping can make a longer beginning narrower, so the next few are tried
+	// too.
+	for next := min(n+4, len(ends)-2); next > n; next-- {
+		if fits(shortened(next)) {
+			n = next
 		}
 	}
+	if n < 0 {
+		return textEllipsis
+	}
 
-	return textEllipsis
+	return shortened(n)
 }
 
 func smallTextSize(textSize float32) float32 {

@@ -17,15 +17,15 @@ func TestTruncateText(t *testing.T) {
 	style := fyne.TextStyle{Bold: true}
 	for _, text := range []string{"", "a", "Alik's Meshpocket V2", "  spaced   out   name  ", "Ереван Ω μ 📡📡 node", "👨‍👩‍👧‍👦 family node"} {
 		full := fyne.MeasureText(text, 14, style).Width
-		runes := []rune(text)
+		ends := graphemeEnds(text)
 		for width := float32(0); width <= full+2; width++ {
 			got := truncateText(text, width, 14, style)
 			want := text
 			if full > width {
-				// The longest beginning that fits, however wide the shorter ones are.
+				// The longest beginning of whole characters that fits.
 				want = "…"
-				for n := range runes {
-					short := strings.TrimRight(string(runes[:n]), " ") + "…"
+				for _, end := range ends[:len(ends)-1] {
+					short := strings.TrimRight(text[:end], " ") + "…"
 					if fyne.MeasureText(short, 14, style).Width <= width {
 						want = short
 					}
@@ -58,6 +58,18 @@ func TestTruncateTextKeepsJoinedEmoji(t *testing.T) {
 	const family = "👨‍👩‍👧‍👦"
 	if got := truncateText(family+" family node", 26, 14, fyne.TextStyle{}); got != family+"…" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestTruncateTextDoesNotCutACharacterApart(t *testing.T) {
+	fynetest.NewTempApp(t)
+	const flag = "🇷🇸"
+	text := strings.Repeat(flag, 6)
+	for width := float32(0); width < fyne.MeasureText(text, 14, fyne.TextStyle{}).Width; width++ {
+		got := strings.TrimSuffix(truncateText(text, width, 14, fyne.TextStyle{}), textEllipsis)
+		if strings.Count(got, flag)*len(flag) != len(got) {
+			t.Fatalf("half a flag at %v: %q", width, got)
+		}
 	}
 }
 

@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"strings"
-
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/widget"
 
@@ -22,36 +20,23 @@ type ChatActionHandler func(message domain.ChatMessage, action ChatAction)
 
 const chatMenuTitleMaxLen = 32
 
-// newChatMessageContextMenu builds the menu of a message. sendBlocked means that
-// the chat can't be sent to right now. A reply can still be prepared then.
+// newChatMessageContextMenu is the menu of the current message rows, which
+// offer replies and reactions only.
 func newChatMessageContextMenu(message domain.ChatMessage, sendBlocked bool, onAction ChatActionHandler) *fyne.Menu {
-	title := "Message"
-	if body := strings.TrimSpace(message.Body); body != "" {
-		title = body
-		if len(title) > chatMenuTitleMaxLen {
-			title = title[:chatMenuTitleMaxLen-1] + "…"
+	handle := func(action ChatAction) func(chatMessageData) {
+		return func(chatMessageData) {
+			if onAction != nil {
+				onAction(message, action)
+			}
 		}
 	}
+	data := chatMessageData{Message: message}
+	data.Actions = chatMessageActionsFor(data)
 
-	itemReply := fyne.NewMenuItem("Reply", func() {
-		if onAction != nil {
-			onAction(message, ChatActionReply)
-		}
+	return newChatMessageMenu(data, sendBlocked, chatMessageMenuHandlers{
+		Reply: handle(ChatActionReply),
+		React: handle(ChatActionReact),
 	})
-	if !canReplyToMessage(message) {
-		itemReply.Disabled = true
-	}
-
-	itemReact := fyne.NewMenuItem("Add reaction", func() {
-		if onAction != nil {
-			onAction(message, ChatActionReact)
-		}
-	})
-	if sendBlocked || !canReactToMessage(message) {
-		itemReact.Disabled = true
-	}
-
-	return fyne.NewMenu(title, itemReply, itemReact)
 }
 
 func showChatMessageContextMenu(
