@@ -24,6 +24,7 @@ const (
 type SaveReport struct {
 	mu       sync.Mutex
 	warnings []string
+	skipped  []NodeProfileSkip
 }
 
 type saveReportKey struct{}
@@ -46,6 +47,28 @@ func (r *SaveReport) Warnings() []string {
 	defer r.mu.Unlock()
 
 	return slices.Clone(r.warnings)
+}
+
+// Skipped returns what a profile export or import has left out.
+func (r *SaveReport) Skipped() []NodeProfileSkip {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return slices.Clone(r.skipped)
+}
+
+// ReportSkipped notes left out sections in the report of ctx, if it has one.
+func ReportSkipped(ctx context.Context, skipped ...NodeProfileSkip) {
+	r, ok := ctx.Value(saveReportKey{}).(*SaveReport)
+	if !ok {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.skipped = append(r.skipped, skipped...)
 }
 
 func (r *SaveReport) add(text string) {

@@ -48,8 +48,11 @@ func NewNodeCapabilitiesTracker() *NodeCapabilitiesTracker {
 }
 
 // Current returns what is known now. bus.TopicNodeCapabilities tells when to read
-// it again.
+// it again. A nil tracker knows nothing.
 func (t *NodeCapabilitiesTracker) Current() NodeCapabilities {
+	if t == nil {
+		return NodeCapabilities{}
+	}
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 

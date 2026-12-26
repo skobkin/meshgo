@@ -182,6 +182,8 @@ func (n *settingsNode) store(message *generated.AdminMessage) {
 		n.ringtone = write.SetRingtoneMessage
 	case *generated.AdminMessage_SetCannedMessageModuleMessages:
 		n.canned = write.SetCannedMessageModuleMessages
+	case *generated.AdminMessage_SetChannel:
+		n.channels[write.SetChannel.GetIndex()] = write.SetChannel
 	}
 	if owner := message.GetSetOwner(); owner != nil {
 		n.owner = owner

@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -17,7 +16,12 @@ import (
 	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
-const nodeSettingsProfileFileExt = ".cfg"
+const (
+	nodeSettingsProfileFileExt = ".cfg"
+	nodeSettingsProfileTimeout = 45 * time.Second
+	// The import's own limit is for its writes, and it reads before them.
+	nodeSettingsProfileImportDialogTimeout = nodeSettingsProfileTimeout + 20*time.Second
+)
 
 func newNodeImportExportPage(dep RuntimeDependencies) fyne.CanvasObject {
 	status := widget.NewLabel("Import and export node settings using Android-compatible Meshtastic profile files.")
@@ -61,37 +65,19 @@ func newNodeImportExportPage(dep RuntimeDependencies) fyne.CanvasObject {
 				defer func() {
 					_ = writer.Close()
 				}()
-				ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-				defer cancel()
+				exported, exportErr := exportProfileStatus(dep.Actions.NodeSettings, target, writer.URI().Name(), func(raw []byte) error {
+					_, err := writer.Write(raw)
 
-				profile, exportErr := dep.Actions.NodeSettings.ExportProfile(ctx, target)
-				if exportErr != nil {
-					fyne.Do(func() {
-						status.SetText(fmt.Sprintf("Export failed: %v", exportErr))
-						showErrorModal(dep, exportErr)
-					})
-
-					return
-				}
-				raw, exportErr := app.EncodeDeviceProfile(profile)
-				if exportErr != nil {
-					fyne.Do(func() {
-						status.SetText(fmt.Sprintf("Export failed: %v", exportErr))
-						showErrorModal(dep, exportErr)
-					})
-
-					return
-				}
-				if _, exportErr = writer.Write(raw); exportErr != nil {
-					fyne.Do(func() {
-						status.SetText(fmt.Sprintf("Export failed: %v", exportErr))
-						showErrorModal(dep, exportErr)
-					})
-
-					return
-				}
+					return err
+				})
 				fyne.Do(func() {
-					status.SetText(fmt.Sprintf("Exported profile to %s.", writer.URI().Name()))
+					if exportErr != nil {
+						status.SetText(fmt.Sprintf("Export failed: %v", exportErr))
+						showErrorModal(dep, exportErr)
+
+						return
+					}
+					status.SetText(exported)
 				})
 			}()
 		}, window)
@@ -139,7 +125,7 @@ func newNodeImportExportPage(dep RuntimeDependencies) fyne.CanvasObject {
 
 					return
 				}
-				summary := buildDeviceProfileImportSummary(profile, keepChannels)
+				summary := buildDeviceProfileImportSummary(profile, keepChannels, nodeCapabilitiesOf(dep))
 				fyne.Do(func() {
 					dialog.ShowConfirm(
 						"Import node settings profile",
@@ -149,19 +135,14 @@ func newNodeImportExportPage(dep RuntimeDependencies) fyne.CanvasObject {
 								return
 							}
 							go func() {
-								ctx, cancel, report := newNodeSettingsSaveContext(45 * time.Second)
-								defer cancel()
-								importErr := dep.Actions.NodeSettings.ImportProfile(ctx, target, profile, app.NodeProfileImportOptions{
+								result, importErr := importProfileStatus(dep.Actions.NodeSettings, target, profile, app.NodeProfileImportOptions{
 									KeepExistingChannels: keepChannels,
-								})
+								}, reader.URI().Name())
 								fyne.Do(func() {
+									status.SetText(result)
 									if importErr != nil {
-										status.SetText(withSaveWarnings(fmt.Sprintf("Import failed: %v", importErr), report))
 										showErrorModal(dep, importErr)
-
-										return
 									}
-									status.SetText(withSaveWarnings(fmt.Sprintf("Imported profile from %s.", reader.URI().Name()), report))
 								})
 							}()
 						},
@@ -181,6 +162,52 @@ func newNodeImportExportPage(dep RuntimeDependencies) fyne.CanvasObject {
 		channelHelp,
 		container.NewHBox(exportButton, importButton),
 	)
+}
+
+// exportProfileStatus exports a profile and returns what to tell about it.
+func exportProfileStatus(
+	service NodeSettingsAction,
+	target app.NodeSettingsTarget,
+	fileName string,
+	write func([]byte) error,
+) (string, error) {
+	ctx, cancel, report := newNodeSettingsSaveContext(nodeSettingsProfileTimeout)
+	defer cancel()
+
+	profile, err := service.ExportProfile(ctx, target)
+	if err != nil {
+		return "", err
+	}
+	raw, err := app.EncodeDeviceProfile(profile)
+	if err != nil {
+		return "", err
+	}
+	if err := write(raw); err != nil {
+		return "", err
+	}
+
+	return withSkippedSections(fmt.Sprintf("Exported profile to %s.", fileName), report.Skipped()), nil
+}
+
+// importProfileStatus imports a profile and returns the status, which also
+// tells about a failure.
+func importProfileStatus(
+	service NodeSettingsAction,
+	target app.NodeSettingsTarget,
+	profile *generated.DeviceProfile,
+	options app.NodeProfileImportOptions,
+	fileName string,
+) (string, error) {
+	ctx, cancel, report := newNodeSettingsSaveContext(nodeSettingsProfileImportDialogTimeout)
+	defer cancel()
+
+	err := service.ImportProfile(ctx, target, profile, options)
+	status := fmt.Sprintf("Imported profile from %s.", fileName)
+	if err != nil {
+		status = fmt.Sprintf("Import failed: %v.", err)
+	}
+
+	return withSaveWarnings(withSkippedSections(status, report.Skipped()), report), err
 }
 
 func defaultNodeSettingsProfileFilename(dep RuntimeDependencies) string {
@@ -225,10 +252,14 @@ func sanitizeProfileFilenamePart(value string) string {
 }
 
 func buildDeviceProfileSummary(profile *generated.DeviceProfile) string {
-	return buildDeviceProfileImportSummary(profile, false)
+	return buildDeviceProfileImportSummary(profile, false, app.NodeCapabilities{})
 }
 
-func buildDeviceProfileImportSummary(profile *generated.DeviceProfile, keepExistingChannels bool) string {
+func buildDeviceProfileImportSummary(
+	profile *generated.DeviceProfile,
+	keepExistingChannels bool,
+	capabilities app.NodeCapabilities,
+) string {
 	if profile == nil {
 		return "The selected file does not contain a Meshtastic device profile."
 	}
@@ -259,51 +290,7 @@ func buildDeviceProfileImportSummary(profile *generated.DeviceProfile, keepExist
 			configCount++
 		}
 	}
-	moduleCount := 0
-	if cfg := profile.GetModuleConfig(); cfg != nil {
-		if cfg.GetMqtt() != nil {
-			moduleCount++
-		}
-		if cfg.GetSerial() != nil {
-			moduleCount++
-		}
-		if cfg.GetExternalNotification() != nil {
-			moduleCount++
-		}
-		if cfg.GetStoreForward() != nil {
-			moduleCount++
-		}
-		if cfg.GetRangeTest() != nil { //nolint:staticcheck // firmware before 2.8 still runs Range Test
-			moduleCount++
-		}
-		if cfg.GetTelemetry() != nil {
-			moduleCount++
-		}
-		if cfg.GetCannedMessage() != nil {
-			moduleCount++
-		}
-		if cfg.GetAudio() != nil {
-			moduleCount++
-		}
-		if cfg.GetRemoteHardware() != nil {
-			moduleCount++
-		}
-		if cfg.GetNeighborInfo() != nil {
-			moduleCount++
-		}
-		if cfg.GetAmbientLighting() != nil {
-			moduleCount++
-		}
-		if cfg.GetDetectionSensor() != nil {
-			moduleCount++
-		}
-		if cfg.GetPaxcounter() != nil {
-			moduleCount++
-		}
-		if cfg.GetStatusmessage() != nil {
-			moduleCount++
-		}
-	}
+	moduleCount := len(app.ProfileModules(profile.GetModuleConfig(), capabilities))
 
 	channelSummary := "Channels: not included"
 	if strings.TrimSpace(profile.GetChannelUrl()) != "" {
@@ -314,8 +301,17 @@ func buildDeviceProfileImportSummary(profile *generated.DeviceProfile, keepExist
 		}
 	}
 
+	unmessageable := ""
+	if profile.IsUnmessagable != nil {
+		unmessageable = fmt.Sprintf("Unmessageable: %t\n", profile.GetIsUnmessagable())
+	}
+
+	if len(profile.GetConfig().GetSecurity().GetPrivateKey()) > 0 {
+		channelSummary += "\n\nWarning: contains security keys. Importing it into another node gives both the same identity."
+	}
+
 	return fmt.Sprintf(
-		"Import profile for \"%s\" / \"%s\"?\n\nConfig sections: %d\nModule sections: %d\nFixed position: %t\nRingtone: %t\nCanned messages: %t\n%s",
+		"Import profile for \"%s\" / \"%s\"?\n\nConfig sections: %d\nModule sections: %d\nFixed position: %t\nRingtone: %t\nCanned messages: %t\n%s%s",
 		orUnknown(profile.GetLongName()),
 		orUnknown(profile.GetShortName()),
 		configCount,
@@ -323,6 +319,56 @@ func buildDeviceProfileImportSummary(profile *generated.DeviceProfile, keepExist
 		profile.GetFixedPosition() != nil,
 		profile.Ringtone != nil,
 		profile.CannedMessages != nil,
+		unmessageable,
 		channelSummary,
 	)
+}
+
+// withSkippedSections adds to a status what an export or import has left out.
+func withSkippedSections(status string, skipped []app.NodeProfileSkip) string {
+	var notes []string
+	coordinates := false
+	for _, item := range skipped {
+		if item.Section == app.NodeProfileSectionFixedCoordinates {
+			coordinates = true
+
+			continue
+		}
+		notes = append(notes, profileSkipNote(item))
+	}
+	if len(notes) > 0 {
+		status += " Left out: " + strings.Join(notes, "; ") + "."
+	}
+	if coordinates {
+		status += " Fixed position is on, but its coordinates aren't exported."
+	}
+
+	return status
+}
+
+func profileSkipNote(skipped app.NodeProfileSkip) string {
+	switch skipped.Section {
+	case app.NodeProfileSectionTAK:
+		reason := "the node didn't send them"
+		if !skipped.Availability.OK() {
+			reason = availabilityNote(skipped.Availability)
+			reason = strings.ToLower(reason[:1]) + reason[1:]
+		}
+
+		return fmt.Sprintf("TAK settings (%s)", reason)
+	case app.NodeProfileSectionTrafficManagement:
+		return "Traffic Management settings (MeshGo doesn't carry them over)"
+	case app.NodeProfileSectionMeshBeacon:
+		return "Mesh Beacon settings (MeshGo doesn't carry them over yet)"
+	case app.NodeProfileSectionLicensed:
+		return "licensed mode (a profile doesn't switch it on)"
+	case app.NodeProfileSectionRingtone:
+		return "ringtone (the node doesn't provide it)"
+	case app.NodeProfileSectionCannedMessages:
+		return "canned messages (the node doesn't provide them)"
+	case app.NodeProfileSectionLongName:
+		return fmt.Sprintf("the end of the long name (the node keeps %d bytes)", skipped.Limit)
+	default:
+		return "settings which this version of MeshGo doesn't know"
+	}
 }

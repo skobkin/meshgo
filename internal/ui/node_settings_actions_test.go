@@ -125,7 +125,7 @@ func TestBuildDeviceProfileSummary(t *testing.T) {
 		}
 	}
 
-	keepSummary := buildDeviceProfileImportSummary(&generated.DeviceProfile{ChannelUrl: &longName}, true)
+	keepSummary := buildDeviceProfileImportSummary(&generated.DeviceProfile{ChannelUrl: &longName}, true, app.NodeCapabilities{})
 	if !strings.Contains(keepSummary, "Channels: keep existing") {
 		t.Fatalf("expected keep-existing channel summary, got %q", keepSummary)
 	}

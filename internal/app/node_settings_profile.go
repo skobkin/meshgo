@@ -2,12 +2,14 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"strings"
 	"time"
 
 	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 const nodeSettingsProfileImportTimeout = 45 * time.Second
@@ -59,7 +61,7 @@ func (s *NodeSettingsService) SaveCannedMessages(ctx context.Context, target Nod
 }
 
 func (s *NodeSettingsService) ExportProfile(ctx context.Context, target NodeSettingsTarget) (*generated.DeviceProfile, error) {
-	user, err := s.LoadUserSettings(ctx, target)
+	owner, err := s.loadOwner(ctx, target)
 	if err != nil {
 		return nil, err
 	}
@@ -67,9 +69,8 @@ func (s *NodeSettingsService) ExportProfile(ctx context.Context, target NodeSett
 	if err != nil {
 		return nil, err
 	}
-	lora, err := nodeLoRaSettingsFromProto(target, loraCfg.GetLora())
-	if err != nil {
-		return nil, err
+	if loraCfg.GetLora() == nil {
+		return nil, fmt.Errorf("LoRa config payload is empty")
 	}
 	channels, err := s.LoadChannelSettings(ctx, target)
 	if err != nil {
@@ -160,6 +161,10 @@ func (s *NodeSettingsService) ExportProfile(ctx context.Context, target NodeSett
 	if err != nil {
 		return nil, err
 	}
+	tak, err := s.exportTAK(ctx, target)
+	if err != nil {
+		return nil, err
+	}
 	ringtone, err := optionalAdminString(s.LoadRingtone(ctx, target))
 	if err != nil {
 		return nil, err
@@ -168,15 +173,29 @@ func (s *NodeSettingsService) ExportProfile(ctx context.Context, target NodeSett
 	if err != nil {
 		return nil, err
 	}
+	if ringtone == nil {
+		ReportSkipped(ctx, NodeProfileSkip{Section: NodeProfileSectionRingtone})
+	}
+	if cannedMessages == nil {
+		ReportSkipped(ctx, NodeProfileSkip{Section: NodeProfileSectionCannedMessages})
+	}
+
+	s.noteUnexported(ctx, target, positionCfg.GetPosition())
 
 	var channelURL string
 	if len(channels.Channels) > 0 {
-		channelURL, _ = BuildChannelShareURL(channels.Channels, lora, false)
+		channelURL, err = profileChannelURL(channels.Channels, loraCfg.GetLora())
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	profile := &generated.DeviceProfile{
-		LongName:  strPtr(strings.TrimSpace(user.LongName)),
-		ShortName: strPtr(strings.TrimSpace(user.ShortName)),
+		LongName:  strPtr(owner.GetLongName()),
+		ShortName: strPtr(owner.GetShortName()),
+		// Nil stays nil, so that an import doesn't make up a value.
+		IsUnmessagable: owner.IsUnmessagable,
+		IsLicensed:     boolPtr(owner.GetIsLicensed()),
 		Config: &generated.LocalConfig{
 			Device:    cloneProtoMessage(deviceCfg.GetDevice()),
 			Position:  cloneProtoMessage(positionCfg.GetPosition()),
@@ -202,6 +221,7 @@ func (s *NodeSettingsService) ExportProfile(ctx context.Context, target NodeSett
 			DetectionSensor:      cloneProtoMessage(detectionSensorCfg.GetDetectionSensor()),
 			Paxcounter:           cloneProtoMessage(paxcounterCfg.GetPaxcounter()),
 			Statusmessage:        cloneProtoMessage(statusMessageCfg.GetStatusmessage()),
+			Tak:                  tak,
 		},
 		Ringtone:       ringtone,
 		CannedMessages: cannedMessages,
@@ -232,11 +252,22 @@ func (s *NodeSettingsService) ImportProfile(
 		}
 	}
 
-	var currentUser NodeUserSettings
-	if profile.LongName != nil || profile.ShortName != nil {
+	if channelSet != nil {
+		channelSet.Settings = withoutBlankSecondaries(channelSet.GetSettings())
+		if config := profile.GetConfig().GetLora(); isShareFormOf(channelSet.GetLoraConfig(), config) {
+			channelSet.LoraConfig = cloneProtoMessage(config)
+		}
+	}
+
+	// Read before the save, which can make the tracker forget the node.
+	capabilities := s.targetCapabilities(target)
+	writeOwner := profile.LongName != nil || profile.ShortName != nil || profile.IsUnmessagable != nil
+	var currentOwner *generated.User
+	// The owner also tells whether the node is licensed already.
+	if writeOwner || profile.GetIsLicensed() {
 		var err error
-		currentUser, err = s.LoadUserSettings(ctx, target)
-		if err != nil {
+		currentOwner, err = s.loadOwner(ctx, target)
+		if err != nil && writeOwner {
 			return fmt.Errorf("load user settings for profile import: %w", err)
 		}
 	}
@@ -263,20 +294,40 @@ func (s *NodeSettingsService) ImportProfile(
 		}
 	}
 
+	// started is set once something may have been written.
+	var started bool
 	err := s.editSettings(ctx, target, "install_profile", nodeSettingsProfileImportTimeout, read, func(saveCtx context.Context, node *nodeLink) error {
-		if profile.LongName != nil || profile.ShortName != nil {
+		started = true
+		// Not earlier: an import which writes nothing leaves nothing out.
+		ReportSkipped(ctx, profileSkips(profile, capabilities, currentOwner.GetIsLicensed())...)
+		setOwner := func() error {
+			if !writeOwner {
+				return nil
+			}
+			// Licensed mode is not taken from the profile, as on Android: it
+			// needs more than the flag.
+			owner := cloneProtoMessage(currentOwner)
+			owner.Id = strings.TrimSpace(target.NodeID)
+			owner.LongName = firstNonEmpty(profile.GetLongName(), currentOwner.GetLongName())
+			owner.ShortName = firstNonEmpty(profile.GetShortName(), currentOwner.GetShortName())
+			if profile.IsUnmessagable != nil {
+				owner.IsUnmessagable = boolPtr(profile.GetIsUnmessagable())
+			}
 			if err := s.sendAdminAndWaitStatus(saveCtx, node, "set_owner", &generated.AdminMessage{
-				PayloadVariant: &generated.AdminMessage_SetOwner{
-					SetOwner: &generated.User{
-						Id:             strings.TrimSpace(target.NodeID),
-						LongName:       firstNonEmpty(profile.GetLongName(), currentUser.LongName),
-						ShortName:      firstNonEmpty(profile.GetShortName(), currentUser.ShortName),
-						IsLicensed:     currentUser.HamLicensed,
-						IsUnmessagable: boolPtr(currentUser.IsUnmessageable),
-					},
-				},
+				PayloadVariant: &generated.AdminMessage_SetOwner{SetOwner: owner},
 			}); err != nil {
 				return fmt.Errorf("set owner from profile: %w", err)
+			}
+
+			return nil
+		}
+		// A new role brings its own unmessageable flag, which the profile's must
+		// follow. Without one the owner goes first: firmware takes a missing flag
+		// for false, so the current one is sent, and the role has to override it.
+		ownerAfterDevice := profile.IsUnmessagable != nil && profile.GetConfig().GetDevice() != nil
+		if !ownerAfterDevice {
+			if err := setOwner(); err != nil {
+				return err
 			}
 		}
 
@@ -288,6 +339,11 @@ func (s *NodeSettingsService) ImportProfile(
 					}},
 				}); err != nil {
 					return fmt.Errorf("set device config from profile: %w", err)
+				}
+			}
+			if ownerAfterDevice {
+				if err := setOwner(); err != nil {
+					return err
 				}
 			}
 			if cfg.GetPosition() != nil {
@@ -367,81 +423,11 @@ func (s *NodeSettingsService) ImportProfile(
 			}
 		}
 
-		if moduleCfg := profile.GetModuleConfig(); moduleCfg != nil {
-			setModule := func(action string, config *generated.ModuleConfig) error {
-				return s.sendAdminAndWaitStatus(saveCtx, node, action, &generated.AdminMessage{
-					PayloadVariant: &generated.AdminMessage_SetModuleConfig{SetModuleConfig: config},
-				})
-			}
-			if moduleCfg.GetMqtt() != nil {
-				if err := setModule("set_module_config.mqtt", &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_Mqtt{Mqtt: cloneProtoMessage(moduleCfg.GetMqtt())}}); err != nil {
-					return fmt.Errorf("set mqtt config from profile: %w", err)
-				}
-			}
-			if moduleCfg.GetSerial() != nil {
-				if err := setModule("set_module_config.serial", &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_Serial{Serial: cloneProtoMessage(moduleCfg.GetSerial())}}); err != nil {
-					return fmt.Errorf("set serial config from profile: %w", err)
-				}
-			}
-			if moduleCfg.GetExternalNotification() != nil {
-				if err := setModule("set_module_config.external_notification", &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_ExternalNotification{ExternalNotification: cloneProtoMessage(moduleCfg.GetExternalNotification())}}); err != nil {
-					return fmt.Errorf("set external notification config from profile: %w", err)
-				}
-			}
-			if moduleCfg.GetStoreForward() != nil {
-				if err := setModule("set_module_config.store_forward", &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_StoreForward{StoreForward: cloneProtoMessage(moduleCfg.GetStoreForward())}}); err != nil {
-					return fmt.Errorf("set store forward config from profile: %w", err)
-				}
-			}
-			if moduleCfg.GetRangeTest() != nil { //nolint:staticcheck // firmware before 2.8 still runs Range Test
-				if err := setModule("set_module_config.range_test", &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_RangeTest{RangeTest: cloneProtoMessage(moduleCfg.GetRangeTest())}}); err != nil { //nolint:staticcheck // firmware before 2.8 still runs Range Test
-					return fmt.Errorf("set range test config from profile: %w", err)
-				}
-			}
-			if moduleCfg.GetTelemetry() != nil {
-				if err := setModule("set_module_config.telemetry", &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_Telemetry{Telemetry: cloneProtoMessage(moduleCfg.GetTelemetry())}}); err != nil {
-					return fmt.Errorf("set telemetry config from profile: %w", err)
-				}
-			}
-			if moduleCfg.GetCannedMessage() != nil {
-				if err := setModule("set_module_config.canned_message", &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_CannedMessage{CannedMessage: cloneProtoMessage(moduleCfg.GetCannedMessage())}}); err != nil {
-					return fmt.Errorf("set canned message config from profile: %w", err)
-				}
-			}
-			if moduleCfg.GetAudio() != nil {
-				if err := setModule("set_module_config.audio", &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_Audio{Audio: cloneProtoMessage(moduleCfg.GetAudio())}}); err != nil {
-					return fmt.Errorf("set audio config from profile: %w", err)
-				}
-			}
-			if moduleCfg.GetRemoteHardware() != nil {
-				if err := setModule("set_module_config.remote_hardware", &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_RemoteHardware{RemoteHardware: cloneProtoMessage(moduleCfg.GetRemoteHardware())}}); err != nil {
-					return fmt.Errorf("set remote hardware config from profile: %w", err)
-				}
-			}
-			if moduleCfg.GetNeighborInfo() != nil {
-				if err := setModule("set_module_config.neighbor_info", &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_NeighborInfo{NeighborInfo: cloneProtoMessage(moduleCfg.GetNeighborInfo())}}); err != nil {
-					return fmt.Errorf("set neighbor info config from profile: %w", err)
-				}
-			}
-			if moduleCfg.GetAmbientLighting() != nil {
-				if err := setModule("set_module_config.ambient_lighting", &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_AmbientLighting{AmbientLighting: cloneProtoMessage(moduleCfg.GetAmbientLighting())}}); err != nil {
-					return fmt.Errorf("set ambient lighting config from profile: %w", err)
-				}
-			}
-			if moduleCfg.GetDetectionSensor() != nil {
-				if err := setModule("set_module_config.detection_sensor", &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_DetectionSensor{DetectionSensor: cloneProtoMessage(moduleCfg.GetDetectionSensor())}}); err != nil {
-					return fmt.Errorf("set detection sensor config from profile: %w", err)
-				}
-			}
-			if moduleCfg.GetPaxcounter() != nil {
-				if err := setModule("set_module_config.paxcounter", &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_Paxcounter{Paxcounter: cloneProtoMessage(moduleCfg.GetPaxcounter())}}); err != nil {
-					return fmt.Errorf("set paxcounter config from profile: %w", err)
-				}
-			}
-			if moduleCfg.GetStatusmessage() != nil {
-				if err := setModule("set_module_config.status_message", &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_Statusmessage{Statusmessage: cloneProtoMessage(moduleCfg.GetStatusmessage())}}); err != nil {
-					return fmt.Errorf("set status message config from profile: %w", err)
-				}
+		for _, module := range ProfileModules(profile.GetModuleConfig(), capabilities) {
+			if err := s.sendAdminAndWaitStatus(saveCtx, node, "set_module_config."+module.Name, &generated.AdminMessage{
+				PayloadVariant: &generated.AdminMessage_SetModuleConfig{SetModuleConfig: module.Config},
+			}); err != nil {
+				return fmt.Errorf("set %s config from profile: %w", module.Name, err)
 			}
 		}
 
@@ -505,10 +491,215 @@ func (s *NodeSettingsService) ImportProfile(
 		return nil
 	})
 	if err != nil {
+		if !started {
+			return fmt.Errorf("profile import failed: %w", err)
+		}
+
 		return fmt.Errorf("profile import failed; settings may have been partially applied: %w", err)
+	}
+	if device := profile.GetConfig().GetDevice(); device != nil {
+		s.capabilities.RecordDeviceRole(target.NodeID, device.GetRole())
 	}
 
 	return nil
+}
+
+// targetCapabilities knows nothing about a node which isn't the connected one.
+func (s *NodeSettingsService) targetCapabilities(target NodeSettingsTarget) NodeCapabilities {
+	if !target.IsLocal {
+		return NodeCapabilities{}
+	}
+
+	return s.capabilities.Current()
+}
+
+// ProfileModule is a module section which an import writes.
+type ProfileModule struct {
+	Name   string
+	Config *generated.ModuleConfig
+}
+
+// ProfileModules lists the sections of a profile which an import writes to a
+// node with these capabilities.
+func ProfileModules(modules *generated.LocalModuleConfig, capabilities NodeCapabilities) []ProfileModule {
+	if modules == nil {
+		return nil
+	}
+	source := modules.ProtoReflect()
+	fields := source.Descriptor().Fields()
+	var out []ProfileModule
+	for i := range fields.Len() {
+		field := fields.Get(i)
+		if field.Kind() != protoreflect.MessageKind || !source.Has(field) {
+			continue
+		}
+		switch field.Name() {
+		case "traffic_management", "mesh_beacon":
+			continue
+		case "tak":
+			if !takAvailability(capabilities).OK() {
+				continue
+			}
+		}
+		config := &generated.ModuleConfig{}
+		target := config.ProtoReflect()
+		section := proto.Clone(source.Get(field).Message().Interface())
+		target.Set(target.Descriptor().Fields().ByName(field.Name()), protoreflect.ValueOfMessage(section.ProtoReflect()))
+		out = append(out, ProfileModule{Name: string(field.Name()), Config: config})
+	}
+
+	return out
+}
+
+// takAvailability matters because firmware without TAK settings acknowledges a
+// write and stores nothing.
+func takAvailability(capabilities NodeCapabilities) Availability {
+	return moduleAvailability(capabilities, "tak", generated.ExcludedModules_TAK_CONFIG)
+}
+
+func moduleAvailability(capabilities NodeCapabilities, field string, module generated.ExcludedModules) Availability {
+	result := capabilities.OffersField(&generated.ModuleConfig{}, field, false)
+	if result.OK() && capabilities.ExcludesModule(module) {
+		return Availability{Reason: UnavailableUnsupported}
+	}
+
+	return result
+}
+
+// noteUnexported reports what the node has set and a profile doesn't carry.
+// Traffic Management isn't noted: firmware enables a part of it on every node.
+func (s *NodeSettingsService) noteUnexported(ctx context.Context, target NodeSettingsTarget, position *generated.Config_PositionConfig) {
+	s.noteMeshBeacon(ctx, target)
+	if position.GetFixedPosition() {
+		ReportSkipped(ctx, NodeProfileSkip{Section: NodeProfileSectionFixedCoordinates})
+	}
+}
+
+// noteMeshBeacon reads only for the note, so a failure isn't one of the export.
+func (s *NodeSettingsService) noteMeshBeacon(ctx context.Context, target NodeSettingsTarget) {
+	if !moduleAvailability(s.targetCapabilities(target), "mesh_beacon", generated.ExcludedModules_MESHBEACON_CONFIG).OK() {
+		return
+	}
+	cfg, err := s.loadModuleConfig(ctx, target, generated.AdminMessage_MESHBEACON_CONFIG, "get_module_config.mesh_beacon")
+	if err != nil {
+		s.logger.Warn("can't check for Mesh Beacon settings", "node_id", target.NodeID, "error", err)
+
+		return
+	}
+	beacon := cloneProtoMessage(cfg.GetMeshBeacon())
+	if beacon == nil {
+		return
+	}
+	// Firmware sets flags on a new node, so of them only broadcasting counts.
+	broadcasts := beacon.GetFlags()&uint32(generated.ModuleConfig_MeshBeaconConfig_FLAG_BROADCAST_ENABLED) != 0
+	beacon.Flags = 0
+	if broadcasts || proto.Size(beacon) > 0 {
+		ReportSkipped(ctx, NodeProfileSkip{Section: NodeProfileSectionMeshBeacon})
+	}
+}
+
+// withoutBlankSecondaries drops the padding of Android's URLs, as Android does:
+// slots after the first with neither a name nor a key.
+func withoutBlankSecondaries(channels []*generated.ChannelSettings) []*generated.ChannelSettings {
+	out := channels[:1:1]
+	for _, channel := range channels[1:] {
+		if strings.TrimSpace(channel.GetName()) != "" || len(channel.GetPsk()) > 0 {
+			out = append(out, channel)
+		}
+	}
+
+	return out
+}
+
+// isShareFormOf reports whether url is config as older MeshGo put it into the
+// channel URL: without some fields, with the slot of an automatic one worked
+// out, and with no coding rate if a preset is used.
+func isShareFormOf(url, config *generated.Config_LoRaConfig) bool {
+	if url == nil || config == nil {
+		return false
+	}
+	if url.GetCodingRate() != 0 && url.GetCodingRate() != config.GetCodingRate() {
+		return false
+	}
+	if config.GetChannelNum() != 0 && url.GetChannelNum() != config.GetChannelNum() {
+		return false
+	}
+	shared := func(lora *generated.Config_LoRaConfig) *generated.Config_LoRaConfig {
+		out := cloneProtoMessage(lora)
+		out.ChannelNum, out.CodingRate, out.FemLnaMode = 0, 0, 0
+		out.SerialHalOnly, out.TransparentMode = false, false
+		out.ProtoReflect().SetUnknown(nil)
+
+		return out
+	}
+
+	return proto.Equal(shared(url), shared(config))
+}
+
+// exportTAK returns nil if there are no TAK settings to export.
+func (s *NodeSettingsService) exportTAK(ctx context.Context, target NodeSettingsTarget) (*generated.ModuleConfig_TAKConfig, error) {
+	capabilities := s.targetCapabilities(target)
+	if !takAvailability(capabilities).OK() {
+		return nil, nil
+	}
+	cfg, err := s.loadModuleConfig(ctx, target, generated.AdminMessage_TAK_CONFIG, "get_module_config.tak")
+	if err != nil {
+		// With an unknown version the node may well be too old to have them.
+		if capabilities.FirmwareVersion().Known() {
+			return nil, err
+		}
+		s.logger.Warn("leaving TAK settings out of the profile", "node_id", target.NodeID, "error", err)
+		ReportSkipped(ctx, NodeProfileSkip{Section: NodeProfileSectionTAK})
+
+		return nil, nil
+	}
+
+	return cloneProtoMessage(cfg.GetTak()), nil
+}
+
+// profileSkips lists what an import of the profile leaves out. licensed is what
+// the node is now.
+func profileSkips(profile *generated.DeviceProfile, capabilities NodeCapabilities, licensed bool) []NodeProfileSkip {
+	var out []NodeProfileSkip
+	add := func(skipped bool, item NodeProfileSkip) {
+		if skipped {
+			out = append(out, item)
+		}
+	}
+	modules := profile.GetModuleConfig()
+	takSupport := takAvailability(capabilities)
+	add(modules.GetTak() != nil && !takSupport.OK(), NodeProfileSkip{Section: NodeProfileSectionTAK, Availability: takSupport})
+	// Android doesn't import it either.
+	add(modules.GetTrafficManagement() != nil, NodeProfileSkip{Section: NodeProfileSectionTrafficManagement})
+	add(modules.GetMeshBeacon() != nil, NodeProfileSkip{Section: NodeProfileSectionMeshBeacon})
+	unknown := func(message proto.Message) bool { return len(message.ProtoReflect().GetUnknown()) > 0 }
+	add(unknown(profile) || unknown(profile.GetConfig()) || unknown(modules), NodeProfileSkip{Section: NodeProfileSectionUnknown})
+	add(profile.GetIsLicensed() && !licensed, NodeProfileSkip{Section: NodeProfileSectionLicensed})
+	limit := capabilities.MaxLongNameBytes()
+	add(len(strings.TrimSpace(profile.GetLongName())) > limit, NodeProfileSkip{Section: NodeProfileSectionLongName, Limit: limit})
+
+	return out
+}
+
+// profileChannelURL carries the whole LoRa config, as on Android. An import
+// takes it from the URL, so a share link's part of it would reset the rest.
+func profileChannelURL(channels []NodeChannelSettings, lora *generated.Config_LoRaConfig) (string, error) {
+	set := &generated.ChannelSet{LoraConfig: cloneProtoMessage(lora)}
+	for _, channel := range channels {
+		// As the node has it: firmware reads a missing module_settings of the
+		// primary channel differently from an empty one.
+		settings := cloneProtoMessage(channel.source)
+		if settings == nil {
+			settings = channel.Proto()
+		}
+		set.Settings = append(set.Settings, settings)
+	}
+	raw, err := proto.Marshal(set)
+	if err != nil {
+		return "", fmt.Errorf("marshal channel set: %w", err)
+	}
+
+	return channelSharePrefix + "#" + base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
 func DecodeDeviceProfile(raw []byte) (*generated.DeviceProfile, error) {
