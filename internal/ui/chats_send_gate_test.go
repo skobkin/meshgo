@@ -77,8 +77,13 @@ func newGateTestTab(t *testing.T) *gateTestTab {
 		return result
 	})
 	h.window = fynetest.NewTempWindow(t, widget.NewLabel(""))
-	h.tab = newChatsTab(h.window, store, sender, nil, nil, nil, nil,
-		"channel:0", 0, nil, nil, nil, nil, nil, h.gate)
+	h.tab = newChatsTab(chatsTabOptions{
+		Window:      h.window,
+		Store:       store,
+		Sender:      sender,
+		SelectedKey: "channel:0",
+		SendGate:    h.gate,
+	})
 	h.window.SetContent(h.tab)
 	h.window.Resize(fyne.NewSize(900, 600))
 	ui.run()

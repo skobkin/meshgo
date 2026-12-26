@@ -50,19 +50,16 @@ func newCloseTestTab(t *testing.T, previousOnKey func(*fyne.KeyEvent)) *closeTes
 	drainChatChanges(h.store)
 	h.window = fynetest.NewTempWindow(t, widget.NewLabel(""))
 	h.window.Canvas().SetOnTypedKey(previousOnKey)
-	h.tab = newChatsTab(
-		h.window,
-		h.store,
-		sendTextFunc(func(string, string, radio.TextSendOptions) <-chan radio.SendResult {
+	h.tab = newChatsTab(chatsTabOptions{
+		Window: h.window,
+		Store:  h.store,
+		Sender: sendTextFunc(func(string, string, radio.TextSendOptions) <-chan radio.SendResult {
 			return make(chan radio.SendResult)
 		}),
-		nil, nil, nil, nil,
-		"dm:!00000001", 0,
-		h.requests,
-		func(key string, _ uint64) { h.selected = append(h.selected, key) },
-		nil, nil, nil,
-		nil,
-	)
+		SelectedKey:    "dm:!00000001",
+		OpenRequests:   h.requests,
+		OnChatSelected: func(key string, _ uint64) { h.selected = append(h.selected, key) },
+	})
 	h.window.SetContent(h.tab)
 	h.window.Resize(fyne.NewSize(900, 600))
 	ui.run()

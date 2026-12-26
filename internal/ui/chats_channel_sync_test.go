@@ -111,8 +111,14 @@ func TestChatsTabFollowsChannelsSwappedOnTheNode(t *testing.T) {
 	openTab := func(chats *domain.ChatStore, key string, revision uint64) *closeTestTab {
 		h := &closeTestTab{store: chats}
 		h.window = fynetest.NewTempWindow(t, widget.NewLabel(""))
-		h.tab = newChatsTab(h.window, chats, service, nil, nil, nil, nil,
-			key, revision, nil, rt.RememberSelectedChat, nil, nil, nil, nil)
+		h.tab = newChatsTab(chatsTabOptions{
+			Window:           h.window,
+			Store:            chats,
+			Sender:           service,
+			SelectedKey:      key,
+			SelectedRevision: revision,
+			OnChatSelected:   rt.RememberSelectedChat,
+		})
 		h.window.SetContent(h.tab)
 		h.window.Resize(fyne.NewSize(1000, 700))
 		ui.run()

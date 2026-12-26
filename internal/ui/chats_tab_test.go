@@ -99,10 +99,9 @@ func TestChatsTabCompactCyrillicComposerBehavior(t *testing.T) {
 				map[string][]domain.ChatMessage{},
 			)
 			drainChatChanges(store)
-			tab := newChatsTab(
-				nil,
-				store,
-				sendTextFunc(func(_ string, text string, _ radio.TextSendOptions) <-chan radio.SendResult {
+			tab := newChatsTab(chatsTabOptions{
+				Store: store,
+				Sender: sendTextFunc(func(_ string, text string, _ radio.TextSendOptions) <-chan radio.SendResult {
 					sent <- text
 					result := make(chan radio.SendResult, 1)
 					result <- radio.SendResult{}
@@ -110,18 +109,9 @@ func TestChatsTabCompactCyrillicComposerBehavior(t *testing.T) {
 
 					return result
 				}),
-				nil,
-				nil,
-				nil,
-				nil,
-				"ch:general", 0,
-				nil,
-				nil,
-				nil,
-				nil,
-				func() bool { return tc.enabled },
-				nil,
-			)
+				SelectedKey:     "ch:general",
+				CompactCyrillic: func() bool { return tc.enabled },
+			})
 			_ = fynetest.NewTempWindow(t, tab)
 			ui.run()
 			entry := mustFindEntryByPlaceholder(t, tab, "Type message (max 200 bytes)")
@@ -164,10 +154,9 @@ func TestChatsTabSendReadsCurrentCompactCyrillicPreference(t *testing.T) {
 		map[string][]domain.ChatMessage{},
 	)
 	drainChatChanges(store)
-	tab := newChatsTab(
-		nil,
-		store,
-		sendTextFunc(func(_ string, text string, _ radio.TextSendOptions) <-chan radio.SendResult {
+	tab := newChatsTab(chatsTabOptions{
+		Store: store,
+		Sender: sendTextFunc(func(_ string, text string, _ radio.TextSendOptions) <-chan radio.SendResult {
 			sent <- text
 			result := make(chan radio.SendResult, 1)
 			result <- radio.SendResult{}
@@ -175,18 +164,9 @@ func TestChatsTabSendReadsCurrentCompactCyrillicPreference(t *testing.T) {
 
 			return result
 		}),
-		nil,
-		nil,
-		nil,
-		nil,
-		"ch:general", 0,
-		nil,
-		nil,
-		nil,
-		nil,
-		func() bool { return enabled },
-		nil,
-	)
+		SelectedKey:     "ch:general",
+		CompactCyrillic: func() bool { return enabled },
+	})
 	_ = fynetest.NewTempWindow(t, tab)
 	ui.run()
 	entry := mustFindEntryByPlaceholder(t, tab, "Type message (max 200 bytes)")
@@ -982,28 +962,17 @@ func TestChatsTabSendFailureShowsStatusAndKeepsEntryText(t *testing.T) {
 	)
 	drainChatChanges(store)
 
-	tab := newChatsTab(
-		nil,
-		store,
-		sendTextFunc(func(_ string, _ string, _ radio.TextSendOptions) <-chan radio.SendResult {
+	tab := newChatsTab(chatsTabOptions{
+		Store: store,
+		Sender: sendTextFunc(func(_ string, _ string, _ radio.TextSendOptions) <-chan radio.SendResult {
 			result := make(chan radio.SendResult, 1)
 			result <- radio.SendResult{Err: errors.New("send failed")}
 			close(result)
 
 			return result
 		}),
-		nil,
-		nil,
-		nil,
-		nil,
-		"ch:general", 0,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-	)
+		SelectedKey: "ch:general",
+	})
 	_ = fynetest.NewTempWindow(t, tab)
 	ui.run()
 
@@ -1042,10 +1011,9 @@ func TestChatsTabSendSuccessClearsPreviousFailureStatus(t *testing.T) {
 	drainChatChanges(store)
 
 	sendAttempt := 0
-	tab := newChatsTab(
-		nil,
-		store,
-		sendTextFunc(func(_ string, _ string, _ radio.TextSendOptions) <-chan radio.SendResult {
+	tab := newChatsTab(chatsTabOptions{
+		Store: store,
+		Sender: sendTextFunc(func(_ string, _ string, _ radio.TextSendOptions) <-chan radio.SendResult {
 			sendAttempt++
 			result := make(chan radio.SendResult, 1)
 			if sendAttempt == 1 {
@@ -1057,18 +1025,8 @@ func TestChatsTabSendSuccessClearsPreviousFailureStatus(t *testing.T) {
 
 			return result
 		}),
-		nil,
-		nil,
-		nil,
-		nil,
-		"ch:general", 0,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-	)
+		SelectedKey: "ch:general",
+	})
 	_ = fynetest.NewTempWindow(t, tab)
 	ui.run()
 
@@ -1120,28 +1078,17 @@ func TestChatsTabMessageRichTextWrapsLongSingleLine(t *testing.T) {
 	)
 	drainChatChanges(store)
 
-	tab := newChatsTab(
-		nil,
-		store,
-		sendTextFunc(func(_ string, _ string, _ radio.TextSendOptions) <-chan radio.SendResult {
+	tab := newChatsTab(chatsTabOptions{
+		Store: store,
+		Sender: sendTextFunc(func(_ string, _ string, _ radio.TextSendOptions) <-chan radio.SendResult {
 			result := make(chan radio.SendResult, 1)
 			result <- radio.SendResult{}
 			close(result)
 
 			return result
 		}),
-		nil,
-		nil,
-		nil,
-		nil,
-		"ch:general", 0,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-	)
+		SelectedKey: "ch:general",
+	})
 	_ = fynetest.NewTempWindow(t, tab)
 	ui.run()
 
@@ -1170,32 +1117,23 @@ func TestChatsTabOpenRequestSelectsExistingChat(t *testing.T) {
 	openRequests := make(chan string, 1)
 	var selectedKeysMu sync.Mutex
 	selectedKeys := make([]string, 0, 2)
-	tab := newChatsTab(
-		nil,
-		store,
-		sendTextFunc(func(_ string, _ string, _ radio.TextSendOptions) <-chan radio.SendResult {
+	tab := newChatsTab(chatsTabOptions{
+		Store: store,
+		Sender: sendTextFunc(func(_ string, _ string, _ radio.TextSendOptions) <-chan radio.SendResult {
 			result := make(chan radio.SendResult, 1)
 			result <- radio.SendResult{}
 			close(result)
 
 			return result
 		}),
-		nil,
-		nil,
-		nil,
-		nil,
-		"channel:0", 0,
-		openRequests,
-		func(chatKey string, _ uint64) {
+		SelectedKey:  "channel:0",
+		OpenRequests: openRequests,
+		OnChatSelected: func(chatKey string, _ uint64) {
 			selectedKeysMu.Lock()
 			selectedKeys = append(selectedKeys, chatKey)
 			selectedKeysMu.Unlock()
 		},
-		nil,
-		nil,
-		nil,
-		nil,
-	)
+	})
 	_ = fynetest.NewTempWindow(t, tab)
 	ui.run()
 
@@ -1280,28 +1218,17 @@ func TestChatsTabStoreDeleteSelectedDMClearsSelectionAndDisablesComposer(t *test
 	)
 	drainChatChanges(store)
 
-	tab := newChatsTab(
-		nil,
-		store,
-		sendTextFunc(func(_ string, _ string, _ radio.TextSendOptions) <-chan radio.SendResult {
+	tab := newChatsTab(chatsTabOptions{
+		Store: store,
+		Sender: sendTextFunc(func(_ string, _ string, _ radio.TextSendOptions) <-chan radio.SendResult {
 			result := make(chan radio.SendResult, 1)
 			result <- radio.SendResult{}
 			close(result)
 
 			return result
 		}),
-		nil,
-		nil,
-		nil,
-		nil,
-		"dm:!0000002a", 0,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-	)
+		SelectedKey: "dm:!0000002a",
+	})
 	_ = fynetest.NewTempWindow(t, tab)
 	ui.run()
 

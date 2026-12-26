@@ -176,7 +176,11 @@ func TestNodeStoreChangeReachesEveryScreen(t *testing.T) {
 
 	nodesTab := newNodesTabWithActions(store, messageBus, nil, NodesTabActions{})
 	mapTab := newMapTab(store, messageBus, nil, meshapp.Paths{}, config.MapViewportConfig{}, config.MapDisplayConfig{}, theme.VariantDark, nil).(*mapTabWidget)
-	chatsTab := newChatsTab(nil, chatStore, nil, resolveNodeDisplayName(store), nil, nil, messageBus, "", 0, nil, nil, nil, nil, nil, nil)
+	chatsTab := newChatsTab(chatsTabOptions{
+		Store:    chatStore,
+		NodeName: resolveNodeDisplayName(store),
+		Bus:      messageBus,
+	})
 	userPage := newNodeUserSettingsPage(dep, nil)
 	overview, stop := newNodeOverviewContent(nodeOverviewOptions{NodeStore: store, Bus: messageBus, NodeID: func() string { return nodeID }})
 	defer stop()

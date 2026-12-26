@@ -167,31 +167,31 @@ func buildMainView(
 		savedChat, savedChatRevision = dep.Data.LastSelectedChat()
 	}
 	sendGate := newChannelSendGate(dep, initialStatus)
-	chatsTab := newChatsTab(
-		window,
-		dep.Data.ChatStore,
-		dep.Actions.Sender,
-		resolveNodeDisplayName(dep.Data.NodeStore),
-		resolveRelayNodeDisplayNames(dep.Data.NodeStore),
-		dep.Data.LocalNodeID,
-		dep.Data.Bus,
-		savedChat,
-		savedChatRevision,
-		dmOpenRequests,
-		dep.Actions.OnChatSelected,
-		dep.Actions.OnDeleteChat,
-		func(chat domain.Chat, revision uint64) {
+	chatsTab := newChatsTab(chatsTabOptions{
+		Window:           window,
+		Store:            dep.Data.ChatStore,
+		Sender:           dep.Actions.Sender,
+		NodeName:         resolveNodeDisplayName(dep.Data.NodeStore),
+		RelayNames:       resolveRelayNodeDisplayNames(dep.Data.NodeStore),
+		LocalNodeID:      dep.Data.LocalNodeID,
+		Bus:              dep.Data.Bus,
+		SelectedKey:      savedChat,
+		SelectedRevision: savedChatRevision,
+		OpenRequests:     dmOpenRequests,
+		OnChatSelected:   dep.Actions.OnChatSelected,
+		OnDeleteChat:     dep.Actions.OnDeleteChat,
+		OnShareChannel: func(chat domain.Chat, revision uint64) {
 			handleChannelShareAction(window, dep, chat, revision)
 		},
-		func() bool {
+		CompactCyrillic: func() bool {
 			if dep.Data.CurrentConfig != nil {
 				return dep.Data.CurrentConfig().UI.Messaging.CompactCyrillicEncoding
 			}
 
 			return dep.Data.Config.UI.Messaging.CompactCyrillicEncoding
 		},
-		sendGate,
-	)
+		SendGate: sendGate,
+	})
 	// Read on each use: the switches are only set once the sidebar exists.
 	nodeNav := func() nodeNavigation {
 		return nodeNavigation{

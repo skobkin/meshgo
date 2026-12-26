@@ -157,26 +157,25 @@ func newMovesTestTab(t *testing.T, options movesTabOptions) *movesTestTab {
 	}
 	h.canvas = recordCanvas()
 	h.window = fynetest.NewTempWindow(t, widget.NewLabel(""))
-	h.tab = newChatsTab(
-		h.window,
-		h.store,
-		sendTextFunc(func(chatKey, _ string, opts radio.TextSendOptions) <-chan radio.SendResult {
+	h.tab = newChatsTab(chatsTabOptions{
+		Window: h.window,
+		Store:  h.store,
+		Sender: sendTextFunc(func(chatKey, _ string, opts radio.TextSendOptions) <-chan radio.SendResult {
 			result := make(chan radio.SendResult, 1)
 			result <- radio.SendResult{Err: h.sendErr}
 			h.sent <- sentText{chatKey: chatKey, opts: opts}
 
 			return result
 		}),
-		nil, nil, nil, nil,
-		"channel:0", 0,
-		options.openRequests,
-		func(key string, revision uint64) {
+		SelectedKey:  "channel:0",
+		OpenRequests: options.openRequests,
+		OnChatSelected: func(key string, revision uint64) {
 			h.selected = append(h.selected, key)
 			h.selectedAt = append(h.selectedAt, revision)
 		},
-		deleteChat, options.share, nil,
-		nil,
-	)
+		OnDeleteChat:   deleteChat,
+		OnShareChannel: options.share,
+	})
 	h.window.SetContent(h.tab)
 	h.window.Resize(fyne.NewSize(900, 600))
 	h.ui.run()
@@ -890,19 +889,15 @@ func TestChatsTabStartsBeforeSavedChatExists(t *testing.T) {
 	ui := useQueuedUI(t)
 	h := &closeTestTab{store: domain.NewChatStore()}
 	h.window = fynetest.NewTempWindow(t, widget.NewLabel(""))
-	h.tab = newChatsTab(
-		h.window,
-		h.store,
-		sendTextFunc(func(string, string, radio.TextSendOptions) <-chan radio.SendResult {
+	h.tab = newChatsTab(chatsTabOptions{
+		Window: h.window,
+		Store:  h.store,
+		Sender: sendTextFunc(func(string, string, radio.TextSendOptions) <-chan radio.SendResult {
 			return make(chan radio.SendResult)
 		}),
-		nil, nil, nil, nil,
-		"channel:1", 0,
-		nil,
-		func(key string, _ uint64) { h.selected = append(h.selected, key) },
-		nil, nil, nil,
-		nil,
-	)
+		SelectedKey:    "channel:1",
+		OnChatSelected: func(key string, _ uint64) { h.selected = append(h.selected, key) },
+	})
 	h.window.SetContent(h.tab)
 	h.window.Resize(fyne.NewSize(900, 600))
 	ui.run()
