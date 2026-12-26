@@ -111,17 +111,3 @@ func (l *escList) TypedKey(event *fyne.KeyEvent) {
 	}
 	l.List.TypedKey(event)
 }
-
-// addCanvasEscapeHandler covers the case when nothing is focused. A canvas has a
-// single key handler, so the previous one stays in the chain.
-func addCanvasEscapeHandler(fyneCanvas fyne.Canvas, onEscape func()) {
-	previous := fyneCanvas.OnTypedKey()
-	fyneCanvas.SetOnTypedKey(func(event *fyne.KeyEvent) {
-		if previous != nil {
-			previous(event)
-		}
-		if event.Name == fyne.KeyEscape {
-			onEscape()
-		}
-	})
-}
