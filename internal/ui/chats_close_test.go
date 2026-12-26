@@ -93,11 +93,11 @@ func (h *closeTestTab) press(key fyne.KeyName) {
 	}
 }
 
-func (h *closeTestTab) lists(t *testing.T) (chatList *chatListRows, messageList *escList) {
+func (h *closeTestTab) lists(t *testing.T) (chatList *chatListRows, messageList *chatTimeline) {
 	t.Helper()
 	parts := chatsTabParts(h.tab)
 
-	return parts.list.rows, parts.messageList
+	return parts.list.rows, parts.timeline
 }
 
 func (h *closeTestTab) assertOpen(t *testing.T) {
@@ -123,7 +123,7 @@ func (h *closeTestTab) assertClosedWithFocus(t *testing.T, want fyne.Focusable) 
 		t.Fatalf("expected a hint in the place of the chat and its composer")
 	}
 	_, messages := h.lists(t)
-	if got := messages.Length(); got != 0 {
+	if got := len(messages.messages); got != 0 || len(messages.shown) != 0 {
 		t.Fatalf("expected empty message list, got %d items", got)
 	}
 	if !h.entry.Disabled() || !h.sendButton().Disabled() {
@@ -175,13 +175,7 @@ func TestChatsTabEscClosesChat(t *testing.T) {
 
 func TestChatsTabEscCancelsReplyFirst(t *testing.T) {
 	h := newCloseTestTab(t, nil)
-	for _, object := range fynetest.LaidOutObjects(h.tab) {
-		if row, ok := object.(*chatMessageRowItem); ok {
-			row.TappedSecondary(&fyne.PointEvent{})
-
-			break
-		}
-	}
+	rightClickMessage(t, h.tab, "hello")
 	// "Reply" is the first item of the message context menu.
 	h.press(fyne.KeyDown)
 	h.press(fyne.KeyReturn)

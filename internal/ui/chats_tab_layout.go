@@ -41,8 +41,9 @@ func (w *chatsTabWidget) CreateRenderer() fyne.WidgetRenderer {
 }
 
 func (w *chatsTabWidget) Hide() {
-	w.tab.leave()
+	// Hidden first: what leave closes must not count as a look at the chat.
 	w.BaseWidget.Hide()
+	w.tab.leave()
 }
 
 // OnShow is called by the sidebar. The times in the list may be from yesterday,
@@ -50,6 +51,9 @@ func (w *chatsTabWidget) Hide() {
 func (w *chatsTabWidget) OnShow() {
 	w.tab.list.Refresh()
 	w.tab.composer.Recount()
+	// The timeline ignores keys since the tab was left.
+	w.tab.timeline.Refresh()
+	w.tab.checkRead()
 }
 
 // chatSplit puts the chat list beside the open chat, with a line between them

@@ -1,4 +1,3 @@
-//nolint:unused // The timeline and the tab of the later stages use these.
 package ui
 
 import (
@@ -218,9 +217,7 @@ func chatMessageTooltipStatus(data chatMessageData) []chatMessageTooltipLine {
 	msg := data.Message
 	failed := msg.Status == domain.MessageStatusFailed
 	reason := msg.StatusReason
-	// The reason is added below, in lines which wrap.
-	msg.StatusReason = ""
-	_, text := messageStatusBadge(msg)
+	text := messageStatusTooltipText(msg)
 	if text == "" {
 		return nil
 	}
@@ -287,4 +284,52 @@ func chatMessageTooltipChip(data chatMessageData, emoji string, attempt bool) []
 	}
 
 	return lines
+}
+
+const (
+	messageStatusPendingTooltipText = `Sent from PC to device.
+Waiting for mesh confirmation.`
+	messageStatusSentChannelTooltipText = `Sent from PC to device.
+Transmitted over radio.
+Heard by at least one neighbor node.`
+	messageStatusSentDMTooltipText = `Sent from PC to device.
+Transmitted over radio.
+Relayed in mesh; waiting target ack.`
+	messageStatusAckedChannelTooltipText = `Sent from PC to device.
+Transmitted over radio.
+Mesh ack received.`
+	messageStatusAckedDMTooltipText = `Sent from PC to device.
+Transmitted over radio.
+Delivered to target node.`
+	messageStatusFailedTooltipText = `Sent from PC to device.
+Transmission or delivery failed.`
+)
+
+// messageStatusTooltipText explains the delivery state of an own message. It is
+// empty for others and for an unknown state.
+func messageStatusTooltipText(m domain.ChatMessage) string {
+	if m.Direction != domain.MessageDirectionOut {
+		return ""
+	}
+	dm := domain.IsDMKey(m.ChatKey)
+	switch m.Status {
+	case domain.MessageStatusPending:
+		return messageStatusPendingTooltipText
+	case domain.MessageStatusSent:
+		if dm {
+			return messageStatusSentDMTooltipText
+		}
+
+		return messageStatusSentChannelTooltipText
+	case domain.MessageStatusAcked:
+		if dm {
+			return messageStatusAckedDMTooltipText
+		}
+
+		return messageStatusAckedChannelTooltipText
+	case domain.MessageStatusFailed:
+		return messageStatusFailedTooltipText
+	default:
+		return ""
+	}
 }

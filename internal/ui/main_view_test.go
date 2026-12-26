@@ -13,7 +13,6 @@ import (
 	"fyne.io/fyne/v2/driver/desktop"
 	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
-	"fyne.io/fyne/v2/widget"
 	fyneupdate "github.com/skobkin/go4updates/ui/fyne/update"
 	meshapp "github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/config"
@@ -120,7 +119,7 @@ func TestMainViewKeepsTabBoundsWhileLoading(t *testing.T) {
 // newLongChatView builds the main view with a chat of many messages open. It
 // returns the view, the chat's message list and the window of the view, which
 // belongs to the current app.
-func newLongChatView(t *testing.T, configure ...func(*RuntimeDependencies)) (mainView, *escList, fyne.Window) {
+func newLongChatView(t *testing.T, configure ...func(*RuntimeDependencies)) (mainView, *chatTimeline, fyne.Window) {
 	t.Helper()
 
 	app := fyne.CurrentApp()
@@ -164,9 +163,9 @@ func newLongChatView(t *testing.T, configure ...func(*RuntimeDependencies)) (mai
 	view.mount(window)
 	window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
 
-	var list *escList
+	var list *chatTimeline
 	walkRenderedObjects(view.rightStack, func(object fyne.CanvasObject) {
-		if candidate, ok := object.(*escList); ok && candidate.Length() == messages {
+		if candidate, ok := object.(*chatTimeline); ok && len(candidate.messages) == messages {
 			list = candidate
 		}
 	})
@@ -177,12 +176,21 @@ func newLongChatView(t *testing.T, configure ...func(*RuntimeDependencies)) (mai
 	return view, list, window
 }
 
-// atEndOfList tells whether the list is scrolled to its end, and leaves it there.
-func atEndOfList(list *escList) bool {
-	offset := list.GetScrollOffset()
-	list.ScrollToBottom()
+// atEndOfList tells whether the newest message is at the bottom of the view.
+func atEndOfList(list *chatTimeline) bool {
+	return list.AtEnd() && list.scroll.Offset.Y >= list.total()-list.Size().Height-chatEndSlack
+}
 
-	return list.GetScrollOffset() == offset
+// scrollListTo turns the wheel, as far as the content goes.
+func scrollListTo(list *chatTimeline, offset float32) {
+	list.wheel.Scrolled(&fyne.ScrollEvent{Scrolled: fyne.NewDelta(0, list.scroll.Offset.Y-offset)})
+}
+
+// listPlace is the message at the top of the view and how far the view is into it.
+func listPlace(list *chatTimeline) (chatRowKey, float32) {
+	i := list.rowAt(list.scroll.Offset.Y)
+
+	return list.messages[i].Key, list.scroll.Offset.Y - list.tops[i]
 }
 
 // shorterWindow takes room from the tabs, as a taller window frame would.
@@ -196,7 +204,7 @@ func TestMainViewKeepsMessageListAtEndWhenShrinking(t *testing.T) {
 	app := fynetest.NewApp()
 	t.Cleanup(app.Quit)
 	_, list, window := newLongChatView(t)
-	scrollMessageListToEnd(&list.List, list.Length())
+	list.ScrollToEnd()
 	height := list.Size().Height
 
 	window.Resize(fyne.NewSize(defaultWindowWidth, shorterWindow))
@@ -233,14 +241,14 @@ func TestMainViewKeepsMessageListAtEndAfterNarrowingTheWindow(t *testing.T) {
 	for _, width := range []float32{900, 800, 700, 600} {
 		window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
 		list.Refresh()
-		scrollMessageListToEnd(&list.List, list.Length())
+		list.ScrollToEnd()
 		window.Resize(fyne.NewSize(width, defaultWindowHeight))
 
 		window.Resize(fyne.NewSize(width, shorterWindow))
-		offset := list.GetScrollOffset()
+		offset := list.scroll.Offset.Y
 		list.Refresh()
 		if !atEndOfList(list) {
-			t.Fatalf("width %v: expected the end, at %v of %v", width, offset, list.GetScrollOffset())
+			t.Fatalf("width %v: expected the end, at %v of %v", width, offset, list.scroll.Offset.Y)
 		}
 		window.Resize(fyne.NewSize(width, defaultWindowHeight))
 	}
@@ -254,19 +262,35 @@ func TestMainViewKeepsScrolledUpMessagePositionWhenShrinking(t *testing.T) {
 	app := fynetest.NewApp()
 	t.Cleanup(app.Quit)
 	_, list, window := newLongChatView(t)
-	scrollMessageListToEnd(&list.List, list.Length())
-	offsets := []float32{0, list.GetScrollOffset() / 2, list.GetScrollOffset() - 10}
+	list.ScrollToEnd()
+	// Each is taken from the content as it is measured by then.
+	offsets := []func() float32{
+		func() float32 { return 0 },
+		func() float32 { return (list.total() - list.Size().Height) / 2 },
+		func() float32 { return list.total() - list.Size().Height - 10 },
+	}
 
-	for _, offset := range offsets {
-		list.ScrollToOffset(offset)
+	for _, at := range offsets {
+		list.ScrollToEnd()
+		scrollListTo(list, at())
+		offset := list.scroll.Offset.Y
+		if list.AtEnd() {
+			t.Fatalf("expected to be scrolled up at %v", offset)
+		}
+		key, delta := listPlace(list)
+		stays := func() bool {
+			gotKey, gotDelta := listPlace(list)
+
+			return gotKey == key && gotDelta == delta
+		}
 		window.Resize(fyne.NewSize(defaultWindowWidth, shorterWindow))
-		if got := list.GetScrollOffset(); got != offset {
-			t.Fatalf("expected %v to stay in a shorter window, got %v", offset, got)
+		if !stays() {
+			t.Fatalf("expected the view at %v to stay in a shorter window, at %v", offset, list.scroll.Offset.Y)
 		}
 		window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
 		// Near the end there is no room below to keep the position.
-		if got := list.GetScrollOffset(); got != offset && (got > offset || !atEndOfList(list)) {
-			t.Fatalf("expected %v to stay in a taller window, got %v", offset, got)
+		if !stays() && !atEndOfList(list) {
+			t.Fatalf("expected the view at %v to stay in a taller window, at %v", offset, list.scroll.Offset.Y)
 		}
 	}
 }
@@ -283,130 +307,22 @@ func TestMainViewReplyShortcutAfterShrinkingOverScrolledUpList(t *testing.T) {
 	view, list, window := newLongChatView(t)
 	// Registers the shortcut, now that the entry is in the window.
 	ui.run()
-	scrollMessageListToEnd(&list.List, list.Length())
-	list.ScrollToOffset(list.GetScrollOffset() / 2)
+	list.ScrollToEnd()
+	scrollListTo(list, list.scroll.Offset.Y/2)
 
-	var shown []*chatMessageRowItem
-	walkRenderedObjects(list, func(object fyne.CanvasObject) {
-		if row, ok := object.(*chatMessageRowItem); ok {
-			shown = append(shown, row)
-		}
-	})
-	if len(shown) < 2 {
-		t.Fatal("the message list shows too few rows")
+	row := list.shown[list.messages[list.rowAt(list.scroll.Offset.Y)+1].Key]
+	over := row.view.Position().SubtractXY(0, list.scroll.Offset.Y).AddXY(20, row.view.Size().Height/2)
+	list.MouseMoved(&desktop.MouseEvent{PointEvent: fyne.PointEvent{Position: over}})
+	if target, ok := list.ReplyTarget(); !ok || target.Key != row.data.Key {
+		t.Fatal("the row is not under the pointer")
 	}
-	// Not the first one, which Fyne's pool tends to hand out for the same row.
-	hovered := shown[1]
-
-	hovered.MouseIn(&desktop.MouseEvent{})
 	window.Resize(fyne.NewSize(defaultWindowWidth, shorterWindow))
-	hovered.MouseOut()
+	list.MouseOut()
 	record.shortcuts.TypedShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyR, Modifier: fyne.KeyModifierControl})
 
 	reply := composerOf(view.rightStack.Objects[0]).strip
 	if !reply.Visible() || !strings.Contains(reply.reply.Text, "number 40 ") {
 		t.Fatalf("expected a reply to the latest message, got %+v", reply.reply)
-	}
-}
-
-// escList computes the height of the content as widget.List does, which keeps it
-// to itself. This notices when a Fyne upgrade changes the layout.
-func TestEscListKnowsWhereItsEndIs(t *testing.T) {
-	if raceDetectorEnabled {
-		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
-	}
-
-	app := fynetest.NewApp()
-	t.Cleanup(app.Quit)
-
-	const rows = 30
-	tests := []struct {
-		name     string
-		measured func(id int) bool
-	}{
-		{name: "no row measured", measured: func(int) bool { return false }},
-		{name: "some rows measured", measured: func(id int) bool { return id%3 == 0 }},
-		{name: "all rows measured", measured: func(int) bool { return true }},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			list := newEscList(
-				func() int { return rows },
-				func() fyne.CanvasObject { return widget.NewLabel("row") },
-				func(widget.ListItemID, fyne.CanvasObject) {},
-			)
-			list.keepEnd = true
-			_ = fynetest.NewTempWindow(t, container.NewWithoutLayout(list))
-			list.Resize(fyne.NewSize(200, 300))
-			for id := range rows {
-				if tt.measured(id) {
-					list.SetItemHeight(id, float32(20+id*3))
-				}
-			}
-			// widget.List keeps the heights of rows which are gone.
-			list.SetItemHeight(rows+5, 500)
-
-			list.ScrollToBottom()
-			end := list.GetScrollOffset()
-			if !list.atEnd() {
-				t.Fatalf("expected the list to be at its end at %v", end)
-			}
-			list.ScrollToOffset(end - 3)
-			if list.atEnd() {
-				t.Fatalf("expected the list not to be at its end above %v", end)
-			}
-			if got := list.GetScrollOffset(); got != end-3 {
-				t.Fatalf("expected the check not to scroll, got %v", got)
-			}
-		})
-	}
-}
-
-func TestEscListKeepingEndSurvivesOddSizes(t *testing.T) {
-	if raceDetectorEnabled {
-		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
-	}
-
-	app := fynetest.NewApp()
-	t.Cleanup(app.Quit)
-
-	for _, rows := range []int{0, 50} {
-		list := newEscList(
-			func() int { return rows },
-			func() fyne.CanvasObject { return widget.NewLabel("row") },
-			func(widget.ListItemID, fyne.CanvasObject) {},
-		)
-		list.keepEnd = true
-		// Never rendered so far.
-		list.Resize(fyne.NewSize(200, -10))
-		list.Resize(fyne.NewSize(200, 300))
-		list.Resize(fyne.NewSize(200, -10))
-		list.Resize(fyne.NewSize(200, 250))
-	}
-}
-
-func TestEscListKeepsOffsetWhenShrinkingByDefault(t *testing.T) {
-	if raceDetectorEnabled {
-		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
-	}
-
-	app := fynetest.NewApp()
-	t.Cleanup(app.Quit)
-
-	list := newEscList(
-		func() int { return 50 },
-		func() fyne.CanvasObject { return widget.NewLabel("row") },
-		func(widget.ListItemID, fyne.CanvasObject) {},
-	)
-	_ = fynetest.NewTempWindow(t, container.NewWithoutLayout(list))
-	list.Resize(fyne.NewSize(200, 300))
-	list.ScrollToBottom()
-	offset := list.GetScrollOffset()
-
-	list.Resize(fyne.NewSize(200, 250))
-	if got := list.GetScrollOffset(); got != offset {
-		t.Fatalf("expected other lists to keep their offset %v, got %v", offset, got)
 	}
 }
 

@@ -193,6 +193,7 @@ func buildMainView(
 			return dep.Data.Config.UI.Messaging.CompactCyrillicEncoding
 		},
 		SendGate: sendGate,
+		Activity: dep.activity,
 		NodeKnown: func(nodeID string) bool {
 			return nodeActionAvailable(dep, nodeID, NodeActionInfo)
 		},

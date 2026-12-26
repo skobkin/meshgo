@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -155,16 +154,7 @@ func (h *gateTestTab) awaitSend(t *testing.T) gateSend {
 // menu, which it then closes.
 func messageMenu(t *testing.T, window fyne.Window, root fyne.CanvasObject, body string) map[string]*fyne.MenuItem {
 	t.Helper()
-	var row *chatMessageRowItem
-	for _, object := range fynetest.LaidOutObjects(root) {
-		if found, ok := object.(*chatMessageRowItem); ok && found.Visible() && strings.Contains(drawnText(found), body) {
-			row = found
-		}
-	}
-	if row == nil {
-		t.Fatalf("message %q not found", body)
-	}
-	row.TappedSecondary(&fyne.PointEvent{})
+	rightClickMessage(t, root, body)
 	overlay := window.Canvas().Overlays().Top()
 	if overlay == nil {
 		t.Fatalf("expected a message menu")
@@ -259,6 +249,9 @@ func TestChatsTabDoesNotBlockDirectMessages(t *testing.T) {
 	if h.menu(t, "from bob")["Add reaction"].Disabled {
 		t.Fatalf("expected reactions to direct messages to stay available")
 	}
+	// The click on the message has taken the focus.
+	h.window.Canvas().Overlays().Remove(h.window.Canvas().Overlays().Top())
+	h.window.Canvas().Focus(h.entry)
 	h.entry.SetText("hi Bob")
 	h.press(fyne.KeyReturn)
 	send := h.awaitSend(t)
@@ -279,9 +272,16 @@ func TestChatsTabReactionsFollowTheSendGate(t *testing.T) {
 	if !items["Add reaction"].Disabled || items["Reply"].Disabled {
 		t.Fatalf("expected only the reaction to be unavailable")
 	}
+	h.window.Canvas().Overlays().Remove(h.window.Canvas().Overlays().Top())
+	if !shownMessage(t, h.tab, "in alpha").state.SendBlocked {
+		t.Fatal("expected the row to offer no reaction")
+	}
 
 	h.ready()
 
+	if shownMessage(t, h.tab, "in alpha").state.SendBlocked {
+		t.Fatal("expected the row to offer reactions again")
+	}
 	if h.menu(t, "in alpha")["Add reaction"].Disabled {
 		t.Fatalf("expected reactions to be available again")
 	}

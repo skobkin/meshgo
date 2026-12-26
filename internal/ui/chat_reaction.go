@@ -10,47 +10,33 @@ import (
 	"github.com/skobkin/meshgo/internal/radio"
 )
 
-// openReactionPicker computes an anchor on the message row and shows
-// the reaction picker. The user's selection is dispatched as a
-// reaction packet through the supplied sender.
+// openReactionPicker shows the reaction picker next to the anchor. The user's
+// selection is sent as a reaction packet through the supplied sender.
 //
-// The anchor is the row's top-center (absolute), so the pop-up appears at
-// the top of the message regardless of where on the bubble the user
-// right-clicked. The picker stays inside the canvas.
-//
-// The function is a no-op (besides logging) if the message does not
-// satisfy canReactToMessage, the sender is nil, or the message has no
-// chat key / target id.
+// It opens nothing and returns nil if the message does not satisfy
+// canReactToMessage, the sender is nil, or the message has no chat key or
+// target ID.
 func openReactionPicker(
 	fyneCanvas fyne.Canvas,
-	rowItem fyne.CanvasObject,
+	at chatAnchor,
+	takeFocus bool,
 	message domain.ChatMessage,
 	sender MessageSender,
 	failed func(text string, cause error),
+	closed func(),
 	logger *slog.Logger,
-) {
+) (closePicker func()) {
 	if fyneCanvas == nil || sender == nil || !canReactToMessage(message) {
-		return
+		return nil
 	}
-	app := fyne.CurrentApp()
-	if app == nil {
-		return
-	}
-	driver := app.Driver()
-	if driver == nil {
-		return
-	}
-	rowPos := driver.AbsolutePositionForObject(rowItem)
-	rowSize := rowItem.Size()
-	anchor := fyne.NewPos(rowPos.X+rowSize.Width/2, rowPos.Y)
 
 	chatKey := strings.TrimSpace(message.ChatKey)
 	targetID := strings.TrimSpace(message.DeviceMessageID)
 	if chatKey == "" || targetID == "" {
-		return
+		return nil
 	}
 
-	openChatReactionPicker(fyneCanvas, chatAnchor{Position: anchor}, false, func(emoji string) {
+	return openChatReactionPicker(fyneCanvas, at, takeFocus, func(emoji string) {
 		opts := radio.TextSendOptions{
 			Emoji:                  1,
 			ReplyToDeviceMessageID: targetID,
@@ -74,5 +60,5 @@ func openReactionPicker(
 				logger.Info("reaction sent", "chat_key", chatKey, "emoji", emoji, "target_message_id", targetID)
 			})
 		}()
-	}, nil)
+	}, closed)
 }

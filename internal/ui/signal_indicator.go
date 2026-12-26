@@ -19,19 +19,6 @@ func signalQualityFromMetrics(rssi *int, snr *float64) (domain.SignalQuality, bo
 	return quality, true
 }
 
-func signalBarsForQuality(quality domain.SignalQuality) string {
-	switch quality {
-	case domain.SignalGood:
-		return "▂▅█"
-	case domain.SignalFair:
-		return "▂▅ "
-	case domain.SignalBad:
-		return "▂  "
-	default:
-		return ""
-	}
-}
-
 func signalThemeColorForQuality(quality domain.SignalQuality) fyne.ThemeColorName {
 	switch quality {
 	case domain.SignalGood:

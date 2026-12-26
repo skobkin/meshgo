@@ -5,7 +5,6 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -127,9 +126,7 @@ func TestChatsTabFollowsChannelsSwappedOnTheNode(t *testing.T) {
 		return h
 	}
 	shows := func(h *closeTestTab, body string) bool {
-		_, messages := h.lists(t)
-
-		return strings.Contains(drawnText(messages), body)
+		return hasMessage(h.tab, body)
 	}
 
 	key, revision := rt.SelectedChat()
@@ -148,7 +145,8 @@ func TestChatsTabFollowsChannelsSwappedOnTheNode(t *testing.T) {
 	ui.waitFor(t, func() bool { return shows(h, "after the swap") })
 
 	h.assertOpenChat(t, "Alpha")
-	if !shows(h, "in alpha") || shows(h, "in beta") {
+	shownMessage(t, h.tab, "in alpha")
+	if shows(h, "in beta") {
 		t.Fatalf("expected the history of Alpha only")
 	}
 	if h.entry.Text != "draft for Alpha" {
@@ -176,9 +174,7 @@ func TestChatsTabFollowsChannelsSwappedOnTheNode(t *testing.T) {
 	}
 	restarted := openTab(reloadedChats(t, rt), saved.UI.LastSelectedChat, 0)
 	restarted.assertOpenChat(t, "Alpha")
-	if !shows(restarted, "in alpha") {
-		t.Fatalf("expected the history of Alpha after the restart")
-	}
+	shownMessage(t, restarted.tab, "in alpha")
 }
 
 // mainViewApp is the main view with its listeners, on the service of

@@ -46,3 +46,29 @@ func TestStartNotificationServiceRegistersLifecycleHooks(t *testing.T) {
 	stop()
 	stop()
 }
+
+// The activity which the tabs share keeps hearing the window.
+func TestStartNotificationServiceKeepsTheGivenActivity(t *testing.T) {
+	base := fynetest.NewApp()
+	t.Cleanup(base.Quit)
+	lifecycle := &lifecycleSpy{}
+	app := &lifecycleAppSpy{App: base, lifecycle: lifecycle}
+	activity := newWindowActivity(app, false)
+
+	stop := startNotificationService(RuntimeDependencies{
+		activity: activity,
+		Data: DataDependencies{
+			ChatStore: domain.NewChatStore(), NodeStore: domain.NewNodeStore(), CurrentConfig: config.Default,
+		},
+	}, app, false)
+	defer stop()
+
+	lifecycle.onExitedForeground()
+	if activity.active() {
+		t.Fatal("expected the window to be in the background")
+	}
+	lifecycle.onEnteredForeground()
+	if !activity.active() {
+		t.Fatal("expected the window to be in the foreground")
+	}
+}

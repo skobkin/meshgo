@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 	"log/slog"
-	"sync/atomic"
 
 	"fyne.io/fyne/v2"
 
@@ -11,15 +10,11 @@ import (
 )
 
 func startNotificationService(dep RuntimeDependencies, fyApp fyne.App, startHidden bool) func() {
-	var appForeground atomic.Bool
-	appForeground.Store(!startHidden)
+	activity := dep.activity
+	if activity == nil {
+		activity = newWindowActivity(fyApp, startHidden)
+	}
 	lifecycle := fyApp.Lifecycle()
-	lifecycle.SetOnEnteredForeground(func() {
-		appForeground.Store(true)
-	})
-	lifecycle.SetOnExitedForeground(func() {
-		appForeground.Store(false)
-	})
 
 	notificationsCtx, stopNotifications := context.WithCancel(context.Background())
 	lifecycle.SetOnStopped(stopNotifications)
@@ -28,7 +23,7 @@ func startNotificationService(dep RuntimeDependencies, fyApp fyne.App, startHidd
 		dep.Data.ChatStore,
 		dep.Data.NodeStore,
 		dep.Data.CurrentConfig,
-		appForeground.Load,
+		activity.active,
 		newNotificationSender(notificationsCtx, fyApp, dep.Data.Paths.CacheDir),
 		slog.With("component", "ui.notifications"),
 	)

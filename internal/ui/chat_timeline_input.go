@@ -190,7 +190,7 @@ func (t *chatTimeline) clickable(data chatMessageData, area chatRowArea) bool {
 // change which did not come from the pointer only ever closes it.
 func (t *chatTimeline) syncTip(pointerMoved bool) {
 	under, ok := t.under()
-	if !ok || under.hit.Tooltip == nil {
+	if !ok || under.hit.Tooltip == nil || t.covered {
 		t.hideTip()
 
 		return
@@ -221,6 +221,13 @@ func (t *chatTimeline) syncTip(pointerMoved bool) {
 		position: under.position, size: under.hit.Size, data: under.data,
 	}
 	show()
+}
+
+func (t *chatTimeline) setCovered(covered bool) {
+	t.covered = covered
+	if covered {
+		t.hideTip()
+	}
 }
 
 func (t *chatTimeline) hideTip() {

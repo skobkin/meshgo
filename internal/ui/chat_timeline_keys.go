@@ -283,14 +283,30 @@ func (t *chatTimeline) keyboardMenu() {
 	if !ok {
 		return
 	}
+	t.menu(t.messages[i], t.bubbleInView(row), true)
+}
+
+// bubbleAnchor is where the bubble of a shown message is on the canvas.
+func (t *chatTimeline) bubbleAnchor(key chatRowKey) (chatAnchor, bool) {
+	row, ok := t.shown[key]
+	if !ok {
+		return chatAnchor{}, false
+	}
+
+	return t.bubbleInView(row), true
+}
+
+// bubbleInView is the part of the row's bubble which is in view. A tall bubble
+// reaches out of it, where no menu or pop-up belongs.
+func (t *chatTimeline) bubbleInView(row *chatShownRow) chatAnchor {
 	position := row.view.Position().SubtractXY(0, t.scroll.Offset.Y)
 	size := row.view.Size()
 	if hit, found := row.view.AreaBounds(chatRowBubble); found {
 		position, size = position.Add(hit.Position), hit.Size
 	}
-	// A tall bubble reaches out of the view, where no menu belongs.
 	top := max(position.Y, 0)
 	bottom := min(position.Y+size.Height, t.Size().Height)
 	position.Y, size.Height = top, max(bottom-top, 0)
-	t.menu(t.messages[i], t.anchorAt(position, size), true)
+
+	return t.anchorAt(position, size)
 }

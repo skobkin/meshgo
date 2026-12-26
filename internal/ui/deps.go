@@ -164,6 +164,9 @@ type LaunchOptions struct {
 
 // RuntimeDependencies is the complete dependency graph required to run the UI.
 type RuntimeDependencies struct {
+	// activity is set by the UI for itself; without it the window counts as active.
+	activity *windowActivity
+
 	Data     DataDependencies
 	Actions  ActionDependencies
 	Platform PlatformDependencies

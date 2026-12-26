@@ -2,6 +2,7 @@ package ui
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"fyne.io/fyne/v2"
@@ -120,4 +121,58 @@ func pickerButton(t *testing.T, window fyne.Window, emoji string) *chatButton {
 	t.Fatalf("reaction %q not found", emoji)
 
 	return nil
+}
+
+func timelineOf(tab fyne.CanvasObject) *chatTimeline { return chatsTabParts(tab).timeline }
+
+// hasMessage tells whether the timeline has a message with this in its body,
+// which may be out of view.
+func hasMessage(tab fyne.CanvasObject, body string) bool {
+	return slices.ContainsFunc(timelineOf(tab).messages, func(m chatMessageData) bool {
+		return strings.Contains(m.Message.Body, body)
+	})
+}
+
+// shownMessage is the row on screen of the message with this in its body.
+func shownMessage(t *testing.T, tab fyne.CanvasObject, body string) *chatShownRow {
+	t.Helper()
+	for _, row := range timelineOf(tab).shown {
+		if strings.Contains(row.data.Message.Body, body) {
+			return row
+		}
+	}
+	t.Fatalf("message %q not found", body)
+
+	return nil
+}
+
+// messagePoint is the middle of an area of a message, in the timeline.
+func messagePoint(t *testing.T, tab fyne.CanvasObject, body string, area chatRowArea) fyne.Position {
+	t.Helper()
+	row := shownMessage(t, tab, body)
+	hit, ok := row.view.AreaBounds(area)
+	if !ok {
+		t.Fatalf("message %q has no area %v", body, area)
+	}
+
+	return row.view.Position().SubtractXY(0, timelineOf(tab).scroll.Offset.Y).
+		Add(hit.Position).AddXY(hit.Size.Width/2, hit.Size.Height/2)
+}
+
+// rightClickMessage opens the menu of a message with the pointer, which then
+// leaves.
+func rightClickMessage(t *testing.T, tab fyne.CanvasObject, body string) {
+	t.Helper()
+	timeline := timelineOf(tab)
+	position := messagePoint(t, tab, body, chatRowBubble)
+	timeline.TappedSecondary(&fyne.PointEvent{
+		Position:         position,
+		AbsolutePosition: fyne.CurrentApp().Driver().AbsolutePositionForObject(timeline).Add(position),
+	})
+	timeline.MouseOut()
+}
+
+// scrollToTop turns the wheel up to the oldest message.
+func scrollToTop(tab fyne.CanvasObject) {
+	timelineOf(tab).wheel.Scrolled(&fyne.ScrollEvent{Scrolled: fyne.NewDelta(0, 1e6)})
 }

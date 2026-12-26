@@ -51,6 +51,9 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err erro
 		update.selfUpdate.Restart = func() error { return runtime.requestRestart() }
 	}
 
+	// Before the view, which follows it too.
+	dep.activity = newWindowActivity(fyApp, dep.Launch.StartHidden)
+
 	view := newMainView(
 		dep,
 		window,

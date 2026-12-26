@@ -6,11 +6,12 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/driver/desktop"
 	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/domain"
-	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
 func TestChatsTabRedrawsOnlyWhenADisplayedNameChanges(t *testing.T) {
@@ -66,7 +67,16 @@ func TestChatsTabRedrawsOnlyWhenADisplayedNameChanges(t *testing.T) {
 		ui.run()
 	}
 
-	if !showTooltipContaining(tab, tooltips, "Received from: Relay") {
+	hovers := func(area chatRowArea, text string) bool {
+		timeline := timelineOf(tab)
+		timeline.MouseOut()
+		timeline.MouseMoved(&desktop.MouseEvent{
+			PointEvent: fyne.PointEvent{Position: messagePoint(t, tab, "hello", area)},
+		})
+
+		return strings.Contains(tooltipText(tooltips), text)
+	}
+	if !hovers(chatRowIndicator, "Received from: Relay") {
 		t.Fatalf("expected hop tooltip")
 	}
 	var titles []*themedText
@@ -112,13 +122,13 @@ func TestChatsTabRedrawsOnlyWhenADisplayedNameChanges(t *testing.T) {
 
 	nodeStore.Upsert(domain.Node{NodeID: relayID, LongName: "Repeater"})
 	nodesChanged()
-	if !showTooltipContaining(tab, tooltips, "Received from: Repeater") {
+	if !hovers(chatRowIndicator, "Received from: Repeater") {
 		t.Fatalf("expected renamed relay in hop tooltip")
 	}
 
 	nodeStore.Upsert(domain.Node{NodeID: reactorID, LongName: "Dave"})
 	nodesChanged()
-	if !showTooltipContaining(tab, tooltips, "Dave") {
+	if !hovers(chatRowReaction, "Dave") {
 		t.Fatalf("expected renamed reaction sender")
 	}
 }
@@ -213,32 +223,18 @@ func TestChatNodeNamesChanged(t *testing.T) {
 	}
 }
 
-// showTooltipContaining hovers the tab's tooltip widgets until one shows text.
-func showTooltipContaining(tab, layer fyne.CanvasObject, text string) bool {
-	for _, object := range fynetest.LaidOutObjects(tab) {
-		hoverable, ok := object.(*widgets.TooltipWidget)
-		if !ok || !hoverable.Visible() {
-			continue
-		}
-		hoverable.MouseIn(nil)
-		if strings.Contains(tooltipText(layer), text) {
-			return true
-		}
-	}
-
-	return false
-}
-
 func tooltipText(layer fyne.CanvasObject) string {
 	var text strings.Builder
-	for _, object := range fynetest.LaidOutObjects(layer) {
+	walkRenderedObjects(layer, func(object fyne.CanvasObject) {
 		switch shown := object.(type) {
+		case *canvas.Text:
+			text.WriteString(shown.Text)
 		case *widget.Label:
 			text.WriteString(shown.Text)
 		case *widget.RichText:
 			text.WriteString(shown.String())
 		}
-	}
+	})
 
 	return text.String()
 }

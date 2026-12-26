@@ -366,3 +366,25 @@ func TestChatMenuTitleCutsBetweenCharacters(t *testing.T) {
 		t.Fatalf("expected %q, got %q", want, got)
 	}
 }
+
+// A relay which is the sender or the addressee needs no lookup by its byte.
+func TestBuildChatMessageDataRelayIsAnEnd(t *testing.T) {
+	for _, meta := range []messageMeta{
+		{From: "!1234abcd", Hops: ptrInt(2), RelayNode: ptrUint32(0xcd)},
+		{From: "!00000001", To: "!1234abcd", Hops: ptrInt(2), RelayNode: ptrUint32(0xcd)},
+	} {
+		data := buildChatMessageData(chatMessageInput{
+			Messages: []domain.ChatMessage{chatTestMessage("1", domain.MessageDirectionIn, "hi", meta)},
+			NodeName: func(nodeID string) string {
+				if nodeID == "!1234abcd" {
+					return "Alice"
+				}
+
+				return nodeID
+			},
+		})
+		if data[0].Relay != "Alice" || !data[0].RelayResolved {
+			t.Fatalf("expected the relay to be named, got %q", data[0].Relay)
+		}
+	}
+}

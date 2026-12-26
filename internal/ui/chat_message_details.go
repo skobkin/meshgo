@@ -1,4 +1,3 @@
-//nolint:unused // The timeline and the tab of the later stages use these.
 package ui
 
 import (

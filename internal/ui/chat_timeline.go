@@ -92,6 +92,9 @@ type chatTimeline struct {
 	hoverKey chatRowKey
 	press    *chatTimelinePart
 	tip      *chatTimelineTip
+	// covered is set while a pop-up is open over the messages, which have no
+	// tooltips then.
+	covered bool
 
 	// active is the message of the keyboard. It is marked while the timeline is
 	// focused and was last used by keys, not by the pointer.

@@ -7,6 +7,8 @@ import (
 	"fyne.io/fyne/v2"
 )
 
+const chatMenuTitleMaxLen = 32
+
 // chatMessageActions tells what can be done with a message. It does not know
 // whether sending is blocked, which is a state of the whole chat.
 type chatMessageActions struct {

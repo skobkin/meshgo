@@ -14,7 +14,9 @@ import (
 
 	fyneupdate "github.com/skobkin/go4updates/ui/fyne/update"
 
+	meshapp "github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/bus"
+	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
@@ -165,11 +167,11 @@ func TestMainViewCountTicksLeaveTheRestAlone(t *testing.T) {
 	if !reply.Visible() {
 		t.Fatal("no reply is set")
 	}
-	list.ScrollToOffset(100)
+	scrollListTo(list, 100)
 	look := func() seen {
 		return seen{
 			title: window.Title(), settings: view.connStatusPresenter.statusLabel.Text,
-			draft: entry.Text, reply: reply.reply.Text, offset: list.GetScrollOffset(), size: list.Size(),
+			draft: entry.Text, reply: reply.reply.Text, offset: list.scroll.Offset.Y, size: list.Size(),
 			focused: window.Canvas().Focused(), focusRequests: record.focusRequests,
 		}
 	}
@@ -247,7 +249,11 @@ func TestMainViewOverviewFromTheHeaderReturnsFocus(t *testing.T) {
 	view, list, window := newLongChatView(t, withLocalNode(&localID))
 	canvas := window.Canvas()
 	entry := composerOf(view.rightStack.Objects[0]).entry
-	list.ScrollToOffset(100)
+	scrollListTo(list, 100)
+	at := list.scroll.Offset.Y
+	if list.AtEnd() {
+		t.Fatal("the chat was not scrolled up")
+	}
 
 	closeOverview := func() {
 		t.Helper()
@@ -259,8 +265,8 @@ func TestMainViewOverviewFromTheHeaderReturnsFocus(t *testing.T) {
 		if canvas.Overlays().Top() != nil {
 			t.Fatal("the overview stayed open")
 		}
-		if !view.rightStack.Objects[0].Visible() || list.GetScrollOffset() != 100 {
-			t.Fatalf("expected the chat where it was, at %v", list.GetScrollOffset())
+		if !view.rightStack.Objects[0].Visible() || list.scroll.Offset.Y != at {
+			t.Fatalf("expected the chat where it was, at %v", list.scroll.Offset.Y)
 		}
 	}
 
@@ -400,5 +406,49 @@ func TestMainViewShowsAPauseFromTheBus(t *testing.T) {
 	view.sidebar.SwitchTab("App")
 	if button := mustFindButtonByText(t, view.rightStack.Objects[4], connectAgainText); !button.Visible() {
 		t.Fatal("expected the button in Settings")
+	}
+}
+
+// A window in the background reads nothing.
+func TestMainViewChatsHearTheWindowActivity(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	ui := useQueuedUI(t)
+	app := fynetest.NewTempApp(t)
+	store := domain.NewChatStore()
+	store.Load(
+		[]domain.Chat{{Key: "channel:0", Title: "General", Type: domain.ChatTypeChannel, UpdatedAt: time.Now()}},
+		map[string][]domain.ChatMessage{},
+	)
+	drainChatChanges(store)
+	activity := &windowActivity{}
+	activity.inBackground.Store(true)
+	window := app.NewWindow("main")
+	t.Cleanup(window.Close)
+	view := buildMainView(
+		RuntimeDependencies{activity: activity, Data: DataDependencies{
+			Config:           config.Default(),
+			Paths:            meshapp.Paths{MapTilesDir: t.TempDir()},
+			ChatStore:        store,
+			NodeStore:        domain.NewNodeStore(),
+			LocalNodeID:      func() string { return "" },
+			LastSelectedChat: func() (string, uint64) { return "channel:0", 0 },
+		}},
+		window,
+		app.Settings().ThemeVariant(),
+		busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected},
+		fyneupdate.SelfUpdate{},
+	)
+	view.mount(window)
+	window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
+	ui.run()
+	tab := view.rightStack.Objects[0].(*chatsTabWidget).tab
+
+	store.AppendMessage(incomingMessage("channel:0", "1", "news", time.Now()))
+	ui.waitFor(t, func() bool { return hasMessage(view.rightStack.Objects[0], "news") })
+
+	if !tab.unreadByKey["channel:0"] {
+		t.Fatal("expected the message to stay unread")
 	}
 }

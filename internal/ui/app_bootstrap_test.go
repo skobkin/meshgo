@@ -317,6 +317,10 @@ func TestRunKeepsTheSendGateInformed(t *testing.T) {
 	) mainView {
 		view := previous(dep, window, variant, status, selfUpdate)
 		gate = view.sendGate
+		// The chats learn from it whether the window can be seen.
+		if dep.activity == nil {
+			t.Error("expected the view to be told about the window")
+		}
 
 		return view
 	}

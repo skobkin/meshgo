@@ -1,22 +1,10 @@
 package ui
 
 import (
-	"fmt"
 	"strings"
-
-	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/domain"
 )
-
-func messageTextLine(m domain.ChatMessage, meta messageMeta, hasMeta bool, nodeNameByID func(string) string, localNodeID func() string) string {
-	sender, body, hasSender := messageTextParts(m, meta, hasMeta, nodeNameByID, localNodeID)
-	if hasSender {
-		return fmt.Sprintf("%s: %s", sender, body)
-	}
-
-	return body
-}
 
 func messageTextParts(m domain.ChatMessage, meta messageMeta, hasMeta bool, nodeNameByID func(string) string, localNodeID func() string) (sender, body string, hasSender bool) {
 	if m.Direction == domain.MessageDirectionOut {
@@ -40,35 +28,6 @@ func messageTextParts(m domain.ChatMessage, meta messageMeta, hasMeta bool, node
 	}
 
 	return "", m.Body, false
-}
-
-func messageTextSegments(m domain.ChatMessage, meta messageMeta, hasMeta bool, nodeNameByID func(string) string, localNodeID func() string) []widget.RichTextSegment {
-	sender, body, hasSender := messageTextParts(m, meta, hasMeta, nodeNameByID, localNodeID)
-	if hasSender {
-		return []widget.RichTextSegment{
-			&widget.TextSegment{Text: sender, Style: widget.RichTextStyleStrong},
-			&widget.TextSegment{Text: ": " + body, Style: widget.RichTextStyleInline},
-		}
-	}
-
-	return []widget.RichTextSegment{
-		&widget.TextSegment{Text: body, Style: widget.RichTextStyleInline},
-	}
-}
-
-func quoteSegments(message domain.ChatMessage, nodeNameByID func(string) string, localNodeID func() string) []widget.RichTextSegment {
-	meta, hasMeta := parseMessageMeta(message.MetaJSON)
-	sender, body, hasSender := messageTextParts(message, meta, hasMeta, nodeNameByID, localNodeID)
-	if !hasSender {
-		return []widget.RichTextSegment{
-			&widget.TextSegment{Text: body, Style: widget.RichTextStyleInline},
-		}
-	}
-
-	return []widget.RichTextSegment{
-		&widget.TextSegment{Text: sender, Style: widget.RichTextStyleStrong},
-		&widget.TextSegment{Text: "\n" + body, Style: widget.RichTextStyleInline},
-	}
 }
 
 func compactWhitespace(s string) string {
