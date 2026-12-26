@@ -269,13 +269,13 @@ func TestNodeLoRaSettingsFrequencySlotValidation(t *testing.T) {
 		if !ok {
 			t.Fatalf("expected preset checkbox")
 		}
-		region.SetSelected("United States (US)")
+		region.SetSelected("United States")
 		usePreset.SetChecked(true)
 		mode, ok := mustFindFormItem(t, page, "Modem preset").Widget.(*widget.Select)
 		if !ok {
 			t.Fatalf("expected modem preset select")
 		}
-		mode.SetSelected("Long Fast")
+		mode.SetSelected("Long Range - Fast")
 
 		const message = "frequency slot must be between 0 and 104 for selected region/settings"
 		typeAndLeave(mustFindFormEntry(t, page, "Frequency slot"), "200")

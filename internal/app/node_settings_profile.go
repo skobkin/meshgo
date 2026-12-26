@@ -252,10 +252,15 @@ func (s *NodeSettingsService) ImportProfile(
 		}
 	}
 
+	// urlLoRa is set if the LoRa config of the channel URL is used and not the
+	// profile's own one.
+	var urlLoRa *generated.Config_LoRaConfig
 	if channelSet != nil {
 		channelSet.Settings = withoutBlankSecondaries(channelSet.GetSettings())
 		if config := profile.GetConfig().GetLora(); isShareFormOf(channelSet.GetLoraConfig(), config) {
 			channelSet.LoraConfig = cloneProtoMessage(config)
+		} else {
+			urlLoRa = channelSet.GetLoraConfig()
 		}
 	}
 
@@ -288,6 +293,12 @@ func (s *NodeSettingsService) ImportProfile(
 			}
 			if current.GetLora().GetRegion() != lora.GetRegion() {
 				newRegion = lora.GetRegion()
+			}
+			// A link describes the radio settings of a channel, not this hardware.
+			if urlLoRa != nil {
+				urlLoRa.FemLnaMode = current.GetLora().GetFemLnaMode()
+				urlLoRa.SerialHalOnly = current.GetLora().GetSerialHalOnly()
+				urlLoRa.TransparentMode = current.GetLora().GetTransparentMode()
 			}
 
 			return nil

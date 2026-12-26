@@ -75,7 +75,8 @@ func TestImportProfileChoosesTheLoRaConfig(t *testing.T) {
 		{name: "older MeshGo without preset", config: manual, url: oldManual, out: manual},
 		{name: "Android", config: full, url: full, out: full},
 		{name: "really different", config: full, url: different, out: different},
-		{name: "different slot", config: chosenSlot, url: otherSlot, out: otherSlot},
+		// The node has none of the hardware settings.
+		{name: "different slot", config: chosenSlot, url: otherSlot, out: withoutHardwareLoRa(otherSlot)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			service, node := newSettingsNode(t)
@@ -91,6 +92,13 @@ func TestImportProfileChoosesTheLoRaConfig(t *testing.T) {
 			}
 		})
 	}
+}
+
+func withoutHardwareLoRa(lora *generated.Config_LoRaConfig) *generated.Config_LoRaConfig {
+	out := proto.CloneOf(lora)
+	out.FemLnaMode, out.SerialHalOnly, out.TransparentMode = 0, false, false
+
+	return out
 }
 
 func channelURLOf(t *testing.T, lora *generated.Config_LoRaConfig, settings ...*generated.ChannelSettings) string {

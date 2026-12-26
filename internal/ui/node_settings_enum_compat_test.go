@@ -32,8 +32,8 @@ func TestNodeLoRaUnknownEnumsRoundTrip(t *testing.T) {
 	for _, tc := range tests {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
-			selectWidget := widget.NewSelect(nil, nil)
-			nodeLoRaSetEnumSelect(selectWidget, tc.options, tc.value)
+			selectWidget := widget.NewSelect(nodeLoRaChoices(tc.options, []int32{tc.value}, func(int32) bool { return true }), nil)
+			selectWidget.SetSelected(nodeLoRaEnumLabel(tc.value, tc.options))
 
 			got, err := nodeLoRaParseEnumLabel(tc.name, selectWidget.Selected, tc.options)
 			if err != nil {

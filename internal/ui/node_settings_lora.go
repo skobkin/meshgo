@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,6 +48,11 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 	txPowerEntry := widget.NewEntry()
 	paFanDisabledBox := widget.NewCheck("", nil)
 
+	licensedRegionNote := widget.NewLabel("This region's presets are for licensed (amateur radio) operators only. " +
+		"Enable Licensed amateur radio (HAM) on the User page to switch to such a region or change its preset.")
+	licensedRegionNote.Wrapping = fyne.TextWrapWord
+	licensedRegionNote.Hide()
+
 	usesManualModem := func() bool { return !useModemPresetBox.Checked }
 	bandwidthEntry.Validator = nodeSettingsValidatorWhen(
 		usesManualModem,
@@ -75,6 +81,7 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 	presetForm := widget.NewForm(
 		modemPresetItem,
 	)
+	codingRateOverride := newNodeLoRaCodingRateOverride(codingRateEntry)
 	manualForm := widget.NewForm(
 		bandwidthItem,
 		spreadFactorItem,
@@ -97,6 +104,8 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 	formContent := container.NewVBox(
 		basicForm,
 		presetForm,
+		codingRateOverride.form,
+		licensedRegionNote,
 		manualForm,
 		advancedForm,
 		paFanForm,
@@ -113,10 +122,19 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		channelNumAuto        bool
 		overrideFrequencyAuto bool
 		primaryChannelTitle   string
-		presetVisibilityInit  bool
-		presetVisibilityMode  bool
-		paFanVisibilityInit   bool
-		paFanVisibleMode      bool
+		// primaryChannelListed is set once the channel list has told whether
+		// the title is the channel's own name.
+		primaryChannelListed bool
+		primaryChannelNamed  bool
+		presetVisibilityInit bool
+		presetVisibilityMode bool
+		paFanVisibilityInit  bool
+		paFanVisibleMode     bool
+		licenseNoteVisible   bool
+		codingRateShown      bool
+		// formRadio is what the form held before its last change of region,
+		// preset or bandwidth.
+		formRadio app.NodeLoRaSettings
 	)
 
 	isConnected := func() bool {
@@ -138,9 +156,44 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		primaryChannelTitle = title
 	}
 
+	// codingRateInEffect is the rate which the preset runs with instead of its
+	// own, or 0. Only what the node itself holds can lower it.
+	codingRateInEffect := func(preset int32, rate uint32) uint32 {
+		mu.Lock()
+		fromNode := baseline.UsePreset && preset == baseline.ModemPreset && rate == baseline.CodingRate
+		mu.Unlock()
+		if fromNode {
+			return nodeCapabilitiesOf(dep).NodeCodingRateOverride(preset, rate)
+		}
+
+		return app.LoRaCodingRateOverride(preset, rate)
+	}
+	// storedCodingRate is what to send with a preset.
+	storedCodingRate := func(preset int32, rate uint32) uint32 {
+		own, ok := app.LoRaPresetCodingRate(preset)
+		if !ok {
+			return rate
+		}
+		if override := codingRateInEffect(preset, rate); override != 0 {
+			return override
+		}
+
+		return own
+	}
+
+	firmwareVersion := func(settings app.NodeLoRaSettings) app.FirmwareVersion {
+		return nodeCapabilitiesOf(dep).LoRaFirmware(settings)
+	}
+
 	channelTitle := func(settings app.NodeLoRaSettings) string {
 		mu.Lock()
 		title := strings.TrimSpace(primaryChannelTitle)
+		switch {
+		case !primaryChannelListed:
+			title = nodeLoRaChannelName(title, baseline)
+		case !primaryChannelNamed:
+			title = ""
+		}
 		mu.Unlock()
 
 		return nodeLoRaPrimaryChannelTitle(settings, title)
@@ -168,6 +221,41 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		}
 
 		return text
+	}
+
+	// readFormRadio updates formRadio with the fields of the form which decide
+	// the presets and slots on offer.
+	readFormRadio := func() app.NodeLoRaSettings {
+		out := formRadio
+		if region, err := nodeLoRaParseEnumLabel("region frequency plan", regionSelect.Selected, nodeLoRaRegionOptions); err == nil {
+			out.Region = region
+		}
+		out.UsePreset = useModemPresetBox.Checked
+		if preset, err := nodeLoRaParseEnumLabel("modem preset", modemPresetSelect.Selected, nodeLoRaModemPresetOptions); err == nil {
+			out.ModemPreset = preset
+		}
+		if bandwidth, err := parseNodeLoRaUint32Field("bandwidth", bandwidthEntry.Text); err == nil {
+			out.Bandwidth = bandwidth
+		}
+
+		return out
+	}
+	formRegion := func() generated.Config_LoRaConfig_RegionCode {
+		return generated.Config_LoRaConfig_RegionCode(readFormRadio().Region)
+	}
+
+	refreshChoices := func() {
+		capabilities := nodeCapabilitiesOf(dep)
+		current := readFormRadio()
+		mu.Lock()
+		loaded := cloneNodeLoRaSettings(baseline)
+		mu.Unlock()
+		regionSelect.SetOptions(nodeLoRaRegionChoices(capabilities, current.Region, loaded.Region))
+		presets := []int32{current.ModemPreset}
+		if current.Region == loaded.Region {
+			presets = append(presets, loaded.ModemPreset)
+		}
+		modemPresetSelect.SetOptions(nodeLoRaPresetChoices(capabilities, formRegion(), presets...))
 	}
 
 	// frequencySlotLimitSettings holds the form values that decide the number of
@@ -229,7 +317,7 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 				return nil
 			}
 
-			return validateNodeLoRaFrequencySlot(settings, channelNum)
+			return validateNodeLoRaFrequencySlot(settings, channelNum, firmwareVersion(settings))
 		},
 	)
 	overrideFrequencyEntry.Validator = nodeSettingsValidatorWhen(
@@ -258,14 +346,14 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 
 		title := channelTitle(preview)
 		if autoChannel {
-			effectiveChannelNum := nodeLoRaEffectiveChannelNum(preview, title)
+			effectiveChannelNum := app.LoRaEffectiveChannelNum(preview, title, firmwareVersion(preview))
 			// This also runs while a form is being applied, so restore the previous state.
 			wasApplying := applyingForm.Swap(true)
 			frequencySlotEntry.SetText(strconv.FormatUint(uint64(effectiveChannelNum), 10))
 			applyingForm.Store(wasApplying)
 		}
 		if autoOverride {
-			effectiveFrequency := nodeLoRaEffectiveRadioFreq(preview, title)
+			effectiveFrequency := app.LoRaEffectiveRadioFreq(preview, title, firmwareVersion(preview))
 			// This also runs while a form is being applied, so restore the previous state.
 			wasApplying := applyingForm.Swap(true)
 			overrideFrequencyEntry.SetText(strconv.FormatFloat(float64(effectiveFrequency), 'f', -1, 32))
@@ -275,10 +363,12 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 
 	setForm := func(settings app.NodeLoRaSettings) {
 		nodeIDLabel.SetText(orUnknown(settings.NodeID))
-		nodeLoRaSetEnumSelect(regionSelect, nodeLoRaRegionOptions, settings.Region)
+		formRadio = cloneNodeLoRaSettings(settings)
+		regionSelect.Selected = nodeLoRaEnumLabel(settings.Region, nodeLoRaRegionOptions)
+		modemPresetSelect.Selected = nodeLoRaEnumLabel(settings.ModemPreset, nodeLoRaModemPresetOptions)
 		useModemPresetBox.SetChecked(settings.UsePreset)
-		nodeLoRaSetEnumSelect(modemPresetSelect, nodeLoRaModemPresetOptions, settings.ModemPreset)
 		bandwidthEntry.SetText(strconv.FormatUint(uint64(settings.Bandwidth), 10))
+		refreshChoices()
 		spreadFactorEntry.SetText(strconv.FormatUint(uint64(settings.SpreadFactor), 10))
 		codingRateEntry.SetText(strconv.FormatUint(uint64(settings.CodingRate), 10))
 		ignoreMqttBox.SetChecked(settings.IgnoreMqtt)
@@ -290,7 +380,7 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		primaryTitle := channelTitle(settings)
 		if settings.ChannelNum == 0 {
 			channelNumAuto = true
-			effectiveChannelNum := nodeLoRaEffectiveChannelNum(settings, primaryTitle)
+			effectiveChannelNum := app.LoRaEffectiveChannelNum(settings, primaryTitle, firmwareVersion(settings))
 			frequencySlotEntry.SetText(strconv.FormatUint(uint64(effectiveChannelNum), 10))
 		} else {
 			channelNumAuto = false
@@ -299,7 +389,7 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		sx126xRxBoostedGainBox.SetChecked(settings.Sx126XRxBoostedGain)
 		if settings.OverrideFrequency == 0 {
 			overrideFrequencyAuto = true
-			effectiveFrequency := nodeLoRaEffectiveRadioFreq(settings, primaryTitle)
+			effectiveFrequency := app.LoRaEffectiveRadioFreq(settings, primaryTitle, firmwareVersion(settings))
 			overrideFrequencyEntry.SetText(strconv.FormatFloat(float64(effectiveFrequency), 'f', -1, 32))
 		} else {
 			overrideFrequencyAuto = false
@@ -341,14 +431,26 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		isSaving := saving
 		mu.Unlock()
 
-		if isSaving {
-			useModemPresetBox.Disable()
-		} else {
-			useModemPresetBox.Enable()
+		// The readback after a save replaces the form, so edits would be lost.
+		for _, field := range []fyne.Disableable{
+			regionSelect, useModemPresetBox, ignoreMqttBox, okToMqttBox, txEnabledBox, overrideDutyCycleBox,
+			hopLimitSelect, frequencySlotEntry, sx126xRxBoostedGainBox, overrideFrequencyEntry, txPowerEntry,
+		} {
+			if isSaving {
+				field.Disable()
+			} else {
+				field.Enable()
+			}
 		}
 
 		showPreset := useModemPresetBox.Checked
-		if !isSaving && showPreset {
+		gated := nodeCapabilitiesOf(dep).PresetsGated(formRegion())
+		if gated {
+			licensedRegionNote.Show()
+		} else {
+			licensedRegionNote.Hide()
+		}
+		if !isSaving && showPreset && !gated {
 			modemPresetSelect.Enable()
 		} else {
 			modemPresetSelect.Disable()
@@ -370,6 +472,28 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		} else {
 			presetForm.Hide()
 			manualForm.Show()
+		}
+		radioSettings := readFormRadio()
+		_, knownPreset := app.LoRaPresetCodingRate(radioSettings.ModemPreset)
+		showCodingRate := showPreset && knownPreset && nodeCapabilitiesOf(dep).SupportsCodingRateOverride()
+		if showCodingRate {
+			stored, err := parseNodeLoRaUint32Field("coding rate", codingRateEntry.Text)
+			if err != nil {
+				stored = 0
+			}
+			codingRateOverride.show(radioSettings.ModemPreset, codingRateInEffect(radioSettings.ModemPreset, stored))
+			codingRateOverride.form.Show()
+		} else {
+			codingRateOverride.form.Hide()
+		}
+		// A preset at the highest rate has a choice only if the node runs a lower one.
+		rate, err := parseNodeLoRaUint32Field("coding rate", codingRateEntry.Text)
+		noChoice := nodeLoRaCodingRateAtMax(radioSettings.ModemPreset) &&
+			(err != nil || codingRateInEffect(radioSettings.ModemPreset, rate) == 0)
+		if isSaving || !knownPreset || gated || noChoice {
+			codingRateOverride.choice.Disable()
+		} else {
+			codingRateOverride.choice.Enable()
 		}
 		showPaFan := nodeLoRaHasPaFan(localBoardModel())
 		if showPaFan {
@@ -395,6 +519,14 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 			paFanVisibleMode = showPaFan
 			needsRefresh = true
 		}
+		if codingRateShown != showCodingRate {
+			codingRateShown = showCodingRate
+			needsRefresh = true
+		}
+		if licenseNoteVisible != gated {
+			licenseNoteVisible = gated
+			needsRefresh = true
+		}
 		if needsRefresh {
 			formContent.Refresh()
 		}
@@ -404,13 +536,21 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 	}
 
 	updateButtons := func() {
+		// Firmware drops a change to a region which needs a license.
+		region := formRegion()
+		gated := nodeCapabilitiesOf(dep).PresetsGated(region)
+		if target, ok := localTarget(); ok {
+			nodeIDLabel.SetText(target.NodeID)
+		}
 		mu.Lock()
+		// The node's own region stays savable, to switch transmitting off.
+		blocked := gated && int32(region) != baseline.Region
 		activePage := ""
 		if saveGate != nil {
 			activePage = strings.TrimSpace(saveGate.ActivePage())
 		}
 		connected := isConnected()
-		canSave := dep.Actions.NodeSettings != nil && connected && !saving && dirty && (activePage == "" || activePage == pageID)
+		canSave := dep.Actions.NodeSettings != nil && connected && !saving && !blocked && dirty && (activePage == "" || activePage == pageID)
 		canCancel := !saving && dirty
 		canReload := dep.Actions.NodeSettings != nil && !saving
 		mu.Unlock()
@@ -433,13 +573,36 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		updateFieldAvailability()
 	}
 
+	// comparable makes the rates of a preset which are the same in effect equal.
+	comparable := func(values nodeLoRaSettingsFormValues) nodeLoRaSettingsFormValues {
+		if !values.UsePreset {
+			// Not sent with custom settings.
+			values.ModemPreset = ""
+
+			return values
+		}
+		if !nodeCapabilitiesOf(dep).SupportsCodingRateOverride() {
+			return values
+		}
+		preset, presetErr := nodeLoRaParseEnumLabel("modem preset", values.ModemPreset, nodeLoRaModemPresetOptions)
+		rate, rateErr := parseNodeLoRaUint32Field("coding rate", values.CodingRate)
+		if presetErr == nil && rateErr == nil {
+			values.CodingRate = strconv.FormatUint(uint64(storedCodingRate(preset, rate)), 10)
+		}
+
+		return values
+	}
+
 	markDirty := func() {
 		if applyingForm.Load() {
 			return
 		}
-		formValues := readFormValues()
 		mu.Lock()
-		dirty = formValues != baselineFormValues
+		loaded := baselineFormValues
+		mu.Unlock()
+		changed := comparable(readFormValues()) != comparable(loaded)
+		mu.Lock()
+		dirty = changed
 		mu.Unlock()
 		updateButtons()
 	}
@@ -490,6 +653,11 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 				return app.NodeLoRaSettings{}, err
 			}
 			next.ModemPreset = modemPreset
+			// Older firmware ignores the rate, so the node's one is left alone.
+			stored, err := parseNodeLoRaUint32Field("coding rate", codingRateEntry.Text)
+			if err == nil && nodeCapabilitiesOf(dep).SupportsCodingRateOverride() {
+				next.CodingRate = storedCodingRate(modemPreset, stored)
+			}
 		} else {
 			bandwidth, err := parseNodeLoRaUint32Field("bandwidth", bandwidthEntry.Text)
 			if err != nil {
@@ -517,7 +685,7 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		next.OverrideFrequency = overrideFrequency
 		next.TxPower = txPower
 		next.PaFanDisabled = paFanDisabledBox.Checked
-		if err := validateNodeLoRaFrequencySlot(next, channelNum); err != nil {
+		if err := validateNodeLoRaFrequencySlot(next, channelNum, firmwareVersion(next)); err != nil {
 			return app.NodeLoRaSettings{}, err
 		}
 
@@ -601,23 +769,115 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		startReloadFromDevice(target)
 	}
 
-	regionSelect.OnChanged = func(_ string) {
+	// updateSlot drops the slot when the form moves to other slots, and brings
+	// the node's one back with its values.
+	updateSlot := func() {
+		next := readFormRadio()
+		current, err := parseNodeLoRaUint32Field("frequency slot", rawChannelNumText())
+		if err != nil {
+			current = math.MaxUint32
+		}
+		next.ChannelNum = current
+		mu.Lock()
+		slot := app.LoRaSlotAfter(formRadio, next, baseline)
+		mu.Unlock()
+		formRadio = next
+		if slot == current {
+			return
+		}
+		mu.Lock()
+		channelNumAuto = slot == 0
+		mu.Unlock()
+		if slot != 0 {
+			applyingForm.Store(true)
+			frequencySlotEntry.SetText(strconv.FormatUint(uint64(slot), 10))
+			applyingForm.Store(false)
+		}
+	}
+	// rebaseCodingRate keeps the old preset's own rate from counting as an
+	// override of the new one.
+	rebaseCodingRate := func(previous, preset int32) {
+		stored, err := parseNodeLoRaUint32Field("coding rate", codingRateEntry.Text)
+		// With custom settings the rate is the user's own.
+		if err != nil || !useModemPresetBox.Checked || previous == preset ||
+			app.LoRaCodingRateOverride(previous, stored) != 0 ||
+			!nodeCapabilitiesOf(dep).SupportsCodingRateOverride() {
+			return
+		}
+		rate := app.LoRaStoredCodingRate(preset, 0)
+		mu.Lock()
+		if preset == baseline.ModemPreset {
+			rate = baseline.CodingRate
+		}
+		mu.Unlock()
+		codingRateEntry.SetText(strconv.FormatUint(uint64(rate), 10))
+	}
+	// swapRegion moves to the sibling of an 868 MHz EU region which the preset
+	// belongs to, as firmware 2.8 does.
+	swapRegion := func() {
+		next := readFormRadio()
+		if !next.UsePreset || firmwareVersion(next) < app.FirmwareVersion2_8 {
+			return
+		}
+		region := app.LoRaSwappedRegion(
+			generated.Config_LoRaConfig_RegionCode(next.Region),
+			generated.Config_LoRaConfig_ModemPreset(next.ModemPreset),
+		)
+		if int32(region) != next.Region {
+			// Set directly: the preset must stay.
+			regionSelect.Selected = nodeLoRaEnumLabel(int32(region), nodeLoRaRegionOptions)
+			regionSelect.Refresh()
+		}
+	}
+	radioChanged := func() {
+		if !applyingForm.Load() {
+			rebaseCodingRate(formRadio.ModemPreset, readFormRadio().ModemPreset)
+			refreshChoices()
+			updateSlot()
+		}
 		refreshComputedDisplay()
 		markDirty()
 	}
+
+	regionSelect.OnChanged = func(_ string) {
+		if !applyingForm.Load() {
+			next := readFormRadio()
+			preset := nodeCapabilitiesOf(dep).PresetForRegionChange(
+				generated.Config_LoRaConfig_RegionCode(formRadio.Region),
+				generated.Config_LoRaConfig_RegionCode(next.Region),
+				generated.Config_LoRaConfig_ModemPreset(next.ModemPreset),
+			)
+			// Set directly, so that the change of the region is handled once.
+			modemPresetSelect.Selected = nodeLoRaEnumLabel(int32(preset), nodeLoRaModemPresetOptions)
+		}
+		radioChanged()
+	}
 	useModemPresetBox.OnChanged = func(_ bool) {
+		if !applyingForm.Load() {
+			if useModemPresetBox.Checked {
+				// The unused preset may belong to a sibling region. The region
+				// stays, as it applies to the custom settings too.
+				next := readFormRadio()
+				preset := nodeCapabilitiesOf(dep).PresetForSwitchingOn(
+					generated.Config_LoRaConfig_RegionCode(next.Region),
+					generated.Config_LoRaConfig_ModemPreset(next.ModemPreset),
+				)
+				modemPresetSelect.Selected = nodeLoRaEnumLabel(int32(preset), nodeLoRaModemPresetOptions)
+			}
+			refreshChoices()
+			updateSlot()
+		}
 		refreshComputedDisplay()
 		markDirty()
 		updateFieldAvailability()
 	}
 	modemPresetSelect.OnChanged = func(_ string) {
-		refreshComputedDisplay()
-		markDirty()
+		if !applyingForm.Load() {
+			swapRegion()
+		}
+		radioChanged()
 	}
-	bandwidthEntry.OnChanged = func(_ string) {
-		refreshComputedDisplay()
-		markDirty()
-	}
+	bandwidthEntry.OnChanged = func(_ string) { radioChanged() }
 	spreadFactorEntry.OnChanged = func(_ string) { markDirty() }
 	codingRateEntry.OnChanged = func(_ string) { markDirty() }
 	ignoreMqttBox.OnChanged = func(_ bool) { markDirty() }
@@ -708,10 +968,16 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		controls.SetStatus("Saving LoRa settings…", 1, 3)
 		updateButtons()
 
+		// Taken now, as a change of the node's number may reset it.
+		capabilities := nodeCapabilitiesOf(dep)
 		go func(settings app.NodeLoRaSettings) {
 			ctx, cancel, report := newNodeSettingsSaveContext(nodeSettingsSaveTimeout)
 			defer cancel()
 			err := dep.Actions.NodeSettings.SaveLoRaSettings(ctx, target, settings)
+			var outcome nodeLoRaSaveOutcome
+			if err == nil {
+				outcome = readNodeLoRaSaveOutcome(ctx, dep, capabilities, target, settings)
+			}
 			fyne.Do(func() {
 				mu.Lock()
 				saving = false
@@ -726,7 +992,7 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 
 					return
 				}
-				baseline = cloneNodeLoRaSettings(settings)
+				baseline = cloneNodeLoRaSettings(outcome.settings)
 				baselineFormValues = nodeLoRaFormValuesFromSettings(baseline)
 				dirty = false
 				applied := cloneNodeLoRaSettings(baseline)
@@ -734,7 +1000,7 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 
 				applyForm(applied)
 				nodeSettingsTabLogger.Info("saved node LoRa settings", "page_id", pageID, "node_id", target.NodeID)
-				controls.SetStatus(withSaveWarnings("Saved LoRa settings.", report), 3, 3)
+				controls.SetStatus(withSaveWarnings(outcome.status, report), 3, 3)
 				updateButtons()
 			})
 		}(next)
@@ -775,13 +1041,15 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 				if !ok {
 					continue
 				}
-				title, ok := nodeLoRaPrimaryTitleFromChannels(channels)
+				primary, ok := nodeLoRaPrimaryFromChannels(channels)
 				if !ok {
 					continue
 				}
 				fyne.Do(func() {
 					mu.Lock()
-					primaryChannelTitle = title
+					primaryChannelTitle = primary.Title
+					primaryChannelListed = true
+					primaryChannelNamed = primary.Named
 					mu.Unlock()
 					refreshComputedDisplay()
 					markDirty()
@@ -789,8 +1057,13 @@ func newNodeLoRaSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 			}
 		}()
 	}
-	// The page lives as long as the app, so the listener is never stopped.
+	// The page lives as long as the app, so the listeners are never stopped.
 	listenNodeStoreChanges(dep.Data.Bus, updateButtons)
+	listenChangesOn(dep.Data.Bus, bus.TopicNodeCapabilities, scheduleOnUI, func() {
+		refreshChoices()
+		refreshComputedDisplay()
+		updateButtons()
+	})
 	updateButtons()
 
 	content := container.NewVBox(
@@ -827,70 +1100,22 @@ type nodeLoRaSettingsFormValues struct {
 	PaFanDisabled       bool
 }
 
-type nodeLoRaEnumOption struct {
-	Label string
-	Value int32
-}
-
-var nodeLoRaRegionOptions = []nodeLoRaEnumOption{
-	{Label: "Unset", Value: int32(generated.Config_LoRaConfig_UNSET)},
-	{Label: "United States (US)", Value: int32(generated.Config_LoRaConfig_US)},
-	{Label: "Europe 433 MHz (EU_433)", Value: int32(generated.Config_LoRaConfig_EU_433)},
-	{Label: "Europe 868 MHz (EU_868)", Value: int32(generated.Config_LoRaConfig_EU_868)},
-	{Label: "China (CN)", Value: int32(generated.Config_LoRaConfig_CN)},
-	{Label: "Japan (JP)", Value: int32(generated.Config_LoRaConfig_JP)},
-	{Label: "Australia/New Zealand (ANZ)", Value: int32(generated.Config_LoRaConfig_ANZ)},
-	{Label: "Korea (KR)", Value: int32(generated.Config_LoRaConfig_KR)},
-	{Label: "Taiwan (TW)", Value: int32(generated.Config_LoRaConfig_TW)},
-	{Label: "Russia (RU)", Value: int32(generated.Config_LoRaConfig_RU)},
-	{Label: "India (IN)", Value: int32(generated.Config_LoRaConfig_IN)},
-	{Label: "New Zealand 865 MHz (NZ_865)", Value: int32(generated.Config_LoRaConfig_NZ_865)},
-	{Label: "Thailand (TH)", Value: int32(generated.Config_LoRaConfig_TH)},
-	{Label: "2.4 GHz (LORA_24)", Value: int32(generated.Config_LoRaConfig_LORA_24)},
-	{Label: "Ukraine 433 MHz (UA_433)", Value: int32(generated.Config_LoRaConfig_UA_433)},
-	{Label: "Ukraine 868 MHz (UA_868)", Value: int32(generated.Config_LoRaConfig_UA_868)}, //nolint:staticcheck // still valid on firmware before 2.8
-	{Label: "Malaysia 433 MHz (MY_433)", Value: int32(generated.Config_LoRaConfig_MY_433)},
-	{Label: "Malaysia 919 MHz (MY_919)", Value: int32(generated.Config_LoRaConfig_MY_919)},
-	{Label: "Singapore 923 MHz (SG_923)", Value: int32(generated.Config_LoRaConfig_SG_923)},
-	{Label: "Philippines 433 MHz (PH_433)", Value: int32(generated.Config_LoRaConfig_PH_433)},
-	{Label: "Philippines 868 MHz (PH_868)", Value: int32(generated.Config_LoRaConfig_PH_868)},
-	{Label: "Philippines 915 MHz (PH_915)", Value: int32(generated.Config_LoRaConfig_PH_915)},
-	{Label: "Australia/New Zealand 433 MHz (ANZ_433)", Value: int32(generated.Config_LoRaConfig_ANZ_433)},
-	{Label: "Kazakhstan 433 MHz (KZ_433)", Value: int32(generated.Config_LoRaConfig_KZ_433)},
-	{Label: "Kazakhstan 863 MHz (KZ_863)", Value: int32(generated.Config_LoRaConfig_KZ_863)},
-	{Label: "Nepal 865 MHz (NP_865)", Value: int32(generated.Config_LoRaConfig_NP_865)},
-	{Label: "Brazil 902 MHz (BR_902)", Value: int32(generated.Config_LoRaConfig_BR_902)},
-}
-
-var nodeLoRaModemPresetOptions = []nodeLoRaEnumOption{
-	{Label: "Long Fast", Value: app.LoRaModemPresetLongFast},
-	{Label: "Long Slow", Value: app.LoRaModemPresetLongSlow},
-	{Label: "Very Long Slow", Value: app.LoRaModemPresetVeryLongSlow},
-	{Label: "Medium Slow", Value: app.LoRaModemPresetMediumSlow},
-	{Label: "Medium Fast", Value: app.LoRaModemPresetMediumFast},
-	{Label: "Short Slow", Value: app.LoRaModemPresetShortSlow},
-	{Label: "Short Fast", Value: app.LoRaModemPresetShortFast},
-	{Label: "Long Moderate", Value: app.LoRaModemPresetLongModerate},
-	{Label: "Short Turbo", Value: app.LoRaModemPresetShortTurbo},
-	{Label: "Long Turbo", Value: app.LoRaModemPresetLongTurbo},
-}
-
 var nodeLoRaHopLimitOptions = []string{"0", "1", "2", "3", "4", "5", "6", "7"}
 
-func nodeLoRaPrimaryTitleFromChannels(channels domain.ChannelList) (string, bool) {
+func nodeLoRaPrimaryFromChannels(channels domain.ChannelList) (domain.ChannelInfo, bool) {
 	for _, item := range channels.Items {
 		if item.Index != 0 {
 			continue
 		}
-		title := strings.TrimSpace(item.Title)
-		if title == "" {
-			return "", false
+		item.Title = strings.TrimSpace(item.Title)
+		if item.Title == "" {
+			return domain.ChannelInfo{}, false
 		}
 
-		return title, true
+		return item, true
 	}
 
-	return "", false
+	return domain.ChannelInfo{}, false
 }
 
 func nodeLoRaPrimaryTitleFromChatStore(store *domain.ChatStore) (string, bool) {
@@ -904,22 +1129,6 @@ func nodeLoRaPrimaryTitleFromChatStore(store *domain.ChatStore) (string, bool) {
 
 func nodeLoRaPrimaryChannelTitle(settings app.NodeLoRaSettings, knownTitle string) string {
 	return app.LoRaPrimaryChannelTitle(settings, knownTitle)
-}
-
-func nodeLoRaNumChannels(settings app.NodeLoRaSettings) uint32 {
-	return app.LoRaNumChannels(settings)
-}
-
-func nodeLoRaEffectiveChannelNum(settings app.NodeLoRaSettings, primaryChannelTitle string) uint32 {
-	return app.LoRaEffectiveChannelNum(settings, primaryChannelTitle)
-}
-
-func nodeLoRaEffectiveRadioFreq(settings app.NodeLoRaSettings, primaryChannelTitle string) float32 {
-	return app.LoRaEffectiveRadioFreq(settings, primaryChannelTitle)
-}
-
-func nodeLoRaBandwidthMHz(settings app.NodeLoRaSettings) float32 {
-	return app.LoRaBandwidthMHz(settings)
 }
 
 func nodeLoRaHasPaFan(boardModel string) bool {
@@ -1017,8 +1226,8 @@ func parseNodeLoRaHopLimitField(raw string) (uint32, error) {
 	return value, nil
 }
 
-func validateNodeLoRaFrequencySlot(settings app.NodeLoRaSettings, channelNum uint32) error {
-	if maxChannels := nodeLoRaNumChannels(settings); maxChannels > 0 && channelNum > maxChannels {
+func validateNodeLoRaFrequencySlot(settings app.NodeLoRaSettings, channelNum uint32, version app.FirmwareVersion) error {
+	if maxChannels := app.LoRaNumChannels(settings, version); maxChannels > 0 && channelNum > maxChannels {
 		return fmt.Errorf("frequency slot must be between 0 and %d for selected region/settings", maxChannels)
 	}
 
@@ -1043,16 +1252,6 @@ func nodeLoRaSetHopLimitSelect(selectWidget *widget.Select, value uint32) {
 	selectWidget.SetSelected(selected)
 }
 
-func nodeLoRaSetEnumSelect(selectWidget *widget.Select, options []nodeLoRaEnumOption, value int32) {
-	optionLabels := nodeLoRaEnumOptionsLabels(options)
-	selected := nodeLoRaEnumLabel(value, options)
-	if strings.HasPrefix(selected, "Unknown (") {
-		optionLabels = append(optionLabels, selected)
-	}
-	selectWidget.SetOptions(optionLabels)
-	selectWidget.SetSelected(selected)
-}
-
 func nodeLoRaEnumLabel(value int32, options []nodeLoRaEnumOption) string {
 	for _, option := range options {
 		if option.Value == value {
@@ -1061,15 +1260,6 @@ func nodeLoRaEnumLabel(value int32, options []nodeLoRaEnumOption) string {
 	}
 
 	return nodeLoRaUnknownEnumLabel(value)
-}
-
-func nodeLoRaEnumOptionsLabels(options []nodeLoRaEnumOption) []string {
-	out := make([]string, 0, len(options))
-	for _, option := range options {
-		out = append(out, option.Label)
-	}
-
-	return out
 }
 
 func nodeLoRaUnknownEnumLabel(value int32) string {

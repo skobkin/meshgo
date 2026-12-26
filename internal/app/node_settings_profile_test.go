@@ -360,6 +360,15 @@ func TestNodeSettingsServiceImportProfile_AppliesChannelsLast(t *testing.T) {
 	packetID := uint32(200)
 	sender := stubAdminSender{
 		send: func(_ uint32, _ uint32, wantResponse bool, payload *generated.AdminMessage) (string, error) {
+			// The LoRa config is read before the transaction.
+			if payload.GetGetConfigRequest() == generated.AdminMessage_LORA_CONFIG {
+				packetID++
+				publishAdminReply(messageBus, 1, packetID, &generated.AdminMessage{PayloadVariant: &generated.AdminMessage_GetConfigResponse{
+					GetConfigResponse: loraConfigOf(&generated.Config_LoRaConfig{}),
+				}})
+
+				return stringFromUint32(packetID), nil
+			}
 			call++
 			if wantResponse {
 				t.Fatalf("unexpected response request on call %d", call)

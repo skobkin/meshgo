@@ -149,6 +149,12 @@ func (c NodeCapabilities) PresetForRegionChange(
 	current generated.Config_LoRaConfig_ModemPreset,
 ) generated.Config_LoRaConfig_ModemPreset {
 	repaired := c.RepairPreset(next, current)
+	// The node lists the presets of all 868 MHz EU regions for each of them, but
+	// restores the old config if a new region comes with a sibling's preset.
+	// Android keeps the preset.
+	if constraint, ok := c.mappedConstraint(next); ok && LoRaSwappedRegion(next, repaired) != next {
+		repaired = constraint.Default
+	}
 	_, pinned := c.mappedConstraint(generated.Config_LoRaConfig_UNSET)
 	if previous != generated.Config_LoRaConfig_UNSET || pinned || current != generated.Config_LoRaConfig_LONG_FAST {
 		return repaired

@@ -128,6 +128,36 @@ func TestFirstRegionAcknowledgedAfterTheChange(t *testing.T) {
 	}
 }
 
+// A channel URL doesn't show the hardware settings, so they stay as the node has them.
+func TestImportChannelURLKeepsHardwareLoRaSettings(t *testing.T) {
+	service, node := newSettingsNode(t)
+	node.configs[generated.AdminMessage_LORA_CONFIG] = loraConfigOf(&generated.Config_LoRaConfig{
+		FemLnaMode:    generated.Config_LoRaConfig_ENABLED,
+		SerialHalOnly: true, TransparentMode: true,
+	})
+	url, err := BuildChannelShareURL([]NodeChannelSettings{{Name: "A"}},
+		NodeLoRaSettings{UsePreset: true, Region: int32(generated.Config_LoRaConfig_US)}, false)
+	if err != nil {
+		t.Fatalf("build URL: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+
+	if err := service.ImportProfile(ctx, mustLocalNodeTarget(), &generated.DeviceProfile{ChannelUrl: &url}, NodeProfileImportOptions{}); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+
+	var sent *generated.Config_LoRaConfig
+	for _, message := range node.written() {
+		if lora := message.message.GetSetConfig().GetLora(); lora != nil {
+			sent = lora
+		}
+	}
+	if sent.GetFemLnaMode() != generated.Config_LoRaConfig_ENABLED || !sent.GetSerialHalOnly() || !sent.GetTransparentMode() || sent.GetRegion() != generated.Config_LoRaConfig_US {
+		t.Fatalf("sent LoRa config %v", sent)
+	}
+}
+
 // With the region already set, nothing tells whether the node took the message,
 // so it is sent again.
 func TestLoRaConfigWithoutANewRegionIsSentAgain(t *testing.T) {

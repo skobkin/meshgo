@@ -79,14 +79,14 @@ func TestBuildChannelShareURLMatchesAndroidPresetPayload(t *testing.T) {
 		t.Fatalf("build Android-compatible replace URL: %v", err)
 	}
 
-	const want = "https://meshtastic.org/e/#CgcSAQEoATABEhYIARj6ASALOAlAB0gBUBRYAmgByAYB"
+	const want = "https://meshtastic.org/e/#CgcSAQEoATABEhYIARj6ASALKAU4CUAHSAFQFGgByAYB"
 	if rawURL != want {
 		t.Fatalf("unexpected Android-compatible URL:\nwant: %s\ngot:  %s", want, rawURL)
 	}
 }
 
 func TestParseChannelShareURLAndroidFixture(t *testing.T) {
-	const rawURL = "https://meshtastic.org/e/#CgcSAQEoATABEhYIARj6ASALOAlAB0gBUBRYAmgByAYB"
+	const rawURL = "https://meshtastic.org/e/#CgcSAQEoATABEhQIARj6ASALOAlAB0gBUBRoAcgGAQ"
 
 	channelSet, err := ParseChannelShareURL(rawURL)
 	if err != nil {
@@ -143,7 +143,7 @@ func TestBuildChannelShareURLAdd(t *testing.T) {
 	if got := parsed.RawQuery; got != channelShareAddFlag {
 		t.Fatalf("unexpected add query: %q", got)
 	}
-	if got := parsed.Scheme + "://" + parsed.Host + parsed.Path + "#" + parsed.Fragment; got != "https://meshtastic.org/e/#CgcSAQEoATABEhYIARj6ASALOAlAB0gBUBRYAmgByAYB" {
+	if got := parsed.Scheme + "://" + parsed.Host + parsed.Path + "#" + parsed.Fragment; got != "https://meshtastic.org/e/#CgcSAQEoATABEhYIARj6ASALKAU4CUAHSAFQFGgByAYB" {
 		t.Fatalf("unexpected add payload URL body: %q", got)
 	}
 }
@@ -202,4 +202,37 @@ func decodeRawFragment(t *testing.T, fragment string) []byte {
 	}
 
 	return out
+}
+
+func TestBuildChannelShareURLKeepsAutomaticSlotAndValidCodingRate(t *testing.T) {
+	cases := []struct {
+		name string
+		lora NodeLoRaSettings
+		want uint32
+	}{
+		{"override above the preset's rate", NodeLoRaSettings{UsePreset: true, ModemPreset: LoRaModemPresetLongFast, CodingRate: 7}, 7},
+		{"the preset's own rate", NodeLoRaSettings{UsePreset: true, ModemPreset: LoRaModemPresetLongFast, CodingRate: 5}, 5},
+		{"below the preset's rate", NodeLoRaSettings{UsePreset: true, ModemPreset: LoRaModemPresetLongModerate, CodingRate: 6}, 8},
+		{"out of range", NodeLoRaSettings{UsePreset: true, ModemPreset: LoRaModemPresetLongFast, CodingRate: 9}, 5},
+		{"custom modem", NodeLoRaSettings{CodingRate: 5}, 5},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.lora.Region = int32(generated.Config_LoRaConfig_US)
+			raw, err := BuildChannelShareURL([]NodeChannelSettings{{Name: "A"}}, tc.lora, false)
+			if err != nil {
+				t.Fatalf("build URL: %v", err)
+			}
+			set, err := ParseChannelShareURL(raw)
+			if err != nil {
+				t.Fatalf("parse URL: %v", err)
+			}
+			if got := set.GetLoraConfig().GetCodingRate(); got != tc.want {
+				t.Errorf("coding rate %d, want %d", got, tc.want)
+			}
+			if got := set.GetLoraConfig().GetChannelNum(); got != 0 {
+				t.Errorf("slot %d, want automatic", got)
+			}
+		})
+	}
 }

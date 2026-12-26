@@ -126,12 +126,13 @@ func (t *channelTitles) decode(channel *generated.Channel) (domain.ChannelList, 
 		Name:    title,
 		Key:     slices.Clone(channel.GetSettings().GetPsk()),
 	}
-	if title == "" {
+	named := title != ""
+	if !named {
 		t.unnamed[index] = struct{}{}
 		title = t.unnamedTitle(index)
 	}
 
-	return domain.ChannelList{Items: []domain.ChannelInfo{{Index: index, Title: title}}}, true
+	return domain.ChannelList{Items: []domain.ChannelInfo{{Index: index, Title: title, Named: named}}}, true
 }
 
 // applyLoRa returns the channels whose title has changed with the LoRa config.
