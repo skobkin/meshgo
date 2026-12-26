@@ -20,7 +20,7 @@ func TestChatsTabCheckSend(t *testing.T) {
 	add(domain.ChatMessage{DeviceMessageID: "32", Direction: domain.MessageDirectionOut, Status: domain.MessageStatusPending})
 	request := func(kind chatNoticeKind, target string) chatSendRequest {
 		return chatSendRequest{
-			kind: kind, chatKey: "channel:0", revision: parts.chatRevision, targetID: target, body: "x",
+			kind: kind, chatKey: "channel:0", revision: parts.chatRevision, targetID: target, body: "x", node: h.node,
 		}
 	}
 	const gone, unanswerable = "The original message is gone.", "The original message can't be answered."
@@ -62,7 +62,7 @@ func TestChatsTabCheckSendOfADeletedChat(t *testing.T) {
 	parts := h.parts()
 	h.store.DeleteChat("dm:!00000002")
 
-	_, why := parts.checkSend(chatSendRequest{chatKey: "dm:!00000002", revision: parts.chatRevision, body: "x"})
+	_, why := parts.checkSend(chatSendRequest{chatKey: "dm:!00000002", revision: parts.chatRevision, body: "x", node: h.node})
 
 	if why != "The chat is gone." {
 		t.Fatalf("got %q", why)

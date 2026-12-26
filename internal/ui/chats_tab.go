@@ -113,7 +113,8 @@ type chatsTab struct {
 	// of these leaves open.
 	chromeTooltips *widgets.HoverTooltipManager
 	tooltipManager *widgets.HoverTooltipManager
-	// replyNode is the node which was connected when the reply was started.
+	// replyNode is the node which was connected when the reply was started, or
+	// when it was first sent if none was known then.
 	replyNode string
 	// popup is the reaction picker or the packet details which are open.
 	popup *chatTabPopup
@@ -891,7 +892,7 @@ func (t *chatsTab) sendCurrent() {
 	}
 
 	replyID := strings.TrimSpace(t.replyToDeviceMessageID)
-	node := t.localNodeID()
+	var node string
 	if replyID != "" {
 		node = t.replyNode
 	}

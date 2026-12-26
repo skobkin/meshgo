@@ -26,7 +26,7 @@ type chatSendRequest struct {
 	// action names it in notices.
 	action string
 	// node is the ID of the node which was connected when the user chose what to
-	// send, empty if it was not known.
+	// send. If it was not known then, send takes the one connected by now.
 	node string
 	// attempt is the number which send gives to the request.
 	attempt uint64
@@ -71,6 +71,8 @@ func (t *chatsTab) checkSend(req chatSendRequest) (verdict chatSendVerdict, why 
 		return chatSendStale, "The chat is not open."
 	case t.nodeChangedFrom(req.node):
 		return chatSendStale, chatNodeChangedReason
+	case req.node == "" && t.opts.LocalNodeID != nil:
+		return chatSendStale, chatNoticeSentence(radio.ErrNodeUnknown.Error())
 	case domain.IsRetiredKey(key):
 		return chatSendStale, "The channel was removed."
 	// Only channels move.
@@ -105,6 +107,9 @@ func (t *chatsTab) checkSend(req chatSendRequest) (verdict chatSendVerdict, why 
 func (t *chatsTab) send(req chatSendRequest) {
 	t.attempts++
 	req.attempt = t.attempts
+	if req.node == "" {
+		req.node = t.localNodeID()
+	}
 	switch verdict, why := t.checkSend(req); verdict {
 	case chatSendPaused:
 		chatsLogger.Info("send blocked", "chat_key", req.chatKey, "reason", t.opts.SendGate.Reason(req.chatKey))
@@ -128,6 +133,9 @@ func (t *chatsTab) send(req chatSendRequest) {
 		t.renderNotices()
 		t.layoutComposer()
 	} else {
+		if req.targetID != "" {
+			t.replyNode = req.node
+		}
 		t.awaitSentMessage()
 		t.setSending(true)
 	}

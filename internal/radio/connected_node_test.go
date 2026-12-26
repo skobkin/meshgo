@@ -111,6 +111,48 @@ func TestServiceRefusesAQueuedMessageAfterTheConnectionIsLost(t *testing.T) {
 	})
 }
 
+// A reply and a reaction wait in the outbox while another device takes over.
+func TestServiceRefusesQueuedMessagesAfterTheNodeWasReplaced(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := newFakeNode()
+		node.onWantConfig = downloadAB
+		run := startSynced(t, node, &fakeSync{})
+		synctest.Wait()
+		// A channel message waits for this lock and holds up the ones behind it.
+		if !run.svc.channels.lock.lock(t.Context()) {
+			t.Fatal("expected the lock")
+		}
+		run.sendThrough(firstNode, "channel:0")
+		var queued []<-chan SendResult
+		for _, opts := range []TextSendOptions{
+			{LocalNodeID: firstNode, ReplyToDeviceMessageID: "5"},
+			{LocalNodeID: firstNode, ReplyToDeviceMessageID: "5", Emoji: 1},
+		} {
+			queued = append(queued, run.svc.SendText("dm:!00000009", "hi", opts))
+		}
+		synctest.Wait()
+
+		node.answer(nil)
+		node.fail <- errors.New("unplugged")
+		time.Sleep(initialRetryDelay)
+		node.send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{MyInfo: &generated.MyNodeInfo{MyNodeNum: 2}}})
+		synctest.Wait()
+		if got := run.svc.LocalNodeID(); got != secondNode {
+			t.Fatalf("expected the new node to be known, got %s", got)
+		}
+		run.svc.channels.lock.unlock()
+
+		for i, result := range queued {
+			if got := <-result; !errors.Is(got.Err, ErrNodeChanged) {
+				t.Fatalf("message %d: got %v, want %v", i, got.Err, ErrNodeChanged)
+			}
+		}
+		if texts := node.texts(); len(texts) != 0 {
+			t.Fatalf("expected nothing to be written, got %v", texts)
+		}
+	})
+}
+
 func TestServiceReconnectsToTheSameNode(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		node := newFakeNode()

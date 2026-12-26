@@ -68,19 +68,52 @@ func TestChatsTabRetriesWhileTheNodeIsNotKnownYet(t *testing.T) {
 	}
 }
 
-func TestChatsTabNoRetryWithoutAKnownNode(t *testing.T) {
-	h := newGateTestTab(t)
-	h.ready()
-	h.node = ""
-	h.finish(t, h.sendDraft(t, "hello"), radio.ErrChannelsUnknown)
-	h.node = "!0000000f"
-	h.parts().renderNotices()
+// Nothing goes out without a node to bind it to.
+func TestChatsTabSendsNothingWithoutAKnownNode(t *testing.T) {
+	for _, action := range []string{"Message", "Reply", "Reaction"} {
+		t.Run(action, func(t *testing.T) {
+			h := newGateTestTab(t)
+			h.ready()
+			h.node = ""
+			kind, named := chatNoticeMessage, action
+			if action != "Message" {
+				named = actionOn(t, h.tab, action)
+			}
+			submit := func() {
+				h.window.Canvas().Focus(h.entry)
+				h.press(fyne.KeyReturn)
+			}
+			if action == "Reaction" {
+				kind = chatNoticeReaction
+				submit = func() {
+					h.menu(t, "in alpha")["Add reaction"].Action()
+					pickReaction(t, h.window, defaultReactionEmojis[1])
+				}
+			} else {
+				if action == "Reply" {
+					h.menu(t, "in alpha")["Reply"].Action()
+				}
+				h.entry.SetText("hello")
+			}
 
-	if h.retryShown(chatNoticeMessage) {
-		t.Fatal("expected no Retry")
+			submit()
+
+			h.expectNoSend(t)
+			expectNotices(t, h.tab, named+" was not sent. "+radio.ErrNodeUnknown.Error()+".")
+			h.node = otherNode
+			h.parts().renderNotices()
+			if h.retryShown(kind) || (action != "Reaction" && h.entry.Text != "hello") {
+				t.Fatalf("expected no Retry and the text kept, got %q", h.entry.Text)
+			}
+
+			// The node is there by now, so the same again goes out through it.
+			submit()
+
+			if got := h.awaitSend(t); got.opts.LocalNodeID != otherNode {
+				t.Fatalf("expected it to be bound to %s, got %+v", otherNode, got.opts)
+			}
+		})
 	}
-	h.parts().retry(chatNoticeMessage)
-	h.expectNoSend(t)
 }
 
 func TestChatsTabNoRetryAfterTheNodeIsForgotten(t *testing.T) {
@@ -141,10 +174,64 @@ func TestChatsTabReplyStartedBeforeTheNodeWasKnown(t *testing.T) {
 	h.ready()
 	h.node = ""
 	h.menu(t, "in alpha")["Reply"].Action()
+	action := h.parts().messageAction("11")
 	h.node = otherNode
 
-	if got := h.sendDraft(t, "hello"); got.opts.ReplyToDeviceMessageID != "11" {
-		t.Fatalf("expected the reply, got %+v", got)
+	send := h.sendDraft(t, "hello")
+
+	if send.opts.ReplyToDeviceMessageID != "11" || send.opts.LocalNodeID != otherNode {
+		t.Fatalf("expected the reply through %s, got %+v", otherNode, send)
+	}
+	// Replaced before its turn in the outbox: from now on the reply is bound like
+	// any other.
+	h.node = "!0000000f"
+	h.finish(t, send, radio.ErrNodeChanged)
+	expectNotices(t, h.tab, action+" was not sent. "+radio.ErrNodeChanged.Error()+".")
+	if h.retryShown(chatNoticeMessage) {
+		t.Fatal("expected no Retry")
+	}
+	h.window.Canvas().Focus(h.entry)
+	h.press(fyne.KeyReturn)
+	h.expectNodeRefusal(t, action)
+}
+
+func TestChatsTabPickerOpenedBeforeTheNodeWasKnown(t *testing.T) {
+	h := newGateTestTab(t)
+	h.ready()
+	h.node = ""
+	action := actionOn(t, h.tab, "Reaction")
+	h.menu(t, "in alpha")["Add reaction"].Action()
+	h.node = otherNode
+
+	pickReaction(t, h.window, defaultReactionEmojis[1])
+
+	send := h.awaitSend(t)
+	if send.opts.ReplyToDeviceMessageID != "11" || send.opts.Emoji == 0 || send.opts.LocalNodeID != otherNode {
+		t.Fatalf("expected the reaction through %s, got %+v", otherNode, send)
+	}
+	h.node = "!0000000f"
+	h.finish(t, send, radio.ErrNodeChanged)
+	expectNotices(t, h.tab, action+" was not sent. "+radio.ErrNodeChanged.Error()+".")
+	if h.retryShown(chatNoticeReaction) {
+		t.Fatal("expected no Retry")
+	}
+}
+
+// While sending is paused, Enter doesn't choose a node for the reply.
+func TestChatsTabPausedReplyStaysUnbound(t *testing.T) {
+	h := newGateTestTab(t)
+	h.node = ""
+	h.menu(t, "in alpha")["Reply"].Action()
+	h.entry.SetText("hello")
+	h.node = "!0000000f"
+	h.window.Canvas().Focus(h.entry)
+	h.press(fyne.KeyReturn)
+	h.expectNoSend(t)
+	h.node = otherNode
+	h.ready()
+
+	if got := h.sendDraft(t, "hello"); got.opts.LocalNodeID != otherNode {
+		t.Fatalf("expected the reply through %s, got %+v", otherNode, got.opts)
 	}
 }
 
