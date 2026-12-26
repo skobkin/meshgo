@@ -40,6 +40,7 @@ type NodeSettingsService struct {
 	logger         *slog.Logger
 	saveInFlightMu sync.Mutex
 	saveInFlight   bool
+	capabilities   *NodeCapabilitiesTracker
 }
 
 func NewNodeSettingsService(
@@ -58,6 +59,12 @@ func NewNodeSettingsService(
 		connStatus: connStatus,
 		logger:     logger,
 	}
+}
+
+// TrackCapabilities has saves of the owner and of the device role recorded. Call
+// it before using the service.
+func (s *NodeSettingsService) TrackCapabilities(tracker *NodeCapabilitiesTracker) {
+	s.capabilities = tracker
 }
 
 func (s *NodeSettingsService) beginSave() (func(), error) {

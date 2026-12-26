@@ -56,6 +56,10 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 	dep.Actions.OnClearCache = rt.ClearCache
 	dep.Actions.OnStartUpdateChecker = rt.StartUpdateChecker
 
+	if rt.Domain.Capabilities != nil {
+		dep.Data.CurrentNodeCapabilities = rt.Domain.Capabilities.Current
+	}
+
 	if rt.Connectivity.Radio != nil {
 		dep.Actions.Sender = rt.Connectivity.Radio
 		dep.Data.CurrentDownloadStatus = rt.Connectivity.Radio.DownloadStatus
@@ -80,21 +84,18 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 			rt.CurrentConnStatus,
 			overviewLoggerArg,
 		)
+		var settingsLogger *slog.Logger
 		if rt.Core.LogManager != nil {
-			dep.Actions.NodeSettings = meshapp.NewNodeSettingsService(
-				rt.Domain.Bus,
-				rt.Connectivity.Radio,
-				rt.CurrentConnStatus,
-				rt.Core.LogManager.Logger("ui.node_settings"),
-			)
-		} else {
-			dep.Actions.NodeSettings = meshapp.NewNodeSettingsService(
-				rt.Domain.Bus,
-				rt.Connectivity.Radio,
-				rt.CurrentConnStatus,
-				nil,
-			)
+			settingsLogger = rt.Core.LogManager.Logger("ui.node_settings")
 		}
+		settings := meshapp.NewNodeSettingsService(
+			rt.Domain.Bus,
+			rt.Connectivity.Radio,
+			rt.CurrentConnStatus,
+			settingsLogger,
+		)
+		settings.TrackCapabilities(rt.Domain.Capabilities)
+		dep.Actions.NodeSettings = settings
 	}
 	if rt.Connectivity.Traceroute != nil {
 		dep.Actions.Traceroute = rt.Connectivity.Traceroute

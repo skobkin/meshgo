@@ -27,11 +27,16 @@ func (s *NodeSettingsService) LoadUserSettings(ctx context.Context, target NodeS
 }
 
 func (s *NodeSettingsService) SaveUserSettings(ctx context.Context, target NodeSettingsTarget, settings NodeUserSettings) error {
-	return s.saveOwner(ctx, target, &generated.User{
+	err := s.saveOwner(ctx, target, &generated.User{
 		Id:             strings.TrimSpace(target.NodeID),
 		LongName:       strings.TrimSpace(settings.LongName),
 		ShortName:      strings.TrimSpace(settings.ShortName),
 		IsLicensed:     settings.HamLicensed,
 		IsUnmessagable: boolPtr(settings.IsUnmessageable),
 	})
+	if err == nil {
+		s.capabilities.RecordOwner(target.NodeID, settings.HamLicensed)
+	}
+
+	return err
 }

@@ -34,7 +34,7 @@ func (s *NodeSettingsService) LoadDeviceSettings(ctx context.Context, target Nod
 }
 
 func (s *NodeSettingsService) SaveDeviceSettings(ctx context.Context, target NodeSettingsTarget, settings NodeDeviceSettings) error {
-	return s.saveConfig(ctx, target, "set_config.device", &generated.Config{
+	err := s.saveConfig(ctx, target, "set_config.device", &generated.Config{
 		PayloadVariant: &generated.Config_Device{
 			Device: &generated.Config_DeviceConfig{
 				Role:                   generated.Config_DeviceConfig_Role(settings.Role),
@@ -50,4 +50,9 @@ func (s *NodeSettingsService) SaveDeviceSettings(ctx context.Context, target Nod
 			},
 		},
 	})
+	if err == nil {
+		s.capabilities.RecordDeviceRole(target.NodeID, generated.Config_DeviceConfig_Role(settings.Role))
+	}
+
+	return err
 }
