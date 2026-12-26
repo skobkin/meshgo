@@ -112,6 +112,9 @@ type DataDependencies struct {
 	CurrentConnStatus func() (busmsg.ConnectionStatus, bool)
 	// CurrentDownloadStatus is nil without a radio service.
 	CurrentDownloadStatus func() busmsg.DownloadStatus
+	// CurrentNodeCapabilities is nil without a tracker. bus.TopicNodeCapabilities
+	// tells when to read it again.
+	CurrentNodeCapabilities func() app.NodeCapabilities
 }
 
 // ActionDependencies contains user-triggered operations invoked from UI.

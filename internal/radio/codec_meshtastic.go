@@ -301,6 +301,7 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 			c.localNodeNum.Store(my.GetMyNodeNum())
 			out.DownloadStart.NodeID = formatNodeNum(my.GetMyNodeNum())
 		}
+		out.MyInfo = &MyInfo{NodeNum: my.GetMyNodeNum(), DeviceID: my.GetDeviceId()}
 	}
 	if lora := wire.GetConfig().GetLora(); lora != nil {
 		if channels, ok := c.channels.applyLoRa(lora); ok {
@@ -322,11 +323,14 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 		out.NodeInfo = NodeInfoOwnerOther
 		if nodeInfo.GetNum() == c.localNodeNum.Load() {
 			out.NodeInfo = NodeInfoOwnerLocal
+			out.LocalUser = nodeInfo.GetUser()
 		}
 		nodeUpdate := decodeNodeInfo(nodeInfo, now)
 		assignSplitNodeUpdates(&out, nodeUpdate)
 	}
+	out.RegionPresets = wire.GetRegionPresets()
 	if metadata := wire.GetMetadata(); metadata != nil {
+		out.DeviceMetadata = metadata
 		if nodeUpdate, ok := decodeMetadataNodeUpdate(metadata, c.localNodeNum.Load(), now); ok {
 			assignSplitNodeUpdates(&out, nodeUpdate)
 		}
@@ -361,6 +365,7 @@ func isDownloadFrame(wire *generated.FromRadio) bool {
 		*generated.FromRadio_Config,
 		*generated.FromRadio_ModuleConfig,
 		*generated.FromRadio_DeviceuiConfig,
+		*generated.FromRadio_RegionPresets,
 		*generated.FromRadio_FileInfo,
 		*generated.FromRadio_ConfigCompleteId:
 		return true

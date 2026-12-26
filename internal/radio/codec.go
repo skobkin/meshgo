@@ -30,6 +30,20 @@ type DecodedFrame struct {
 	DownloadStart *DownloadStart
 	// NodeInfo tells whose entry of the node database the frame has, if any.
 	NodeInfo NodeInfoOwner
+
+	// What the node tells about itself, for app.NodeCapabilitiesTracker.
+	MyInfo         *MyInfo
+	DeviceMetadata *generated.DeviceMetadata
+	RegionPresets  *generated.LoRaRegionPresetMap
+	// LocalUser is the owner of the node which the app is connected to.
+	LocalUser *generated.User
+}
+
+// MyInfo identifies the node which the app is connected to.
+type MyInfo struct {
+	NodeNum uint32
+	// DeviceID stays when the node's number changes. It can be empty.
+	DeviceID []byte
 }
 
 // DownloadStart is what a node announces about a download which it starts.

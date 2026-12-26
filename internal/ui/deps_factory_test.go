@@ -28,6 +28,8 @@ func TestBuildRuntimeDependencies_MapsRuntimeAndLaunch(t *testing.T) {
 		Domain: meshapp.RuntimeDomain{
 			ChatStore: domain.NewChatStore(),
 			NodeStore: domain.NewNodeStore(),
+
+			Capabilities: meshapp.NewNodeCapabilitiesTracker(),
 		},
 		Connectivity: meshapp.RuntimeConnectivity{
 			Radio:      &radio.Service{},
@@ -73,6 +75,12 @@ func TestBuildRuntimeDependencies_MapsRuntimeAndLaunch(t *testing.T) {
 	snapshot := dep.Data.LocalNodeSnapshot()
 	if snapshot.ID != "" || snapshot.Present {
 		t.Fatalf("expected empty local node snapshot, got %+v", snapshot)
+	}
+	if dep.Data.CurrentNodeCapabilities == nil {
+		t.Fatalf("expected current node capabilities provider to be mapped")
+	}
+	if got := dep.Data.CurrentNodeCapabilities().FirmwareVersion(); got != 0 {
+		t.Fatalf("expected unknown capabilities, got %v", got)
 	}
 	if dep.Actions.Sender == nil {
 		t.Fatalf("expected sender to be mapped")

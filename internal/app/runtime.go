@@ -75,6 +75,7 @@ type RuntimeDomain struct {
 	ChatStore     *domain.ChatStore
 	NodeDiscovery *projections.NodeDiscoveryProjection
 	NodeMetadata  *projections.NodeMetadataProjection
+	Capabilities  *NodeCapabilitiesTracker
 }
 
 // RuntimeConnectivity contains transport and radio services used for device communication.
@@ -166,6 +167,8 @@ func Initialize(parent context.Context) (*Runtime, error) {
 	nodeMetadata := projections.NewNodeMetadataProjection()
 	nodeMetadata.Start(ctx, b)
 	rt.Domain.NodeMetadata = nodeMetadata
+	rt.Domain.Capabilities = NewNodeCapabilitiesTracker()
+	rt.Domain.Capabilities.Start(ctx, b)
 
 	writerQueue := persistence.NewWriterQueue(logMgr.Logger("persistence"), 512)
 	writerQueue.Start(ctx)
