@@ -18,6 +18,17 @@ import (
 type chatAnchor struct {
 	Position fyne.Position
 	Size     fyne.Size
+	// Beside is a bubble which the pop-up goes next to, if the canvas has room
+	// there.
+	Beside *chatBubbleSide
+}
+
+// chatBubbleSide is a bubble on the canvas and the side of it which is free:
+// left of an outgoing one, right of an incoming one.
+type chatBubbleSide struct {
+	Position fyne.Position
+	Size     fyne.Size
+	Left     bool
 }
 
 // chatRowKind is what the message row part gives to the timeline.

@@ -255,7 +255,7 @@ func chatMessageTooltipChip(data chatMessageData, emoji string, attempt bool) []
 	if attempt {
 		if reaction.Attempt.Status == domain.MessageStatusFailed {
 			return append([]chatMessageTooltipLine{chatMessageTooltipColored("Your reaction failed", widgets.WindowColorBad, true)},
-				chatMessageTooltipFailure(reaction.Attempt.Reason, false)...)
+				chatMessageTooltipFailure(reaction.Attempt.Reason, domain.IsDMKey(data.Message.ChatKey))...)
 		}
 
 		lines := []chatMessageTooltipLine{chatMessageTooltipColored("Your reaction is pending", widgets.WindowColorText, true)}

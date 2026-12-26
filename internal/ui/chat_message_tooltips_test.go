@@ -171,3 +171,21 @@ func TestChatMessageTooltipPadding(t *testing.T) {
 		t.Fatalf("expected the same on the other sides, got %v and %v", right, bottom)
 	}
 }
+
+// A direct message names who did not acknowledge it.
+func TestChatMessageMissingAckInADirectChat(t *testing.T) {
+	const want = "No acknowledgment from the target node (TIMEOUT)."
+	data := chatMessageGeometryTestReactions(chatMessageGeometryTestOutgoing("x", domain.MessageStatusFailed), 2)
+	data.Message.ChatKey, data.Message.StatusReason = "dm:!00000002", "TIMEOUT"
+	data.Reactions[1].Attempt = chatReactionAttempt{Status: domain.MessageStatusFailed, Reason: "TIMEOUT"}
+
+	for name, got := range map[string]string{
+		"status":  chatMessageTooltipTestText(chatMessageTooltipStatus(data)),
+		"chip":    chatMessageTooltipTestText(chatMessageTooltipChip(data, data.Reactions[1].Emoji, true)),
+		"details": chatMessageDetailsText(chatMessageDetailsRows(data)),
+	} {
+		if !strings.Contains(strings.ReplaceAll(got, "\n", " "), want) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}

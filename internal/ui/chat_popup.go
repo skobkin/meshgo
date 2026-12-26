@@ -135,8 +135,8 @@ func (p *chatPopup) closeAbove() {
 	}
 }
 
-// place puts the face below the anchor, or above it if only there is room. A
-// canvas too small for the content gets a smaller face, which scrolls.
+// place puts the face beside the bubble of the anchor if there is room, else
+// below the anchor, or above it if only there is room. A canvas too small for the content gets a smaller face, which scrolls.
 func (p *chatPopup) place(size fyne.Size) {
 	if size.IsZero() {
 		return
@@ -152,6 +152,18 @@ func (p *chatPopup) place(size fyne.Size) {
 		y = above
 	}
 	p.frame.Resize(want)
+	if b := p.anchor.Beside; b != nil {
+		bubble := b.Position.Subtract(p.Position())
+		x := bubble.X + b.Size.Width + edge
+		if b.Left {
+			x = bubble.X - edge - want.Width
+		}
+		if x >= edge && x+want.Width <= size.Width-edge {
+			p.frame.Move(reactionPickerPosition(fyne.NewPos(x, bubble.Y), want, size))
+
+			return
+		}
+	}
 	p.frame.Move(reactionPickerPosition(fyne.NewPos(anchor.X, y), want, size))
 }
 
