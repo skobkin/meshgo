@@ -3,7 +3,6 @@ package ui
 import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/theme"
-	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/resources"
 )
@@ -18,7 +17,7 @@ func overviewGlyphIcon(glyph resources.Glyph) func(fyne.ThemeColorName) fyne.Res
 	return func(color fyne.ThemeColorName) fyne.Resource { return newNodeGlyph(glyph, color) }
 }
 
-// Fyne grays a themed icon of a disabled item itself.
+// The menu grays the icon of a disabled item itself.
 func overviewThemeIcon(icon func() fyne.Resource) func(fyne.ThemeColorName) fyne.Resource {
 	return func(fyne.ThemeColorName) fyne.Resource { return icon() }
 }
@@ -55,26 +54,10 @@ func overviewMenu(entries []overviewMenuEntry, allowed func(NodeAction) bool, ch
 	return fyne.NewMenu("", items...)
 }
 
-// showOverviewMenu opens the menu at a button, above it or below it, and
-// inside the canvas.
+// showOverviewMenu opens the menu at a button, above it or below it.
 func showOverviewMenu(menu *fyne.Menu, button fyne.CanvasObject, above bool) {
 	driver := fyne.CurrentApp().Driver()
-	canvas := driver.CanvasForObject(button)
-	if canvas == nil {
-		return
-	}
-	popUp := widget.NewPopUpMenu(menu, canvas)
-	_, area := canvas.InteractiveArea()
-	size := popUp.MinSize()
-	if size.Height > area.Height {
-		size.Height = area.Height
-		popUp.Resize(size)
-	}
-	at := driver.AbsolutePositionForObject(button)
-	if above {
-		at.Y = max(0, at.Y-size.Height-theme.Padding())
-	} else {
-		at.Y += button.Size().Height + theme.Padding()
-	}
-	popUp.ShowAtPosition(at)
+	showPopupMenu(driver.CanvasForObject(button), menu, chatAnchor{
+		Position: driver.AbsolutePositionForObject(button), Size: button.Size(), Above: above,
+	}, nil)
 }

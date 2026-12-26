@@ -1,9 +1,6 @@
 package ui
 
-import (
-	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/widget"
-)
+import "fyne.io/fyne/v2"
 
 // chatMenuFor builds the menu of a chat, for the header's overflow button and
 // the right click in the list. The events get the key and revision given here,
@@ -27,17 +24,4 @@ func chatMenuFor(
 	add("Delete history", state.Delete, false, events.Delete)
 
 	return fyne.NewMenu("", items...)
-}
-
-// chatMenuShow opens the menu with its top left corner at the position, or with
-// its top right one with alignRight. A menu without entries is not shown.
-func chatMenuShow(fyneCanvas fyne.Canvas, position fyne.Position, alignRight bool, menu *fyne.Menu) {
-	if fyneCanvas == nil || len(menu.Items) == 0 {
-		return
-	}
-	popup := widget.NewPopUpMenu(menu, fyneCanvas)
-	if alignRight {
-		position.X -= popup.MinSize().Width
-	}
-	popup.ShowAtPosition(position)
 }

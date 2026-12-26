@@ -169,7 +169,8 @@ func (p *chatPopup) wantedSize(size fyne.Size) fyne.Size {
 }
 
 // place puts the face beside the bubble of the anchor if there is room, else
-// below the anchor, or above it if only there is room. A canvas too small for the content gets a smaller face, which scrolls.
+// below the anchor, or above it if only there is room or the anchor prefers it.
+// A canvas too small for the content gets a smaller face, which scrolls.
 func (p *chatPopup) place(size fyne.Size) {
 	if size.IsZero() {
 		return
@@ -190,7 +191,8 @@ func (p *chatPopup) place(size fyne.Size) {
 	above := anchor.Y - want.Height - edge
 	y := below
 	spaceUnder := size.Height - anchor.Y - p.anchor.Size.Height
-	if below+want.Height > size.Height-edge && (above >= edge || anchor.Y > spaceUnder) {
+	tooLow := below+want.Height > size.Height-edge
+	if p.anchor.Above && above >= edge || tooLow && (above >= edge || anchor.Y > spaceUnder) {
 		y = above
 	}
 	p.frame.Resize(want)
@@ -206,7 +208,11 @@ func (p *chatPopup) place(size fyne.Size) {
 			return
 		}
 	}
-	p.frame.Move(reactionPickerPosition(fyne.NewPos(anchor.X, y), want, size))
+	x := anchor.X
+	if p.anchor.AlignRight {
+		x += p.anchor.Size.Width - want.Width
+	}
+	p.frame.Move(reactionPickerPosition(fyne.NewPos(x, y), want, size))
 }
 
 func (p *chatPopup) CreateRenderer() fyne.WidgetRenderer {

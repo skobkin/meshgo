@@ -12,7 +12,6 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/layout"
-	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/domain"
@@ -614,15 +613,8 @@ func (t *chatsTab) openMessageMenu(data chatMessageData, at chatAnchor, byKeyboa
 	}
 	blocked := t.opts.SendGate.Reason(data.Message.ChatKey) != ""
 	t.openPopup(data, func(_ fyne.Canvas, closed func()) func() {
-		menu := widget.NewPopUpMenu(newChatMessageMenu(data, blocked, handlers), fyneCanvas)
-		dismiss := menu.OnDismiss
-		menu.OnDismiss = func() {
-			dismiss()
-			closed()
-		}
-		menu.ShowAtPosition(at.Position.AddXY(0, at.Size.Height))
-
-		return menu.OnDismiss
+		return showPopupMenu(
+			fyneCanvas, newChatMessageMenu(data, blocked, handlers), chatAnchor{Position: at.Position, Size: at.Size}, closed)
 	})
 }
 

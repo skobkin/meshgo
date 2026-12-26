@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/domain"
 )
@@ -82,7 +81,7 @@ func showNodeContextMenu(
 	menu := newNodeContextMenu(node, currentLocalNodeID(dep), func(targetID string, action NodeAction) {
 		dispatchNodeAction(window, dep, nav, targetID, action)
 	})
-	widget.ShowPopUpMenuAtPosition(menu, window.Canvas(), position)
+	showPopupMenu(window.Canvas(), menu, chatAnchor{Position: position}, nil)
 }
 
 func nodeActionMenuLabel(action NodeAction) string {

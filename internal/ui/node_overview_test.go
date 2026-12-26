@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"image/color"
 	"net/url"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -479,18 +478,17 @@ func TestOverviewMenusRunEachActionOnce(t *testing.T) {
 }
 
 // overviewOpenMenu returns the menu on top.
-func overviewOpenMenu(t *testing.T, window fyne.Window) *widget.PopUpMenu {
+func overviewOpenMenu(t *testing.T, window fyne.Window) *chatPopup {
 	t.Helper()
-	top, ok := window.Canvas().Overlays().Top().(fyne.Widget)
+	top, ok := window.Canvas().Overlays().Top().(*chatPopup)
 	if !ok {
 		t.Fatal("no menu")
 	}
-	menus := overviewFind[*widget.PopUpMenu](top)
-	if len(menus) != 1 {
-		t.Fatalf("%d menus", len(menus))
+	if _, ok := top.frame.content.(*popupMenu); !ok {
+		t.Fatal("no menu")
 	}
 
-	return menus[0]
+	return top
 }
 
 // overviewAssertMenu opens the menu of a button and checks where it is: inside
@@ -499,9 +497,9 @@ func overviewAssertMenu(t *testing.T, window fyne.Window, button *overviewButton
 	t.Helper()
 	fynetest.Tap(&button.Button)
 	menu := overviewOpenMenu(t, window)
-	defer menu.Dismiss()
+	defer menu.close()
 	size := window.Canvas().Size()
-	at, extent := menu.Position(), menu.Size()
+	at, extent := menu.frame.Position(), menu.frame.Size()
 	if at.X < 0 || at.Y < 0 || at.X+extent.Width > size.Width || at.Y+extent.Height > size.Height {
 		t.Errorf("%s at %v of size %v leaves %v", button.Text, at, extent, size)
 	}
@@ -534,14 +532,8 @@ func TestOverviewMenusStayInTheCanvas(t *testing.T) {
 func overviewDisabledItems(t *testing.T, window fyne.Window) map[string]bool {
 	t.Helper()
 	disabled := map[string]bool{}
-	for _, object := range overviewOpenMenu(t, window).Items {
-		field := reflect.ValueOf(object).Elem().FieldByName("Item")
-		if field.IsValid() {
-			item, ok := field.Interface().(*fyne.MenuItem)
-			if ok {
-				disabled[item.Label] = item.Disabled
-			}
-		}
+	for _, row := range overviewOpenMenu(t, window).frame.content.(*popupMenu).rows {
+		disabled[row.Item.Label] = row.Item.Disabled
 	}
 
 	return disabled

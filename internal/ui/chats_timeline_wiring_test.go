@@ -673,7 +673,7 @@ func TestChatsTabNoRowTooltipUnderAPopup(t *testing.T) {
 func tapMenuItem(t *testing.T, menu fyne.CanvasObject) {
 	t.Helper()
 	for _, object := range fynetest.LaidOutObjects(menu) {
-		if item, ok := object.(fyne.Tappable); ok && fmt.Sprintf("%T", object) == "*widget.menuItem" {
+		if item, ok := object.(fyne.Tappable); ok && fmt.Sprintf("%T", object) == "*ui.popupMenuRow" {
 			item.Tapped(&fyne.PointEvent{})
 
 			return

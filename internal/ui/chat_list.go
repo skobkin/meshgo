@@ -290,9 +290,11 @@ func (l *chatListRows) open(chatKey string) {
 // menu opens the menu of an item as it is now.
 func (l *chatListRows) menu(item chatListItem, position fyne.Position) {
 	l.tooltips.Hide(nil)
-	chatMenuShow(
-		fyne.CurrentApp().Driver().CanvasForObject(l), position, false,
+	showPopupMenu(
+		fyne.CurrentApp().Driver().CanvasForObject(l),
 		chatMenuFor(item.Menu, item.Chat.Key, item.Revision, item.Chat.Key == l.openKey, l.events.Menu),
+		chatAnchor{Position: position},
+		nil,
 	)
 }
 

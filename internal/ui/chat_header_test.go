@@ -192,7 +192,7 @@ func TestChatHeaderPressRestoresFocus(t *testing.T) {
 	}
 	var menu fyne.CanvasObject
 	for _, object := range fynetest.LaidOutObjects(c.Overlays().Top()) {
-		if popup, ok := object.(*widget.PopUpMenu); ok {
+		if popup, ok := object.(*chatPopupFrame); ok {
 			menu = popup
 		}
 	}

@@ -200,10 +200,15 @@ func (h *chatHeaderBar) showMenu(restore fyne.Focusable) {
 	state := h.state
 	h.restoreFocus(restore)
 	driver := fyne.CurrentApp().Driver()
-	position := driver.AbsolutePositionForObject(h.moreButton)
-	chatMenuShow(
-		driver.CanvasForObject(h), position.AddXY(h.moreButton.Size().Width, h.moreButton.Size().Height), true,
+	showPopupMenu(
+		driver.CanvasForObject(h),
 		chatMenuFor(state.Menu, state.ChatKey, state.Revision, true, h.events.Menu),
+		chatAnchor{
+			Position:   driver.AbsolutePositionForObject(h.moreButton),
+			Size:       h.moreButton.Size(),
+			AlignRight: true,
+		},
+		nil,
 	)
 }
 

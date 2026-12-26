@@ -20,6 +20,10 @@ type chatAnchor struct {
 	// Beside is a bubble which the pop-up goes next to, if the canvas has room
 	// there.
 	Beside *chatBubbleSide
+	// Above prefers the place above to the one below.
+	Above bool
+	// AlignRight lines up the right edges instead of the left ones.
+	AlignRight bool
 }
 
 // chatBubbleSide is a bubble on the canvas and the side of it which is free:
