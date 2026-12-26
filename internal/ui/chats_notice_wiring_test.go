@@ -87,6 +87,7 @@ func TestChatsTabForgetsTheNoticesOfAChatItDeletes(t *testing.T) {
 	if got := len(h.parts().book.entries); got != 0 {
 		t.Fatalf("expected the notices to go with the history, got %d", got)
 	}
+	h.ui.waitFor(t, h.noChatShown)
 }
 
 func TestChatsTabRefusalKeepsTheFailure(t *testing.T) {
@@ -123,14 +124,13 @@ func TestChatsTabFailedReactionBelongsToItsChat(t *testing.T) {
 	send := h.awaitSend(t)
 
 	h.tapChat(t, "Bob")
-	send.result <- radio.SendResult{Err: errors.New("boom")}
-	h.ui.runNext(t)
+	h.finish(t, send, errors.New("boom"))
 
 	if got := noticeTexts(h.tab); len(got) != 0 {
 		t.Fatalf("expected no notice in another chat, got %v", got)
 	}
 	h.tapChat(t, "Alpha")
-	if got := noticeTexts(h.tab); !slices.Equal(got, []string{"Reaction failed: boom"}) {
+	if got := noticeTexts(h.tab); !slices.Equal(got, []string{actionOn(t, h.tab, "Reaction") + " may not have been sent: boom."}) {
 		t.Fatalf("expected the notice in its chat, got %v", got)
 	}
 }

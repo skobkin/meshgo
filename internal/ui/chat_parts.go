@@ -106,34 +106,6 @@ type chatRowHit struct {
 	Tooltip func() fyne.CanvasObject
 }
 
-// chatTimelineView shows the messages of the open chat.
-type chatTimelineView interface {
-	fyne.CanvasObject
-	fyne.Focusable
-	// Open shows another chat, or none, at its end. It forgets the active
-	// message and the way back from a quote.
-	Open(messages []chatMessageData)
-	// Update shows a new snapshot of the same chat, also after the channel has
-	// moved. What was in view stays in view; a timeline at its end follows.
-	Update(messages []chatMessageData)
-	// ScrollToEnd is for an own message which was just sent.
-	ScrollToEnd()
-	// AtEnd tells the tab whether the newest message counts as read.
-	AtEnd() bool
-	// ShowOriginal jumps to the message and highlights it. It reports false if
-	// the message is not there.
-	ShowOriginal(key chatRowKey) bool
-	// ReplyTarget is the message Ctrl+R refers to: the one which the pointer or
-	// the keys chose last, if it is in view. The tab takes the latest eligible
-	// one without it.
-	ReplyTarget() (chatMessageData, bool)
-	SetSendBlocked(blocked bool)
-	// Leave drops the focus, the hover, the tooltip and the target. The tab
-	// calls it when it is left, which does not hide the timeline itself. A tab
-	// which is shown again refreshes it.
-	Leave()
-}
-
 // chatTimelineEvents are called by the timeline for what the user does.
 type chatTimelineEvents struct {
 	// Menu is for a right click, More, Enter, Menu and Shift+F10.
@@ -151,20 +123,6 @@ type chatTimelineEvents struct {
 	// a key, a resize, the jump button, ScrollToEnd, Open or Update. It may be
 	// called from within one of those calls.
 	AtEndChanged func(atEnd bool)
-}
-
-// chatComposerView is the entry with its counter, send button and reply strip.
-type chatComposerView interface {
-	fyne.CanvasObject
-	Text() string
-	SetText(text string)
-	// SetReply shows the reply strip; nil hides it.
-	SetReply(reply *chatComposerReply)
-	SetState(state chatComposerState)
-	// Recount prepares the text again after a setting has changed.
-	Recount()
-	// Focus gives the entry the focus, if the composer is on a canvas.
-	Focus()
 }
 
 type chatComposerReply struct {
@@ -192,6 +150,10 @@ type chatComposerEvents struct {
 	// Changed follows every change of the text, also by SetText.
 	Changed     func()
 	CancelReply func()
+	// Resized follows a change of the height, HoldEnter keeps Enter from
+	// sending. Both may be nil.
+	Resized   func()
+	HoldEnter func() bool
 	// Reply is Ctrl+R while the entry has the focus.
 	Reply  func()
 	Escape func()
@@ -212,37 +174,12 @@ type chatNotice struct {
 	Retry bool
 }
 
-// chatNoticeView shows the notices above the composer. Without notices it takes
-// no height but stays visible: Fyne knows the canvas only of what it has seen
-// visible, and could not repaint a hidden view. So it goes into a box without
-// spacing.
-type chatNoticeView interface {
-	fyne.CanvasObject
-	// SetNotices replaces what is shown.
-	SetNotices(notices []chatNotice)
-}
-
 type chatNoticeEvents struct {
 	Retry   func(kind chatNoticeKind)
 	Dismiss func(kind chatNoticeKind)
 	// Escape is Esc while a notice has the focus.
 	Escape func()
 }
-
-// chatReactionPickerOpener opens the picker next to a message. takeFocus is set
-// when it was asked for from the keyboard; otherwise the focus stays where it
-// is. The tab closes the picker with the returned function when sending gets
-// blocked. closed is called once however the picker went away, after selected if
-// that was the reason.
-type chatReactionPickerOpener func(
-	fyneCanvas fyne.Canvas, at chatAnchor, takeFocus bool, selected func(emoji string), closed func(),
-) (closePicker func())
-
-// chatDetailsOpener opens the packet details next to a message. takeFocus is as
-// for the picker.
-type chatDetailsOpener func(
-	fyneCanvas fyne.Canvas, at chatAnchor, takeFocus bool, data chatMessageData, closed func(),
-) (closeDetails func())
 
 type chatKind int
 
@@ -303,18 +240,6 @@ type chatListItem struct {
 	Menu          chatMenuState
 }
 
-// chatListView is the list of chats.
-type chatListView interface {
-	fyne.CanvasObject
-	// SetItems replaces the rows and marks the open chat; an empty key marks
-	// none. moves are the key moves since the revision of the items shown
-	// before, as shownChats has them, and may be nil. They must be complete: a
-	// channel without messages which was removed and came back in another slot
-	// is not in shownChats.Moves, so the tab adds it as followOpenChat finds
-	// it. A newly opened chat is scrolled into view. It calls no event.
-	SetItems(items []chatListItem, openKey string, moves map[string]string)
-}
-
 type chatListEvents struct {
 	// Open is the user's choice of a chat, also of the open one.
 	Open   func(chatKey string)
@@ -334,12 +259,6 @@ type chatHeaderState struct {
 	// PausedReason shows "Send paused" with this text on hover and focus.
 	PausedReason string
 	Menu         chatMenuState
-}
-
-// chatHeaderView is the header of the open chat.
-type chatHeaderView interface {
-	fyne.CanvasObject
-	SetState(state chatHeaderState)
 }
 
 type chatHeaderEvents struct {

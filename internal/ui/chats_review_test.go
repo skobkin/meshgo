@@ -33,6 +33,8 @@ func TestChatsTabScrollsToTheSentMessageOnly(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newMovesTestTab(t, movesTabOptions{})
 			h.fillHistory(t)
+			// An own message from before must not count as the one sent.
+			h.add(t, outgoingMessage("earlier", "earlier", time.Now()))
 			h.sendErr = tc.err
 			h.send(t, "hello")
 			h.scrollUp(t)
@@ -46,12 +48,10 @@ func TestChatsTabScrollsToTheSentMessageOnly(t *testing.T) {
 			if gotKey, gotDelta := h.place(); gotKey != key || gotDelta != delta {
 				t.Fatalf("expected to stay at %q %v, got %q %v", key, delta, gotKey, gotDelta)
 			}
-			if tc.err != nil {
-				return
-			}
+			// After a failure no own message is awaited any more.
 			h.add(t, outgoingMessage("own", "hello", time.Now().Add(2*time.Hour)))
-			if !timelineOf(h.tab).AtEnd() {
-				t.Fatal("expected the own message to bring the end")
+			if got := timelineOf(h.tab).AtEnd(); got != (tc.err == nil) {
+				t.Fatalf("expected the end %v, got %v", tc.err == nil, got)
 			}
 		})
 	}

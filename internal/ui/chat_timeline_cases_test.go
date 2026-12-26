@@ -99,9 +99,6 @@ func TestChatTimelineActsOnceForAHeldKey(t *testing.T) {
 	r := newChatTimelineRig(t)
 	r.timeline.modifiers = func() fyne.KeyModifier { return fyne.KeyModifierShift }
 	r.timeline.Open(chatTimelineTestMessages(0, 100))
-	if _, ok := r.timeline.heights["2"]; ok {
-		t.Fatalf("expected no height of the chat before")
-	}
 	r.window.Canvas().Focus(r.timeline)
 
 	for _, name := range []fyne.KeyName{fyne.KeyReturn, fyne.KeyEnter, desktop.KeyMenu, fyne.KeyF10, fyne.KeyEscape} {

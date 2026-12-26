@@ -32,7 +32,6 @@ type chatListPanel struct {
 }
 
 var (
-	_ chatListView    = (*chatListPanel)(nil)
 	_ desktop.Keyable = (*chatListRows)(nil)
 )
 
@@ -49,7 +48,12 @@ func newChatListPanel(events chatListEvents, tooltips *widgets.HoverTooltipManag
 	return p
 }
 
-// SetItems replaces the rows and marks the open chat. It calls no event.
+// SetItems replaces the rows and marks the open chat; an empty key marks none.
+// moves are the key moves since the revision of the items shown before, as
+// shownChats has them, and may be nil. They must be complete: a channel without
+// messages which was removed and came back in another slot is not in
+// shownChats.Moves, so the tab adds it as followOpenChat finds it. A newly
+// opened chat is scrolled into view. It calls no event.
 func (p *chatListPanel) SetItems(items []chatListItem, openKey string, moves map[string]string) {
 	// Fyne drops the theme override of what was not painted for a minute.
 	p.surface.Refresh()

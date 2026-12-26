@@ -414,3 +414,13 @@ func BenchmarkChatMessageGeometry(b *testing.B) {
 		chatMessageGeometryFor(data, float32(415+i%300), chatMessageGeometryTestTextSize)
 	}
 }
+
+func TestMessageTimeLabel(t *testing.T) {
+	if got := messageTimeLabel(time.Date(2026, 2, 11, 8, 7, 0, 0, time.Local)); got != "08:07" {
+		t.Fatalf("unexpected time label: %q", got)
+	}
+	// A message without a time shows none.
+	if got := messageTimeLabel(time.Time{}); got != "" {
+		t.Fatalf("unexpected zero time label: %q", got)
+	}
+}

@@ -195,6 +195,7 @@ func newMovesTestTab(t *testing.T, options movesTabOptions) *movesTestTab {
 		OnNodeInfo:     options.nodeInfo,
 		Bus:            options.messageBus,
 	})
+	chatsTabParts(h.tab).notices.now = stepClock()
 	h.window.SetContent(h.tab)
 	h.window.Resize(fyne.NewSize(900, 600))
 	h.ui.run()
@@ -347,23 +348,20 @@ func TestChatsTabClosedChatStaysClosedAfterMove(t *testing.T) {
 
 func TestChatsTabReactionPickerOpenDuringMove(t *testing.T) {
 	h := newMovesTestTab(t, movesTabOptions{})
-	h.sendErr = errors.New(channelsChangedError)
 	// One move before the picker, so that its revision differs from the first one.
 	h.swap()
 	h.awaitMessage(t, "channel:1", "alpha again")
 	rightClickMessage(t, h.tab, "in alpha")
 	h.chooseMenuItem(2)
 	button := pickerButton(t, h.window, defaultReactionEmojis[0])
+	refused := actionOn(t, h.tab, "Reaction") + " was not sent. "
 
 	h.setChannels(testChannel{0, "Alpha"}, testChannel{1, "Beta"})
 	h.awaitMessage(t, "channel:0", "alpha once more")
 	fynetest.Tap(button)
 
-	got := h.awaitSent(t)
-	if got.chatKey != "channel:1" || got.opts.ChatRevision != 1 {
-		t.Fatalf("expected the key and revision the picker was opened with, got %+v", got)
-	}
-	h.awaitNotice(t, "Reaction failed: "+channelsChangedError)
+	h.expectNoSend(t)
+	h.awaitNotice(t, refused+channelsChangedError+".")
 }
 
 func TestChatsTabOpenChannelRemovedWithoutMessages(t *testing.T) {
@@ -715,11 +713,11 @@ func (h *movesTestTab) awaitNotice(t *testing.T, want string) {
 
 func TestChatsTabSendRefusalIsReadable(t *testing.T) {
 	h := newMovesTestTab(t, movesTabOptions{})
-	h.sendErr = errors.New(channelsChangedError)
+	h.sendErr = radio.ErrChannelsChanged
 
 	h.send(t, "hello")
 
-	h.awaitNotice(t, "Send failed: "+channelsChangedError)
+	h.awaitNotice(t, "Message was not sent. "+channelsChangedError+".")
 	if h.entry.Text != "hello" {
 		t.Fatalf("expected the text to be kept, got %q", h.entry.Text)
 	}
@@ -1076,7 +1074,12 @@ func TestChatsTabRadioRefusalsFitTheDefaultWindow(t *testing.T) {
 			// The widest byte counter.
 			h.send(t, strings.Repeat("0", maxTextMessageBytes))
 
-			h.awaitNotice(t, "Send failed: "+refusal.Error())
+			want := "Message was not sent."
+			// The channel list which is not there is told by "Send paused".
+			if errors.Is(refusal, radio.ErrChannelsChanged) {
+				want += " " + refusal.Error() + "."
+			}
+			h.awaitNotice(t, want)
 		})
 	}
 }

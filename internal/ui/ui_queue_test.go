@@ -17,12 +17,40 @@ import (
 type uiQueue struct {
 	mu      sync.Mutex
 	pending []func()
+	posted  int
 }
 
 func (q *uiQueue) post(callback func()) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.pending = append(q.pending, callback)
+	q.posted++
+}
+
+// uiQueueQuiet is how long nothing has to be posted for a queue to be left.
+const uiQueueQuiet = 20 * time.Millisecond
+
+// settle waits for the callbacks which are still on their way, such as that of a
+// store change near the end of a test, and leaves them unrun. One which came
+// after the queue is gone would run beside the next test.
+func (q *uiQueue) settle(t *testing.T) {
+	t.Helper()
+	count := func() int {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+
+		return q.posted
+	}
+	deadline := time.Now().Add(nodeStoreListenerTimeout)
+	for seen := -1; seen != count(); {
+		if time.Now().After(deadline) {
+			t.Logf("callbacks were still posted after %v", nodeStoreListenerTimeout)
+
+			return
+		}
+		seen = count()
+		time.Sleep(uiQueueQuiet)
+	}
 }
 
 func (q *uiQueue) run() {
@@ -119,6 +147,7 @@ func useQueuedUI(t *testing.T) *uiQueue {
 	fyne.SetCurrentApp(queuedUIApp{App: base, driver: queuedUIDriver{Driver: base.Driver(), queue: queue}})
 	scheduleOnUI = queue.post
 	t.Cleanup(func() {
+		queue.settle(t)
 		scheduleOnUI = previousSchedule
 		fyne.SetCurrentApp(previousApp)
 	})

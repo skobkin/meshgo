@@ -131,7 +131,7 @@ func TestChatsTabCompactCyrillicComposerBehavior(t *testing.T) {
 					t.Fatalf("expected sent body %q, got %q", tc.wantBody, got)
 				}
 				// The completion must not run after the test.
-				ui.runNext(t)
+				ui.waitFor(t, func() bool { return !chatsTabParts(tab).isSending })
 			case <-time.After(time.Second):
 				if tc.wantSend {
 					t.Fatalf("expected message to be sent")
@@ -184,7 +184,7 @@ func TestChatsTabSendReadsCurrentCompactCyrillicPreference(t *testing.T) {
 		if got != "A" {
 			t.Fatalf("expected current preference to transform body, got %q", got)
 		}
-		ui.runNext(t)
+		ui.waitFor(t, func() bool { return !chatsTabParts(tab).isSending })
 	case <-time.After(time.Second):
 		t.Fatalf("expected message to be sent")
 	}
@@ -392,7 +392,7 @@ func TestChatsTabSendFailureShowsStatusAndKeepsEntryText(t *testing.T) {
 	fynetest.Tap(sendButton)
 
 	ui.waitFor(t, func() bool {
-		return slices.Equal(noticeTexts(tab), []string{"Send failed: send failed"})
+		return slices.Equal(noticeTexts(tab), []string{"Message may not have been sent: send failed."})
 	})
 
 	var got string
@@ -443,7 +443,7 @@ func TestChatsTabSendSuccessClearsPreviousFailureStatus(t *testing.T) {
 	fynetest.Tap(sendButton)
 
 	ui.waitFor(t, func() bool {
-		return slices.Equal(noticeTexts(tab), []string{"Send failed: send failed"}) &&
+		return slices.Equal(noticeTexts(tab), []string{"Message may not have been sent: send failed."}) &&
 			!sendButton.Disabled() &&
 			!entry.Disabled()
 	})

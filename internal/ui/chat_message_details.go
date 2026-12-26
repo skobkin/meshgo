@@ -141,8 +141,8 @@ func chatMessageDetailsText(rows []chatMessageDetailsRow) string {
 	return strings.Join(lines, "\n")
 }
 
-// chatMessageDetailsOpen shows the packet details next to a message. It is a
-// chatDetailsOpener.
+// chatMessageDetailsOpen shows the packet details next to a message. takeFocus
+// is as for the reaction picker.
 func chatMessageDetailsOpen(
 	fyneCanvas fyne.Canvas, at chatAnchor, takeFocus bool, data chatMessageData, closed func(),
 ) (closeDetails func()) {

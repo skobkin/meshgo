@@ -2,11 +2,10 @@ package ui
 
 import (
 	"cmp"
-	"errors"
 	"slices"
+	"strings"
 
 	"github.com/skobkin/meshgo/internal/domain"
-	"github.com/skobkin/meshgo/internal/radio"
 )
 
 // chatNoticeEntry is a notice of one chat, which had the key at the revision.
@@ -15,7 +14,11 @@ type chatNoticeEntry struct {
 	revision uint64
 	kind     chatNoticeKind
 	text     string
-	cause    error
+	// reason follows the text, if there is one to give.
+	reason string
+	cause  error
+	// retry is set if the same request can be sent again.
+	retry *chatSendRequest
 }
 
 // chatNoticeBook keeps the notices of all chats, one of each kind for a chat.
@@ -51,7 +54,7 @@ func (b *chatNoticeBook) removeChat(chatKey string) {
 	})
 }
 
-// of returns the notices of a chat, in the order of their kinds.
+// of returns the notices of a chat, the reaction first: it is shown above.
 func (b *chatNoticeBook) of(chatKey string, revision uint64) []chatNoticeEntry {
 	key := b.keyNow(chatKey, revision)
 	var found []chatNoticeEntry
@@ -60,7 +63,7 @@ func (b *chatNoticeBook) of(chatKey string, revision uint64) []chatNoticeEntry {
 			found = append(found, e)
 		}
 	}
-	slices.SortFunc(found, func(x, y chatNoticeEntry) int { return cmp.Compare(x.kind, y.kind) })
+	slices.SortFunc(found, func(x, y chatNoticeEntry) int { return cmp.Compare(y.kind, x.kind) })
 
 	return found
 }
@@ -72,14 +75,6 @@ func (b *chatNoticeBook) prune() {
 		_, listed := b.store.ChatByKey(key)
 
 		return !listed && !domain.IsRetiredKey(key)
-	})
-}
-
-// dropOutdated drops the failures which only told that the channel list was not
-// there, for when it is.
-func (b *chatNoticeBook) dropOutdated() {
-	b.entries = slices.DeleteFunc(b.entries, func(e chatNoticeEntry) bool {
-		return errors.Is(e.cause, radio.ErrChannelsUnknown)
 	})
 }
 
@@ -97,9 +92,9 @@ func (t *chatsTab) addNotice(entry chatNoticeEntry) {
 
 // openChatNotice is for a refusal of something done in the open chat.
 func (t *chatsTab) openChatNotice(text string) {
-	// A refusal does not take the place of a failure.
+	// A refusal does not take the place of one which tells about an action.
 	failed := slices.ContainsFunc(t.book.of(t.selectedKey, t.chatRevision), func(e chatNoticeEntry) bool {
-		return e.kind == chatNoticeMessage && e.cause != nil
+		return e.kind == chatNoticeMessage && (e.cause != nil || e.reason != "")
 	})
 	if t.selectedKey != "" && !failed {
 		t.addNotice(chatNoticeEntry{
@@ -112,15 +107,22 @@ func (t *chatsTab) openChatNotice(text string) {
 func (t *chatsTab) renderNotices() {
 	var shown []chatNotice
 	if t.selectedKey != "" {
-		// "Send paused" already tells that the channel list is not there.
-		paused := t.opts.SendGate.Reason(t.selectedKey) != ""
 		for _, e := range t.book.of(t.selectedKey, t.chatRevision) {
-			if !paused || !errors.Is(e.cause, radio.ErrChannelsUnknown) {
-				shown = append(shown, chatNotice{Kind: e.kind, Text: e.text})
+			text := e.text
+			if e.reason != "" {
+				text = strings.TrimSpace(text + " " + e.reason)
 			}
+			shown = append(shown, chatNotice{Kind: e.kind, Text: text, Retry: e.retry != nil && t.canRetry(*e.retry)})
 		}
 	}
 	t.notices.SetNotices(shown)
+}
+
+// noticesFollowDraft shows or hides Retry, which depends on the composer.
+func (t *chatsTab) noticesFollowDraft() {
+	if slices.ContainsFunc(t.book.entries, func(e chatNoticeEntry) bool { return e.retry != nil }) {
+		t.renderNotices()
+	}
 }
 
 func (t *chatsTab) dismissNotice(kind chatNoticeKind) {

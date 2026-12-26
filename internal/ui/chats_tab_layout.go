@@ -51,6 +51,7 @@ func (w *chatsTabWidget) Hide() {
 func (w *chatsTabWidget) OnShow() {
 	w.tab.list.Refresh()
 	w.tab.composer.Recount()
+	w.tab.noticesFollowDraft()
 	// The timeline ignores keys since the tab was left.
 	w.tab.timeline.Refresh()
 	w.tab.checkRead()

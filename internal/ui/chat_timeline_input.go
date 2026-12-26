@@ -38,7 +38,6 @@ type chatTimelineUnder struct {
 }
 
 var (
-	_ chatTimelineView       = (*chatTimeline)(nil)
 	_ desktop.Hoverable      = (*chatTimeline)(nil)
 	_ desktop.Mouseable      = (*chatTimeline)(nil)
 	_ desktop.Cursorable     = (*chatTimeline)(nil)

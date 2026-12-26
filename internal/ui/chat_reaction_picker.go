@@ -14,9 +14,11 @@ const (
 	chatReactionPickerEmojiSize float32 = 5 // next to the theme's text size
 )
 
-var _ chatReactionPickerOpener = openChatReactionPicker
-
-// openChatReactionPicker is the chatReactionPickerOpener.
+// openChatReactionPicker opens the picker next to a message. takeFocus is set
+// when it was asked for from the keyboard; otherwise the focus stays where it
+// is. The tab closes the picker with the returned function when sending gets
+// blocked. closed is called once however the picker went away, after selected if
+// that was the reason.
 func openChatReactionPicker(
 	fyneCanvas fyne.Canvas, at chatAnchor, takeFocus bool, selected func(emoji string), closed func(),
 ) (closePicker func()) {

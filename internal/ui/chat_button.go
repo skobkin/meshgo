@@ -69,6 +69,8 @@ type chatButton struct {
 	// held key come without a KeyDown, so they don't activate or escape. It is
 	// cleared by acting, so a release which arrives elsewhere leaves nothing.
 	armed fyne.KeyName
+	// byKey is set while a key activates the button.
+	byKey bool
 }
 
 var (
@@ -211,7 +213,7 @@ func (b *chatButton) TypedRune(r rune) {
 		return
 	}
 	b.armed = ""
-	b.act(b)
+	b.actByKey()
 }
 
 func (b *chatButton) KeyDown(event *fyne.KeyEvent) {
@@ -247,7 +249,7 @@ func (b *chatButton) TypedKey(event *fyne.KeyEvent) {
 		}
 	case isChatActivationKey(event.Name):
 		if event.Name == armed {
-			b.act(b)
+			b.actByKey()
 		}
 	case b.onKey != nil:
 		b.onKey(event)
@@ -281,6 +283,13 @@ func (b *chatButton) MouseOut() {
 	b.hovered, b.pressed = false, false
 	b.Refresh()
 	b.hideTooltipIfLeft()
+}
+
+// actByKey gives the button back the focus: a key pressed it.
+func (b *chatButton) actByKey() {
+	b.byKey = true
+	defer func() { b.byKey = false }()
+	b.act(b)
 }
 
 func (b *chatButton) act(restore fyne.Focusable) {

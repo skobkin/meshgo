@@ -63,8 +63,6 @@ type chatHeaderBar struct {
 	background, divider                   *canvas.Rectangle
 }
 
-var _ chatHeaderView = (*chatHeaderBar)(nil)
-
 // newChatHeaderBar makes the header. tooltips may be nil.
 func newChatHeaderBar(events chatHeaderEvents, tooltips *widgets.HoverTooltipManager) *chatHeaderBar {
 	h := &chatHeaderBar{

@@ -154,7 +154,8 @@ func (t *chatTimeline) dismiss(button *chatButton) {
 	}
 }
 
-// ShowOriginal scrolls to the message and marks it for a while.
+// ShowOriginal scrolls to the message and marks it for a while. It reports
+// false if the message is not there.
 func (t *chatTimeline) ShowOriginal(key chatRowKey) bool {
 	i := t.index(key)
 	if i < 0 {

@@ -44,7 +44,7 @@ const (
 	chatComposerWidestCount = "999 / 200 B"
 )
 
-// chatComposer is the chatComposerView.
+// chatComposer is the entry with its counter, send button and reply strip.
 type chatComposer struct {
 	widget.BaseWidget
 
@@ -76,8 +76,6 @@ type chatComposer struct {
 	// height is the minimum height the canvas was last told about.
 	height float32
 }
-
-var _ chatComposerView = (*chatComposer)(nil)
 
 // newChatComposer makes a composer which can neither type nor send until it
 // gets a state. tooltips may be nil.
@@ -129,6 +127,7 @@ func (c *chatComposer) Text() string { return c.entry.Text }
 
 func (c *chatComposer) SetText(text string) { c.entry.SetText(text) }
 
+// SetReply shows the reply strip; nil hides it.
 func (c *chatComposer) SetReply(reply *chatComposerReply) {
 	if reply == nil {
 		c.strip.cancel.Hide()
@@ -157,11 +156,13 @@ func (c *chatComposer) SetState(state chatComposerState) {
 	c.updateSend()
 }
 
+// Recount prepares the text again after a setting has changed.
 func (c *chatComposer) Recount() {
 	c.count()
 	c.relayout()
 }
 
+// Focus gives the entry the focus, if the composer is on a canvas.
 func (c *chatComposer) Focus() {
 	if c.entry.Disabled() || !c.Visible() {
 		return
@@ -299,6 +300,9 @@ func (c *chatComposer) announce() {
 		return
 	}
 	c.height = height
+	if c.events.Resized != nil {
+		c.events.Resized()
+	}
 	if canvas := fyne.CurrentApp().Driver().CanvasForObject(c); canvas != nil {
 		canvas.Refresh(c)
 	}
@@ -580,7 +584,7 @@ func (e *chatComposerEntry) TypedKey(event *fyne.KeyEvent) {
 		e.armed = ""
 		if e.modifiers()&fyne.KeyModifierShift != 0 {
 			e.Entry.TypedKey(event)
-		} else if armed && !e.Disabled() {
+		} else if armed && !e.Disabled() && (e.composer.events.HoldEnter == nil || !e.composer.events.HoldEnter()) {
 			e.composer.submit()
 		}
 	default:

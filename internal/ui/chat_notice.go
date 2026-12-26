@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/color"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -24,25 +25,34 @@ const (
 	chatNoticeIconSize    float32 = 17
 	chatNoticeButton      float32 = 28
 	chatNoticeMaxLines            = 3
+	// For this long after the rows have changed, their buttons do nothing: the
+	// second click of a pair would hit what has taken the place of the first.
+	chatNoticeSettle = 500 * time.Millisecond
 )
 
-// chatNoticeList is the chatNoticeView. It has one row for each kind, so that a
-// focused button never changes what it does. It stays visible without notices,
-// see chatNoticeView.
+// chatNoticeList shows the notices above the composer. It has one row for each
+// kind, so that a focused button never changes what it does.
+//
+// Without notices it takes no height but stays visible: Fyne knows the canvas
+// only of what it has seen visible, and could not repaint a hidden view. So it
+// goes into a box without spacing.
 type chatNoticeList struct {
 	widget.BaseWidget
 
 	rows  [2]*chatNoticeRow // by chatNoticeKind
 	shown []*chatNoticeRow  // in the order given
-}
 
-var _ chatNoticeView = (*chatNoticeList)(nil)
+	now func() time.Time
+	// changed is when a row last appeared, moved or got other content, keyed
+	// when a button was last pressed by key.
+	changed, keyed time.Time
+}
 
 // newChatNoticeList makes an empty view. tooltips may be nil.
 func newChatNoticeList(events chatNoticeEvents, tooltips *widgets.HoverTooltipManager) *chatNoticeList {
-	l := &chatNoticeList{}
+	l := &chatNoticeList{now: time.Now}
 	for _, kind := range []chatNoticeKind{chatNoticeMessage, chatNoticeReaction} {
-		l.rows[kind] = newChatNoticeRow(kind, events, tooltips)
+		l.rows[kind] = newChatNoticeRow(l, kind, events, tooltips)
 		l.rows[kind].Hide()
 	}
 	l.ExtendBaseWidget(l)
@@ -50,8 +60,45 @@ func newChatNoticeList(events chatNoticeEvents, tooltips *widgets.HoverTooltipMa
 	return l
 }
 
+// moved is for whatever has moved the rows on the screen.
+func (l *chatNoticeList) moved() { l.changed = l.now() }
+
+func (l *chatNoticeList) settled() bool { return l.now().Sub(l.changed) >= chatNoticeSettle }
+
+// typed ends the hold of a button's key: what follows new text is meant.
+func (l *chatNoticeList) typed() { l.keyed = time.Time{} }
+
+// justKeyed reports that a button was pressed by key a moment ago, after which
+// the focus may be somewhere else.
+func (l *chatNoticeList) justKeyed() bool { return l.now().Sub(l.keyed) < chatNoticeSettle }
+
+func (l *chatNoticeList) Move(position fyne.Position) {
+	if position != l.Position() {
+		l.moved()
+	}
+	l.BaseWidget.Move(position)
+}
+
+// content is what the rows show.
+func (l *chatNoticeList) content() (content [2]chatNotice) {
+	for kind, row := range l.rows {
+		if row.Visible() {
+			content[kind] = chatNotice{Text: row.text.text, Retry: row.retry.Visible()}
+		}
+	}
+
+	return content
+}
+
+// SetNotices replaces what is shown.
 func (l *chatNoticeList) SetNotices(notices []chatNotice) {
 	before := l.MinSize()
+	content := l.content()
+	defer func() {
+		if l.content() != content {
+			l.moved()
+		}
+	}()
 	l.shown = l.shown[:0]
 	var used [2]bool
 	for _, notice := range notices {
@@ -104,7 +151,8 @@ type chatNoticeListRenderer struct {
 func (r *chatNoticeListRenderer) Destroy() {}
 
 func (r *chatNoticeListRenderer) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{r.list.rows[0], r.list.rows[1]}
+	// The order of Tab is that of the screen.
+	return []fyne.CanvasObject{r.list.rows[chatNoticeReaction], r.list.rows[chatNoticeMessage]}
 }
 
 func (r *chatNoticeListRenderer) MinSize() fyne.Size {
@@ -130,8 +178,13 @@ func (r *chatNoticeListRenderer) Layout(size fyne.Size) {
 		// The width decides the number of lines, and with it the height.
 		row.Resize(fyne.NewSize(width, row.Size().Height))
 		height := row.MinSize().Height
-		row.Resize(fyne.NewSize(width, height))
-		row.Move(fyne.NewPos(chatNoticeInsetSide, y))
+		size, position := fyne.NewSize(width, height), fyne.NewPos(chatNoticeInsetSide, y)
+		if size != row.placed || position != row.Position() {
+			row.placed = size
+			r.list.moved()
+		}
+		row.Resize(size)
+		row.Move(position)
 		y += height + theme.Padding()
 	}
 	r.list.notify(before)
@@ -152,9 +205,16 @@ type chatNoticeRow struct {
 	icon           *nodeGlyphIcon
 	text           *chatNoticeText
 	retry, dismiss *chatButton
+	// placed is the size which the list gave the row last.
+	placed fyne.Size
 }
 
-func newChatNoticeRow(kind chatNoticeKind, events chatNoticeEvents, tooltips *widgets.HoverTooltipManager) *chatNoticeRow {
+func newChatNoticeRow(
+	list *chatNoticeList,
+	kind chatNoticeKind,
+	events chatNoticeEvents,
+	tooltips *widgets.HoverTooltipManager,
+) *chatNoticeRow {
 	r := &chatNoticeRow{
 		face: canvas.NewRectangle(color.Transparent),
 		icon: newNodeGlyphIcon(resources.GlyphWarning, widgets.WindowColorBad),
@@ -163,7 +223,10 @@ func newChatNoticeRow(kind chatNoticeKind, events chatNoticeEvents, tooltips *wi
 	button := func(label string, look chatButtonLook, report func(chatNoticeKind)) *chatButton {
 		var b *chatButton
 		b = newChatButton(label, look, func(restore fyne.Focusable) {
-			if report != nil {
+			if report != nil && list.settled() {
+				if b.byKey {
+					list.keyed = list.now()
+				}
 				report(kind)
 			}
 			chatNoticeRestoreFocus(b, restore)

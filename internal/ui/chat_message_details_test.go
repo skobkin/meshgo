@@ -14,8 +14,6 @@ import (
 	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
-var _ chatDetailsOpener = chatMessageDetailsOpen
-
 func TestChatMessageDetailsText(t *testing.T) {
 	radio := chatMessageGeometryTestIncoming("x")
 	relayed := radio

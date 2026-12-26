@@ -40,6 +40,7 @@ func newChatNoticeFixture(t *testing.T, width float32) *chatNoticeFixture {
 		Dismiss: func(kind chatNoticeKind) { f.gone = append(f.gone, kind) },
 		Escape:  func() { f.escaped++ },
 	}, widgets.NewHoverTooltipManager(f.layer))
+	f.view.now = stepClock()
 	// The box has no spacing, which the view without notices would add to.
 	box := container.New(layout.NewCustomPaddedVBoxLayout(0), f.view, f.entry)
 	f.root = container.NewBorder(nil, box, nil, nil, canvas.NewRectangle(nil))

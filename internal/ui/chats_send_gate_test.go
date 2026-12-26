@@ -33,6 +33,8 @@ type gateTestTab struct {
 	*closeTestTab
 	gate  *channelSendGate
 	sends chan gateSend
+	// node is the ID of the connected node.
+	node string
 }
 
 // newGateTestTab opens the channel "Alpha" of a connected node which still loads
@@ -69,6 +71,7 @@ func newGateTestTab(t *testing.T) *gateTestTab {
 		gate: newChannelSendGate(gateDeps(false),
 			busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}),
 		sends: make(chan gateSend, 8),
+		node:  "!0000000f",
 	}
 	sender := sendTextFunc(func(chatKey, text string, opts radio.TextSendOptions) <-chan radio.SendResult {
 		result := make(chan radio.SendResult, 1)
@@ -83,7 +86,9 @@ func newGateTestTab(t *testing.T) *gateTestTab {
 		Sender:      sender,
 		SelectedKey: "channel:0",
 		SendGate:    h.gate,
+		LocalNodeID: func() string { return h.node },
 	})
+	chatsTabParts(h.tab).notices.now = stepClock()
 	h.window.SetContent(h.tab)
 	h.window.Resize(fyne.NewSize(900, 600))
 	ui.run()
@@ -310,33 +315,35 @@ func TestChatsTabReasonIsOnlyForChatsWhichCanBeSentTo(t *testing.T) {
 	}
 }
 
-// A failure is a notice of its own chat, also while sending is blocked, unless
-// it only told that the channel list was not there.
+// A failure is a notice of its own chat, also while sending is blocked. Only
+// the word that the channel list is not there goes with the pause and after.
 func TestChatsTabFailureAndTheSendGate(t *testing.T) {
 	unknown := fmt.Errorf("send: %w", radio.ErrChannelsUnknown)
 	tests := []struct {
 		name     string
 		reaction bool
 		err      error
-		want     []string
+		// want follows the name of the action.
+		want  string
+		retry bool
 	}{
-		{name: "message refused without channels", err: unknown},
-		{name: "message failed", err: errors.New("boom"), want: []string{"Send failed: boom"}},
-		{name: "reaction refused without channels", reaction: true, err: unknown},
-		{name: "reaction failed", reaction: true, err: errors.New("boom"), want: []string{"Reaction failed: boom"}},
+		{name: "message refused without channels", err: unknown, want: " was not sent.", retry: true},
+		{name: "message failed", err: errors.New("boom"), want: " may not have been sent: boom."},
+		{name: "reaction refused without channels", reaction: true, err: unknown, want: " was not sent.", retry: true},
+		{name: "reaction failed", reaction: true, err: errors.New("boom"), want: " may not have been sent: boom."},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newGateTestTab(t)
 			h.ready()
 			var send gateSend
+			kind, want := chatNoticeMessage, "Message"+tc.want
 			if tc.reaction {
-				// The picker is opened while the gate is, and used after it has closed.
+				kind, want = chatNoticeReaction, actionOn(t, h.tab, "Reaction")+tc.want
 				h.menu(t, "in alpha")["Add reaction"].Action()
-				h.loading()
 				pickReaction(t, h.window, "👍")
 				send = h.awaitSend(t)
-				h.assertBlocked(t, gateLoadingReason)
+				h.loading()
 			} else {
 				h.entry.SetText("draft")
 				h.press(fyne.KeyReturn)
@@ -353,8 +360,7 @@ func TestChatsTabFailureAndTheSendGate(t *testing.T) {
 			}
 			h.ui.run()
 
-			send.result <- radio.SendResult{Err: tc.err}
-			h.ui.runNext(t)
+			h.finish(t, send, tc.err)
 
 			h.tapChat(t, "Bob")
 			if got := noticeTexts(h.tab); len(got) != 0 {
@@ -362,14 +368,16 @@ func TestChatsTabFailureAndTheSendGate(t *testing.T) {
 			}
 			h.tapChat(t, "Alpha")
 			h.assertBlocked(t, gateLoadingReason)
-			if got := noticeTexts(h.tab); !slices.Equal(got, tc.want) {
-				t.Fatalf("expected the notices %v while blocked, got %v", tc.want, got)
+			expectNotices(t, h.tab, want)
+			if h.retryShown(kind) {
+				t.Fatalf("expected no Retry while blocked")
 			}
 
 			h.ready()
 
-			if got := noticeTexts(h.tab); !slices.Equal(got, tc.want) {
-				t.Fatalf("expected the notices %v, got %v", tc.want, got)
+			expectNotices(t, h.tab, want)
+			if h.retryShown(kind) != tc.retry {
+				t.Fatalf("expected Retry %v", tc.retry)
 			}
 			if !composerOf(h.tab).state.CanSend {
 				t.Fatalf("expected Send to be enabled")
@@ -388,16 +396,15 @@ func TestChatsTabLateFailureDoesNotReplaceTheReason(t *testing.T) {
 	h := newGateTestTab(t)
 	h.ready()
 	h.menu(t, "in alpha")["Add reaction"].Action()
-	h.loading()
 	pickReaction(t, h.window, "👍")
 	send := h.awaitSend(t)
+	h.loading()
 	h.ui.run()
 
-	send.result <- radio.SendResult{Err: errors.New("boom")}
-	h.ui.runNext(t)
+	h.finish(t, send, errors.New("boom"))
 
 	h.assertBlocked(t, gateLoadingReason)
-	want := []string{"Reaction failed: boom"}
+	want := []string{actionOn(t, h.tab, "Reaction") + " may not have been sent: boom."}
 	if got := noticeTexts(h.tab); !slices.Equal(got, want) {
 		t.Fatalf("expected %v beside the reason, got %v", want, got)
 	}

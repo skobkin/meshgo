@@ -175,7 +175,8 @@ func newChatTimeline(
 	return t
 }
 
-// Open shows another chat, or none, at its end.
+// Open shows another chat, or none, at its end. It forgets the active message
+// and the way back from a quote.
 func (t *chatTimeline) Open(messages []chatMessageData) {
 	clear(t.heights)
 	t.estimate = 0
