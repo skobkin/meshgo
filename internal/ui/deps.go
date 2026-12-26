@@ -73,6 +73,8 @@ type NodeSettingsAction interface {
 	SavePaxcounterSettings(ctx context.Context, target app.NodeSettingsTarget, settings app.NodePaxcounterSettings) error
 	LoadStatusMessageSettings(ctx context.Context, target app.NodeSettingsTarget) (app.NodeStatusMessageSettings, error)
 	SaveStatusMessageSettings(ctx context.Context, target app.NodeSettingsTarget, settings app.NodeStatusMessageSettings) error
+	LoadTAKSettings(ctx context.Context, target app.NodeSettingsTarget) (app.NodeTAKSettings, error)
+	SaveTAKSettings(ctx context.Context, target app.NodeSettingsTarget, settings app.NodeTAKSettings) error
 	LoadChannelSettings(ctx context.Context, target app.NodeSettingsTarget) (app.NodeChannelSettingsList, error)
 	SaveChannelSettings(ctx context.Context, target app.NodeSettingsTarget, settings app.NodeChannelSettingsList) error
 	ExportProfile(ctx context.Context, target app.NodeSettingsTarget) (*app_generated.DeviceProfile, error)

@@ -137,6 +137,7 @@ var (
 		{Label: "MS Config", Value: int32(generated.ModuleConfig_SerialConfig_MS_CONFIG)},
 		{Label: "Log", Value: int32(generated.ModuleConfig_SerialConfig_LOG)},
 		{Label: "Log text", Value: int32(generated.ModuleConfig_SerialConfig_LOGTEXT)},
+		{Label: "Modbus", Value: int32(generated.ModuleConfig_SerialConfig_MODBUS)},
 	}
 	//nolint:staticcheck // removed codecs still need a name on nodes that use them
 	nodeSettingsAudioBitrateOptions = []nodeSettingsInt32Option{
@@ -149,6 +150,8 @@ var (
 		{Label: "1200", Value: int32(generated.ModuleConfig_AudioConfig_CODEC2_1200)},
 		{Label: "700", Value: int32(generated.ModuleConfig_AudioConfig_CODEC2_700)},
 		{Label: "700B", Value: int32(generated.ModuleConfig_AudioConfig_CODEC2_700B)},
+		{Label: "700C", Value: int32(generated.ModuleConfig_AudioConfig_CODEC2_700C)},
+		{Label: "450", Value: int32(generated.ModuleConfig_AudioConfig_CODEC2_450)},
 	}
 	nodeSettingsDetectionTriggerTypeOptions = []nodeSettingsInt32Option{
 		{Label: "Logic low", Value: int32(generated.ModuleConfig_DetectionSensorConfig_LOGIC_LOW)},
@@ -165,6 +168,9 @@ type nodeManagedSettingsForm[T any] struct {
 	set       func(T)
 	read      func(base T, target app.NodeSettingsTarget) (T, error)
 	setSaving func(bool)
+	// gate disables what the node doesn't offer, and says why. It takes over
+	// setSaving for those widgets.
+	gate func(capabilities app.NodeCapabilities, saving bool)
 }
 
 func newManagedNodeSettingsPage[T any](
@@ -229,6 +235,9 @@ func newManagedNodeSettingsPage[T any](
 		}
 		if form.setSaving != nil {
 			form.setSaving(isSaving)
+		}
+		if form.gate != nil {
+			form.gate(nodeCapabilitiesOf(dep), isSaving)
 		}
 	}
 
@@ -404,6 +413,9 @@ func newManagedNodeSettingsPage[T any](
 		updateButtons()
 	}
 
+	if form.gate != nil {
+		watchNodeCapabilities(dep, updateButtons)
+	}
 	updateButtons()
 
 	return wrapNodeSettingsPage(form.content, controls), onTabOpened

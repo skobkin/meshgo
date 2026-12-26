@@ -42,10 +42,20 @@ func newNodeDisplaySettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsS
 	oledTypeSelect := widget.NewSelect(nil, nil)
 	compassOrientationSelect := widget.NewSelect(nil, nil)
 
+	longNodeNamesBox := widget.NewCheck("", nil)
+	messageBubblesBox := widget.NewCheck("", nil)
+
+	compassNorthTopField := newNodeGatedField(compassNorthTopBox)
+	use12HClockField := newNodeGatedField(use12HClockBox)
+	longNodeNamesField := newNodeGatedField(longNodeNamesBox)
+	messageBubblesField := newNodeGatedField(messageBubblesBox)
+
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeIDLabel),
-		widget.NewFormItem("Always point north", compassNorthTopBox),
-		widget.NewFormItem("Use 12-hour time format", use12HClockBox),
+		widget.NewFormItem("Always point north", compassNorthTopField.content),
+		widget.NewFormItem("Use 12-hour time format", use12HClockField.content),
+		widget.NewFormItem("Long node names", longNodeNamesField.content),
+		widget.NewFormItem("Message bubbles", messageBubblesField.content),
 		widget.NewFormItem("Bold heading", headingBoldBox),
 		widget.NewFormItem("Display units", unitsSelect),
 		widget.NewFormItem("Screen on duration", screenOnSecsSelect),
@@ -79,6 +89,8 @@ func newNodeDisplaySettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsS
 		nodeIDLabel.SetText(orUnknown(settings.NodeID))
 		compassNorthTopBox.SetChecked(settings.CompassNorthTop)
 		use12HClockBox.SetChecked(settings.Use12HClock)
+		longNodeNamesBox.SetChecked(settings.UseLongNodeName)
+		messageBubblesBox.SetChecked(settings.EnableMessageBubbles)
 		headingBoldBox.SetChecked(settings.HeadingBold)
 		nodeDisplaySetEnumSelect(unitsSelect, nodeDisplayUnitsOptions, settings.Units)
 		nodeSettingsSetUint32Select(
@@ -110,6 +122,8 @@ func newNodeDisplaySettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsS
 		return nodeDisplaySettingsFormValues{
 			CompassNorthTop:        compassNorthTopBox.Checked,
 			Use12HClock:            use12HClockBox.Checked,
+			UseLongNodeName:        longNodeNamesBox.Checked,
+			EnableMessageBubbles:   messageBubblesBox.Checked,
 			HeadingBold:            headingBoldBox.Checked,
 			Units:                  strings.TrimSpace(unitsSelect.Selected),
 			ScreenOnSecs:           strings.TrimSpace(screenOnSecsSelect.Selected),
@@ -122,7 +136,28 @@ func newNodeDisplaySettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsS
 		}
 	}
 
+	updateFields := func() {
+		mu.Lock()
+		compassNorthTop := baseline.CompassNorthTop
+		mu.Unlock()
+
+		capabilities := nodeCapabilitiesOf(dep)
+		for _, gated := range []struct {
+			field *nodeGatedField
+			name  string
+			isSet bool
+		}{
+			{compassNorthTopField, "compass_north_top", compassNorthTop},
+			{use12HClockField, "use_12h_clock", false},
+			{longNodeNamesField, "use_long_node_name", false},
+			{messageBubblesField, "enable_message_bubbles", false},
+		} {
+			gated.field.update(nodeFieldNote(capabilities, &generated.Config_DisplayConfig{}, gated.name, gated.isSet), false)
+		}
+	}
+
 	updateButtons := func() {
+		updateFields()
 		mu.Lock()
 		activePage := ""
 		if saveGate != nil {
@@ -205,6 +240,8 @@ func newNodeDisplaySettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsS
 		next.NodeID = strings.TrimSpace(target.NodeID)
 		next.CompassNorthTop = compassNorthTopBox.Checked
 		next.Use12HClock = use12HClockBox.Checked
+		next.UseLongNodeName = longNodeNamesBox.Checked
+		next.EnableMessageBubbles = messageBubblesBox.Checked
 		next.HeadingBold = headingBoldBox.Checked
 		next.Units = units
 		next.ScreenOnSecs = screenOnSecs
@@ -263,6 +300,8 @@ func newNodeDisplaySettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsS
 	compassNorthTopBox.OnChanged = func(_ bool) { markDirty() }
 	use12HClockBox.OnChanged = func(_ bool) { markDirty() }
 	headingBoldBox.OnChanged = func(_ bool) { markDirty() }
+	longNodeNamesBox.OnChanged = func(_ bool) { markDirty() }
+	messageBubblesBox.OnChanged = func(_ bool) { markDirty() }
 	unitsSelect.OnChanged = func(_ string) { markDirty() }
 	screenOnSecsSelect.OnChanged = func(_ string) { markDirty() }
 	carouselSecsSelect.OnChanged = func(_ string) { markDirty() }
@@ -397,6 +436,7 @@ func newNodeDisplaySettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsS
 			}
 		}()
 	}
+	watchNodeCapabilities(dep, updateFields)
 	updateButtons()
 
 	content := container.NewVBox(
@@ -421,6 +461,8 @@ func newNodeDisplaySettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsS
 type nodeDisplaySettingsFormValues struct {
 	CompassNorthTop        bool
 	Use12HClock            bool
+	UseLongNodeName        bool
+	EnableMessageBubbles   bool
 	HeadingBold            bool
 	Units                  string
 	ScreenOnSecs           string
@@ -495,6 +537,8 @@ func nodeDisplayFormValuesFromSettings(settings app.NodeDisplaySettings) nodeDis
 	return nodeDisplaySettingsFormValues{
 		CompassNorthTop:        settings.CompassNorthTop,
 		Use12HClock:            settings.Use12HClock,
+		UseLongNodeName:        settings.UseLongNodeName,
+		EnableMessageBubbles:   settings.EnableMessageBubbles,
 		HeadingBold:            settings.HeadingBold,
 		Units:                  nodeDisplayEnumLabel(settings.Units, nodeDisplayUnitsOptions),
 		ScreenOnSecs:           nodeDisplayScreenOnLabel(settings.ScreenOnSecs),

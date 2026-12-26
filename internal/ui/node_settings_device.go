@@ -56,6 +56,8 @@ func newNodeDeviceSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSa
 	disableTripleClickBox := widget.NewCheck("", nil)
 	ledHeartbeatDisabledBox := widget.NewCheck("", nil)
 
+	buzzerModeField := newNodeGatedField(buzzerModeSelect)
+
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeIDLabel),
 		widget.NewFormItem("Role", roleSelect),
@@ -67,7 +69,7 @@ func newNodeDeviceSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSa
 		widget.NewFormItem("Double tap as button press", doubleTapAsButtonPressBox),
 		widget.NewFormItem("Disable triple-click shortcut", disableTripleClickBox),
 		widget.NewFormItem("Disable LED heartbeat", ledHeartbeatDisabledBox),
-		widget.NewFormItem("Buzzer mode", buzzerModeSelect),
+		widget.NewFormItem("Buzzer mode", buzzerModeField.content),
 	)
 
 	var (
@@ -123,7 +125,12 @@ func newNodeDeviceSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSa
 		}
 	}
 
+	updateFields := func() {
+		buzzerModeField.update(nodeFieldNote(nodeCapabilitiesOf(dep), &generated.Config_DeviceConfig{}, "buzzer_mode", false), false)
+	}
+
 	updateButtons := func() {
+		updateFields()
 		mu.Lock()
 		activePage := ""
 		if saveGate != nil {
@@ -395,6 +402,7 @@ func newNodeDeviceSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSa
 			}
 		}()
 	}
+	watchNodeCapabilities(dep, updateFields)
 	updateButtons()
 
 	content := container.NewVBox(

@@ -15,6 +15,7 @@ import (
 
 	"github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/bus"
+	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
 const (
@@ -76,6 +77,8 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 
 	mapReportingEnabledBox := widget.NewCheck("Enabled", nil)
 	mapReportShouldReportLocationBox := widget.NewCheck("Consent to share location", nil)
+	jsonEnabledField := newNodeGatedField(jsonEnabledBox)
+	consentField := newNodeGatedField(mapReportShouldReportLocationBox)
 	mapReportPositionPrecisionSelect := widget.NewSelect(nil, nil)
 	mapReportPublishIntervalSecsSelect := widget.NewSelect(nil, nil)
 
@@ -86,13 +89,13 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		widget.NewFormItem("Username", usernameEntry),
 		widget.NewFormItem("Password", passwordEntry),
 		widget.NewFormItem("Encryption enabled", encryptionEnabledBox),
-		widget.NewFormItem("JSON output enabled (legacy, read-only)", jsonEnabledBox),
+		widget.NewFormItem("JSON output enabled (legacy, read-only)", jsonEnabledField.content),
 		widget.NewFormItem("TLS enabled", tlsEnabledBox),
 		widget.NewFormItem("Root topic", rootEntry),
 		widget.NewFormItem("Proxy to client enabled", proxyToClientEnabledBox),
 	)
 	mapReportingForm := widget.NewForm(
-		widget.NewFormItem("Map reporting", container.NewGridWithColumns(2, mapReportingEnabledBox, mapReportShouldReportLocationBox)),
+		widget.NewFormItem("Map reporting", container.NewGridWithColumns(2, container.NewVBox(mapReportingEnabledBox), consentField.content)),
 	)
 	mapReportingDetailsForm := widget.NewForm(
 		widget.NewFormItem("Position precision", mapReportPositionPrecisionSelect),
@@ -169,6 +172,8 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		mu.Lock()
 		isSaving := saving
 		mu.Unlock()
+		capabilities := nodeCapabilitiesOf(dep)
+		jsonEnabledField.update(nodeFieldNote(capabilities, &generated.ModuleConfig_MQTTConfig{}, "json_enabled", false), true)
 
 		enforceTLS := nodeMQTTTLSRequired(addressEntry.Text, proxyToClientEnabledBox.Checked)
 		if enforceTLS && !tlsEnabledBox.Checked {
@@ -186,11 +191,10 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		mapReportingEnabled := mapReportingEnabledBox.Checked
 		showMapDetails := mapReportingEnabled && mapReportShouldReportLocationBox.Checked
 
-		if !isSaving && mapReportingEnabled {
-			mapReportShouldReportLocationBox.Enable()
-		} else {
-			mapReportShouldReportLocationBox.Disable()
-		}
+		consentField.update(
+			nodeFieldNote(capabilities, &generated.ModuleConfig_MapReportSettings{}, "should_report_location", false),
+			isSaving || !mapReportingEnabled,
+		)
 
 		if !isSaving && showMapDetails {
 			mapReportPositionPrecisionSelect.Enable()
@@ -529,6 +533,7 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		controls.SetStatus("MQTT settings will load when this tab is opened.", 0, 1)
 	}
 
+	watchNodeCapabilities(dep, updateFieldAvailability)
 	if dep.Data.Bus != nil {
 		nodeSettingsTabLogger.Debug("starting node MQTT settings page listener for connection status updates", "page_id", pageID)
 		connSub := dep.Data.Bus.Subscribe(bus.TopicConnStatus)

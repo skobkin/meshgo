@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/app"
+	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
 func newNodeCannedMessageSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSaveGate) (fyne.CanvasObject, func()) {
@@ -49,6 +50,10 @@ func buildNodeCannedMessageSettingsForm(onChanged func()) nodeManagedSettingsFor
 	sendBell := newSettingsCheck(onChanged)
 	messages := widget.NewMultiLineEntry()
 	messages.OnChanged = func(string) { onChanged() }
+	enabledField := newNodeGatedField(enabled)
+	allowInputSourceField := newNodeGatedField(allowInputSource)
+	messagesField := newNodeGatedField(messages)
+	var held app.NodeCannedMessageSettings
 	messagesLacked := false
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeID),
@@ -60,15 +65,16 @@ func buildNodeCannedMessageSettingsForm(onChanged func()) nodeManagedSettingsFor
 		widget.NewFormItem("Input broker event CCW", eventCCW),
 		widget.NewFormItem("Input broker event press", eventPress),
 		widget.NewFormItem("Up/down 1 enabled", upDown1Enabled),
-		widget.NewFormItem("Enabled", enabled),
-		widget.NewFormItem("Allow input source", allowInputSource),
+		widget.NewFormItem("Enabled", enabledField.content),
+		widget.NewFormItem("Allow input source", allowInputSourceField.content),
 		widget.NewFormItem("Send bell", sendBell),
-		widget.NewFormItem("Messages", messages),
+		widget.NewFormItem("Messages", messagesField.content),
 	)
 
 	return nodeManagedSettingsForm[app.NodeCannedMessageSettings]{
 		content: form,
 		set: func(v app.NodeCannedMessageSettings) {
+			held = v
 			nodeID.SetText(orUnknown(v.NodeID))
 			rotary1Enabled.SetChecked(v.Rotary1Enabled)
 			pinA.SetText(strconv.FormatUint(uint64(v.InputBrokerPinA), 10))
@@ -82,7 +88,7 @@ func buildNodeCannedMessageSettingsForm(onChanged func()) nodeManagedSettingsFor
 			allowInputSource.SetText(v.AllowInputSource)
 			sendBell.SetChecked(v.SendBell)
 			messages.SetText(v.Messages)
-			messagesLacked = firmwareLackedEntry(messages, v.MessagesUnsupported)
+			messagesLacked = v.MessagesUnsupported
 		},
 		read: func(base app.NodeCannedMessageSettings, target app.NodeSettingsTarget) (app.NodeCannedMessageSettings, error) {
 			base.NodeID = strings.TrimSpace(target.NodeID)
@@ -120,9 +126,12 @@ func buildNodeCannedMessageSettingsForm(onChanged func()) nodeManagedSettingsFor
 
 			return base, nil
 		},
-		setSaving: func(saving bool) {
-			disableWidgets(rotary1Enabled, pinA, pinB, pinPress, eventCW, eventCCW, eventPress, upDown1Enabled, enabled, allowInputSource, sendBell)(saving)
-			disableWidgets(messages)(saving || messagesLacked)
+		setSaving: disableWidgets(rotary1Enabled, pinA, pinB, pinPress, eventCW, eventCCW, eventPress, upDown1Enabled, sendBell),
+		gate: func(capabilities app.NodeCapabilities, saving bool) {
+			message := &generated.ModuleConfig_CannedMessageConfig{}
+			enabledField.update(nodeFieldNote(capabilities, message, "enabled", false), saving)
+			allowInputSourceField.update(nodeFieldNote(capabilities, message, "allow_input_source", held.AllowInputSource != ""), saving)
+			messagesField.update(nodeLackedNote(messagesLacked), saving)
 		},
 	}
 }

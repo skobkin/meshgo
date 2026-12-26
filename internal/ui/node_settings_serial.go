@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/app"
+	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
 func newNodeSerialSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSaveGate) (fyne.CanvasObject, func()) {
@@ -42,6 +43,7 @@ func buildNodeSerialSettingsForm(onChanged func()) nodeManagedSettingsForm[app.N
 	mode := widget.NewSelect(nil, nil)
 	mode.OnChanged = func(string) { onChanged() }
 	overrideConsole := newSettingsCheck(onChanged)
+	var held app.NodeSerialSettings
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeID),
 		widget.NewFormItem("Enabled", enabled),
@@ -57,6 +59,7 @@ func buildNodeSerialSettingsForm(onChanged func()) nodeManagedSettingsForm[app.N
 	return nodeManagedSettingsForm[app.NodeSerialSettings]{
 		content: form,
 		set: func(v app.NodeSerialSettings) {
+			held = v
 			nodeID.SetText(orUnknown(v.NodeID))
 			enabled.SetChecked(v.Enabled)
 			echoEnabled.SetChecked(v.EchoEnabled)
@@ -97,5 +100,10 @@ func buildNodeSerialSettingsForm(onChanged func()) nodeManagedSettingsForm[app.N
 			return base, nil
 		},
 		setSaving: disableWidgets(enabled, echoEnabled, rxGPIO, txGPIO, baud, timeout, mode, overrideConsole),
+		gate: func(capabilities app.NodeCapabilities, _ bool) {
+			nodeSettingsOfferInt32Options(mode, nodeSettingsSerialModeOptions, held.Mode, func(value int32, isSet bool) bool {
+				return capabilities.OffersEnumValue(generated.ModuleConfig_SerialConfig_Serial_Mode(value), isSet).OK()
+			})
+		},
 	}
 }

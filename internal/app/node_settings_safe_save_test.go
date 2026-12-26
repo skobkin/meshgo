@@ -191,6 +191,7 @@ func saveCases() []saveCase {
 		sensor    = &generated.ModuleConfig_DetectionSensorConfig{}
 		pax       = &generated.ModuleConfig_PaxcounterConfig{}
 		status    = &generated.ModuleConfig_StatusMessageConfig{}
+		tak       = &generated.ModuleConfig_TAKConfig{}
 	)
 
 	return []saveCase{
@@ -283,6 +284,9 @@ func saveCases() []saveCase {
 		saveCaseOf("status message",
 			moduleHolder(generated.AdminMessage_STATUSMESSAGE_CONFIG, &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_Statusmessage{Statusmessage: status}}, status),
 			(*service).LoadStatusMessageSettings, (*service).SaveStatusMessageSettings, sentModule((*generated.ModuleConfig).GetStatusmessage)),
+		saveCaseOf("tak",
+			moduleHolder(generated.AdminMessage_TAK_CONFIG, &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_Tak{Tak: tak}}, tak),
+			(*service).LoadTAKSettings, (*service).SaveTAKSettings, sentModule((*generated.ModuleConfig).GetTak)),
 	}
 }
 
@@ -352,7 +356,7 @@ func TestSaveSendsClearedFields(t *testing.T) {
 	if got.GetScreenOnSecs() != 0 || got.GetFlipScreen() || got.GetUnits() != 0 {
 		t.Fatalf("cleared fields were kept: %v", got)
 	}
-	if !got.GetUseLongNodeName() || !got.GetEnableMessageBubbles() {
+	if !got.GetBearingsViewRadar() || !got.GetRadarFavoritesOnly() {
 		t.Fatalf("hidden fields were reset: %v", got)
 	}
 }

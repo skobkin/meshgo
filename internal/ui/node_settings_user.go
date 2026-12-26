@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -33,9 +34,12 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 	hamLicensedBox := widget.NewCheck("", nil)
 	unmessageableBox := widget.NewCheck("", nil)
 
+	longNameField := newNodeGatedField(longNameEntry)
+	longNameField.note.Importance = widget.DangerImportance
+
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeIDLabel),
-		widget.NewFormItem("Long Name", longNameEntry),
+		widget.NewFormItem("Long Name", longNameField.content),
 		widget.NewFormItem("Short Name", shortNameEntry),
 		widget.NewFormItem("Licensed amateur radio (HAM)", hamLicensedBox),
 		widget.NewFormItem("Unmessageable", unmessageableBox),
@@ -115,6 +119,15 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 			hamLicensedBox.Enable()
 		} else {
 			hamLicensedBox.Disable()
+		}
+
+		// As on Android, a name over the limit blocks the save until shortened.
+		size, limit := len(strings.TrimSpace(longNameEntry.Text)), nodeCapabilitiesOf(dep).MaxLongNameBytes()
+		if size > limit {
+			longNameField.show(fmt.Sprintf("Long name is %d bytes; the node keeps at most %d.", size, limit))
+			canSave = false
+		} else {
+			longNameField.show("")
 		}
 
 		if canSave {
@@ -419,17 +432,6 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 	}
 	reloadButton.OnTapped = func() { reload(false, false) }
 
-	// canLoad tells whether the node would answer a load now. Firmware 2.8 answers
-	// only after the whole download. Where its state is known, it also tells that
-	// the node is connected, which the stored connection status may not yet.
-	canLoad := func() bool {
-		if dep.Data.CurrentDownloadStatus == nil {
-			return isConnected()
-		}
-
-		return dep.Data.CurrentDownloadStatus().ChannelsReady
-	}
-
 	// loadIfNeeded loads the node's settings for a tab which has been shown and
 	// doesn't have them.
 	loadIfNeeded = func(quiet bool) {
@@ -440,7 +442,7 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		if !needed || dep.Actions.NodeSettings == nil {
 			return
 		}
-		if !canLoad() {
+		if !nodeSettingsCanLoad(dep) {
 			if !keepStatus && waitingForDownload() {
 				controls.SetStatus(licenseNote(), 0, 2)
 			}
@@ -469,6 +471,7 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		updateButtons()
 	})
 	refreshFromLocalStore()
+	watchNodeCapabilities(dep, updateButtons)
 
 	if dep.Data.Bus != nil {
 		nodeSettingsTabLogger.Debug("starting node settings page listener for connection status updates", "page_id", pageID)

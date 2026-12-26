@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -79,4 +80,26 @@ func nodeSettingsInt32OptionLabels(options []nodeSettingsInt32Option) []string {
 	}
 
 	return out
+}
+
+// nodeSettingsOfferInt32Options leaves out what the node doesn't offer. isSet is
+// true for held, the node's value, which stays on offer like the selected one.
+func nodeSettingsOfferInt32Options(
+	selectWidget *widget.Select,
+	options []nodeSettingsInt32Option,
+	held int32,
+	offered func(value int32, isSet bool) bool,
+) {
+	labels := make([]string, 0, len(options)+1)
+	for _, option := range options {
+		if option.Label == selectWidget.Selected || offered(option.Value, option.Value == held) {
+			labels = append(labels, option.Label)
+		}
+	}
+	if nodeSettingsInt32OptionLabel(held, options) == "" {
+		labels = append(labels, nodeSettingsCustomInt32Label(held))
+	}
+	if !slices.Equal(selectWidget.Options, labels) {
+		selectWidget.SetOptions(labels)
+	}
 }

@@ -53,6 +53,7 @@ func TestNodeTabModuleConfigurationIncludesNewTabsInAndroidOrder(t *testing.T) {
 		"Detection Sensor",
 		"Paxcounter",
 		"Status Message",
+		"TAK",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("unexpected module tab count: got %d want %d (%v)", len(got), len(want), got)

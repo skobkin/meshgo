@@ -224,12 +224,18 @@ func (h *movesTestTab) awaitMessage(t *testing.T, chatKey, body string) {
 // mustFindYesButton is the confirmation of the open dialog.
 func mustFindYesButton(t *testing.T, root fyne.CanvasObject) *widget.Button {
 	t.Helper()
+
+	return mustFindLaidOutButton(t, root, "Yes")
+}
+
+func mustFindLaidOutButton(t *testing.T, root fyne.CanvasObject, text string) *widget.Button {
+	t.Helper()
 	for _, object := range fynetest.LaidOutObjects(root) {
-		if button, ok := object.(*widget.Button); ok && button.Text == "Yes" {
+		if button, ok := object.(*widget.Button); ok && button.Text == text {
 			return button
 		}
 	}
-	t.Fatalf("no Yes button")
+	t.Fatalf("button %q not found", text)
 
 	return nil
 }

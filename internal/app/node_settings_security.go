@@ -27,6 +27,8 @@ func (s *NodeSettingsService) LoadSecuritySettings(ctx context.Context, target N
 		SerialEnabled:       security.GetSerialEnabled(),
 		DebugLogAPIEnabled:  security.GetDebugLogApiEnabled(),
 		AdminChannelEnabled: security.GetAdminChannelEnabled(),
+
+		PacketSignaturePolicy: int32(security.GetPacketSignaturePolicy()),
 	}, nil
 }
 
@@ -40,5 +42,6 @@ func (s *NodeSettingsService) SaveSecuritySettings(ctx context.Context, target N
 			security.SerialEnabled = settings.SerialEnabled
 			security.DebugLogApiEnabled = settings.DebugLogAPIEnabled
 			security.AdminChannelEnabled = settings.AdminChannelEnabled
+			security.PacketSignaturePolicy = generated.Config_SecurityConfig_PacketSignaturePolicy(settings.PacketSignaturePolicy)
 		})
 }
