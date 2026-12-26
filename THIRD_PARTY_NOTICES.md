@@ -10,7 +10,7 @@ from the Meshtastic project's official protobuf schema repository.
 
 - Upstream: <https://github.com/meshtastic/protobufs>
 - License: **GPL-3.0**
-- Pinned commit: `59cb394dcfc4432cb216358ca26e861c7d13f462` (2026-05-18)
+- Pinned commit: `5aea52024471beafe234564f123bc6dc961d0cd9` (tag `v2.8.4`, 2026-12-20)
 - See [`internal/radio/meshtasticpb/README.md`](internal/radio/meshtasticpb/README.md)
   for the pinned commit, upstream URL, and regeneration procedure.
 

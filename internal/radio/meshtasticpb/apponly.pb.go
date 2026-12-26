@@ -28,8 +28,10 @@ const (
 // This abstraction is used only on the the 'app side' of the world (ie python, javascript and android etc) to show a group of Channels as a (long) URL
 type ChannelSet struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// Channel list with settings
 	Settings []*ChannelSettings `protobuf:"bytes,1,rep,name=settings,proto3" json:"settings,omitempty"`
+	//
 	// LoRa config
 	LoraConfig    *Config_LoRaConfig `protobuf:"bytes,2,opt,name=lora_config,json=loraConfig,proto3" json:"lora_config,omitempty"`
 	unknownFields protoimpl.UnknownFields

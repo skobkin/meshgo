@@ -29,14 +29,15 @@ const (
 	PowerMon_None           PowerMon_State = 0
 	PowerMon_CPU_DeepSleep  PowerMon_State = 1
 	PowerMon_CPU_LightSleep PowerMon_State = 2
-	// The external Vext1 power is on.  Many boards have auxillary power rails that the CPU turns on only
-	// occasionally.  In cases where that rail has multiple devices on it we usually want to have logging on
-	// the state of that rail as an independent record.
-	// For instance on the Heltec Tracker 1.1 board, this rail is the power source for the GPS and screen.
 	//
-	// The log messages will be short and complete (see PowerMon.Event in the protobufs for details).
-	// something like "S:PM:C,0x00001234,REASON" where the hex number is the bitmask of all current states.
-	// (We use a bitmask for states so that if a log message gets lost it won't be fatal)
+	//The external Vext1 power is on.  Many boards have auxillary power rails that the CPU turns on only
+	//occasionally.  In cases where that rail has multiple devices on it we usually want to have logging on
+	//the state of that rail as an independent record.
+	//For instance on the Heltec Tracker 1.1 board, this rail is the power source for the GPS and screen.
+	//
+	//The log messages will be short and complete (see PowerMon.Event in the protobufs for details).
+	//something like "S:PM:C,0x00001234,REASON" where the hex number is the bitmask of all current states.
+	//(We use a bitmask for states so that if a log message gets lost it won't be fatal)
 	PowerMon_Vext1_On       PowerMon_State = 4
 	PowerMon_Lora_RXOn      PowerMon_State = 8
 	PowerMon_Lora_TXOn      PowerMon_State = 16
@@ -46,6 +47,7 @@ const (
 	PowerMon_Screen_On      PowerMon_State = 256
 	PowerMon_Screen_Drawing PowerMon_State = 512
 	PowerMon_Wifi_On        PowerMon_State = 1024
+	//
 	// GPS is actively trying to find our location
 	// See GPSPowerState for more details
 	PowerMon_GPS_Active PowerMon_State = 2048
@@ -118,6 +120,7 @@ func (PowerMon_State) EnumDescriptor() ([]byte, []int) {
 type PowerStressMessage_Opcode int32
 
 const (
+	//
 	// Unset/unused
 	PowerStressMessage_UNSET         PowerStressMessage_Opcode = 0
 	PowerStressMessage_PRINT_INFO    PowerStressMessage_Opcode = 1   // Print board version slog and send an ack that we are alive and ready to process commands
@@ -257,6 +260,7 @@ func (*PowerMon) Descriptor() ([]byte, []int) {
 // PowerStress testing support via the C++ PowerStress module
 type PowerStressMessage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// What type of HardwareMessage is this?
 	Cmd           PowerStressMessage_Opcode `protobuf:"varint,1,opt,name=cmd,proto3,enum=meshtastic.PowerStressMessage_Opcode" json:"cmd,omitempty"`
 	NumSeconds    float32                   `protobuf:"fixed32,2,opt,name=num_seconds,json=numSeconds,proto3" json:"num_seconds,omitempty"`

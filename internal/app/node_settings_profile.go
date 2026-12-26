@@ -120,7 +120,7 @@ func (s *NodeSettingsService) ExportProfile(ctx context.Context, target NodeSett
 	if err != nil {
 		return nil, err
 	}
-	rangeTestCfg, err := s.loadModuleConfig(ctx, target, generated.AdminMessage_RANGETEST_CONFIG, "get_module_config.range_test")
+	rangeTestCfg, err := s.loadModuleConfig(ctx, target, generated.AdminMessage_RANGETEST_CONFIG, "get_module_config.range_test") //nolint:staticcheck // firmware before 2.8 still runs Range Test
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +192,7 @@ func (s *NodeSettingsService) ExportProfile(ctx context.Context, target NodeSett
 			Serial:               cloneProtoMessage(serialCfg.GetSerial()),
 			ExternalNotification: cloneProtoMessage(externalNotificationCfg.GetExternalNotification()),
 			StoreForward:         cloneProtoMessage(storeForwardCfg.GetStoreForward()),
-			RangeTest:            cloneProtoMessage(rangeTestCfg.GetRangeTest()),
+			RangeTest:            cloneProtoMessage(rangeTestCfg.GetRangeTest()), //nolint:staticcheck // firmware before 2.8 still runs Range Test
 			Telemetry:            cloneProtoMessage(telemetryCfg.GetTelemetry()),
 			CannedMessage:        cloneProtoMessage(cannedCfg.GetCannedMessage()),
 			Audio:                cloneProtoMessage(audioCfg.GetAudio()),
@@ -379,8 +379,8 @@ func (s *NodeSettingsService) ImportProfile(
 					return fmt.Errorf("set store forward config from profile: %w", err)
 				}
 			}
-			if moduleCfg.GetRangeTest() != nil {
-				if err := setModule("set_module_config.range_test", &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_RangeTest{RangeTest: cloneProtoMessage(moduleCfg.GetRangeTest())}}); err != nil {
+			if moduleCfg.GetRangeTest() != nil { //nolint:staticcheck // firmware before 2.8 still runs Range Test
+				if err := setModule("set_module_config.range_test", &generated.ModuleConfig{PayloadVariant: &generated.ModuleConfig_RangeTest{RangeTest: cloneProtoMessage(moduleCfg.GetRangeTest())}}); err != nil { //nolint:staticcheck // firmware before 2.8 still runs Range Test
 					return fmt.Errorf("set range test config from profile: %w", err)
 				}
 			}

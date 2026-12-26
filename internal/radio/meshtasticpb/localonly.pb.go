@@ -23,24 +23,33 @@ const (
 
 type LocalConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// The part of the config that is specific to the Device
 	Device *Config_DeviceConfig `protobuf:"bytes,1,opt,name=device,proto3" json:"device,omitempty"`
+	//
 	// The part of the config that is specific to the GPS Position
 	Position *Config_PositionConfig `protobuf:"bytes,2,opt,name=position,proto3" json:"position,omitempty"`
+	//
 	// The part of the config that is specific to the Power settings
 	Power *Config_PowerConfig `protobuf:"bytes,3,opt,name=power,proto3" json:"power,omitempty"`
+	//
 	// The part of the config that is specific to the Wifi Settings
 	Network *Config_NetworkConfig `protobuf:"bytes,4,opt,name=network,proto3" json:"network,omitempty"`
+	//
 	// The part of the config that is specific to the Display
 	Display *Config_DisplayConfig `protobuf:"bytes,5,opt,name=display,proto3" json:"display,omitempty"`
+	//
 	// The part of the config that is specific to the Lora Radio
 	Lora *Config_LoRaConfig `protobuf:"bytes,6,opt,name=lora,proto3" json:"lora,omitempty"`
+	//
 	// The part of the config that is specific to the Bluetooth settings
 	Bluetooth *Config_BluetoothConfig `protobuf:"bytes,7,opt,name=bluetooth,proto3" json:"bluetooth,omitempty"`
+	//
 	// A version integer used to invalidate old save files when we make
 	// incompatible changes This integer is set at build time and is private to
 	// NodeDB.cpp in the device code.
 	Version uint32 `protobuf:"varint,8,opt,name=version,proto3" json:"version,omitempty"`
+	//
 	// The part of the config that is specific to Security settings
 	Security      *Config_SecurityConfig `protobuf:"bytes,9,opt,name=security,proto3" json:"security,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -142,38 +151,61 @@ func (x *LocalConfig) GetSecurity() *Config_SecurityConfig {
 
 type LocalModuleConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// The part of the config that is specific to the MQTT module
 	Mqtt *ModuleConfig_MQTTConfig `protobuf:"bytes,1,opt,name=mqtt,proto3" json:"mqtt,omitempty"`
+	//
 	// The part of the config that is specific to the Serial module
 	Serial *ModuleConfig_SerialConfig `protobuf:"bytes,2,opt,name=serial,proto3" json:"serial,omitempty"`
+	//
 	// The part of the config that is specific to the ExternalNotification module
 	ExternalNotification *ModuleConfig_ExternalNotificationConfig `protobuf:"bytes,3,opt,name=external_notification,json=externalNotification,proto3" json:"external_notification,omitempty"`
+	//
 	// The part of the config that is specific to the Store & Forward module
 	StoreForward *ModuleConfig_StoreForwardConfig `protobuf:"bytes,4,opt,name=store_forward,json=storeForward,proto3" json:"store_forward,omitempty"`
+	//
 	// The part of the config that is specific to the RangeTest module
+	// Deprecated in 2.8: the Range Test module is compiled out of every firmware target.
+	//
+	// Deprecated: Marked as deprecated in meshtastic/localonly.proto.
 	RangeTest *ModuleConfig_RangeTestConfig `protobuf:"bytes,5,opt,name=range_test,json=rangeTest,proto3" json:"range_test,omitempty"`
+	//
 	// The part of the config that is specific to the Telemetry module
 	Telemetry *ModuleConfig_TelemetryConfig `protobuf:"bytes,6,opt,name=telemetry,proto3" json:"telemetry,omitempty"`
+	//
 	// The part of the config that is specific to the Canned Message module
 	CannedMessage *ModuleConfig_CannedMessageConfig `protobuf:"bytes,7,opt,name=canned_message,json=cannedMessage,proto3" json:"canned_message,omitempty"`
+	//
 	// The part of the config that is specific to the Audio module
 	Audio *ModuleConfig_AudioConfig `protobuf:"bytes,9,opt,name=audio,proto3" json:"audio,omitempty"`
+	//
 	// The part of the config that is specific to the Remote Hardware module
 	RemoteHardware *ModuleConfig_RemoteHardwareConfig `protobuf:"bytes,10,opt,name=remote_hardware,json=remoteHardware,proto3" json:"remote_hardware,omitempty"`
+	//
 	// The part of the config that is specific to the Neighbor Info module
 	NeighborInfo *ModuleConfig_NeighborInfoConfig `protobuf:"bytes,11,opt,name=neighbor_info,json=neighborInfo,proto3" json:"neighbor_info,omitempty"`
+	//
 	// The part of the config that is specific to the Ambient Lighting module
 	AmbientLighting *ModuleConfig_AmbientLightingConfig `protobuf:"bytes,12,opt,name=ambient_lighting,json=ambientLighting,proto3" json:"ambient_lighting,omitempty"`
+	//
 	// The part of the config that is specific to the Detection Sensor module
 	DetectionSensor *ModuleConfig_DetectionSensorConfig `protobuf:"bytes,13,opt,name=detection_sensor,json=detectionSensor,proto3" json:"detection_sensor,omitempty"`
+	//
 	// Paxcounter Config
 	Paxcounter *ModuleConfig_PaxcounterConfig `protobuf:"bytes,14,opt,name=paxcounter,proto3" json:"paxcounter,omitempty"`
+	//
 	// StatusMessage Config
 	Statusmessage *ModuleConfig_StatusMessageConfig `protobuf:"bytes,15,opt,name=statusmessage,proto3" json:"statusmessage,omitempty"`
+	//
 	// The part of the config that is specific to the Traffic Management module
 	TrafficManagement *ModuleConfig_TrafficManagementConfig `protobuf:"bytes,16,opt,name=traffic_management,json=trafficManagement,proto3" json:"traffic_management,omitempty"`
+	//
 	// TAK Config
 	Tak *ModuleConfig_TAKConfig `protobuf:"bytes,17,opt,name=tak,proto3" json:"tak,omitempty"`
+	//
+	// MeshBeacon Config
+	MeshBeacon *ModuleConfig_MeshBeaconConfig `protobuf:"bytes,18,opt,name=mesh_beacon,json=meshBeacon,proto3" json:"mesh_beacon,omitempty"`
+	//
 	// A version integer used to invalidate old save files when we make
 	// incompatible changes This integer is set at build time and is private to
 	// NodeDB.cpp in the device code.
@@ -240,6 +272,7 @@ func (x *LocalModuleConfig) GetStoreForward() *ModuleConfig_StoreForwardConfig {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in meshtastic/localonly.proto.
 func (x *LocalModuleConfig) GetRangeTest() *ModuleConfig_RangeTestConfig {
 	if x != nil {
 		return x.RangeTest
@@ -324,6 +357,13 @@ func (x *LocalModuleConfig) GetTak() *ModuleConfig_TAKConfig {
 	return nil
 }
 
+func (x *LocalModuleConfig) GetMeshBeacon() *ModuleConfig_MeshBeaconConfig {
+	if x != nil {
+		return x.MeshBeacon
+	}
+	return nil
+}
+
 func (x *LocalModuleConfig) GetVersion() uint32 {
 	if x != nil {
 		return x.Version
@@ -336,7 +376,7 @@ var File_meshtastic_localonly_proto protoreflect.FileDescriptor
 const file_meshtastic_localonly_proto_rawDesc = "" +
 	"\n" +
 	"\x1ameshtastic/localonly.proto\x12\n" +
-	"meshtastic\x1a\x17meshtastic/config.proto\x1a\x1emeshtastic/module_config.proto\"\x81\x04\n" +
+	"meshtastic\x1a\x17meshtastic/config.proto\x1a\x1fmeshtastic/field_metadata.proto\x1a\x1emeshtastic/module_config.proto\"\x81\x04\n" +
 	"\vLocalConfig\x127\n" +
 	"\x06device\x18\x01 \x01(\v2\x1f.meshtastic.Config.DeviceConfigR\x06device\x12=\n" +
 	"\bposition\x18\x02 \x01(\v2!.meshtastic.Config.PositionConfigR\bposition\x124\n" +
@@ -346,15 +386,15 @@ const file_meshtastic_localonly_proto_rawDesc = "" +
 	"\x04lora\x18\x06 \x01(\v2\x1d.meshtastic.Config.LoRaConfigR\x04lora\x12@\n" +
 	"\tbluetooth\x18\a \x01(\v2\".meshtastic.Config.BluetoothConfigR\tbluetooth\x12\x18\n" +
 	"\aversion\x18\b \x01(\rR\aversion\x12=\n" +
-	"\bsecurity\x18\t \x01(\v2!.meshtastic.Config.SecurityConfigR\bsecurity\"\x99\n" +
+	"\bsecurity\x18\t \x01(\v2!.meshtastic.Config.SecurityConfigR\bsecurity\"\xf4\n" +
 	"\n" +
 	"\x11LocalModuleConfig\x127\n" +
 	"\x04mqtt\x18\x01 \x01(\v2#.meshtastic.ModuleConfig.MQTTConfigR\x04mqtt\x12=\n" +
 	"\x06serial\x18\x02 \x01(\v2%.meshtastic.ModuleConfig.SerialConfigR\x06serial\x12h\n" +
 	"\x15external_notification\x18\x03 \x01(\v23.meshtastic.ModuleConfig.ExternalNotificationConfigR\x14externalNotification\x12P\n" +
-	"\rstore_forward\x18\x04 \x01(\v2+.meshtastic.ModuleConfig.StoreForwardConfigR\fstoreForward\x12G\n" +
+	"\rstore_forward\x18\x04 \x01(\v2+.meshtastic.ModuleConfig.StoreForwardConfigR\fstoreForward\x12V\n" +
 	"\n" +
-	"range_test\x18\x05 \x01(\v2(.meshtastic.ModuleConfig.RangeTestConfigR\trangeTest\x12F\n" +
+	"range_test\x18\x05 \x01(\v2(.meshtastic.ModuleConfig.RangeTestConfigB\r\xca\xf3\x18\aZ\x052.8.0\x18\x01R\trangeTest\x12F\n" +
 	"\ttelemetry\x18\x06 \x01(\v2(.meshtastic.ModuleConfig.TelemetryConfigR\ttelemetry\x12S\n" +
 	"\x0ecanned_message\x18\a \x01(\v2,.meshtastic.ModuleConfig.CannedMessageConfigR\rcannedMessage\x12:\n" +
 	"\x05audio\x18\t \x01(\v2$.meshtastic.ModuleConfig.AudioConfigR\x05audio\x12V\n" +
@@ -368,7 +408,9 @@ const file_meshtastic_localonly_proto_rawDesc = "" +
 	"paxcounter\x12R\n" +
 	"\rstatusmessage\x18\x0f \x01(\v2,.meshtastic.ModuleConfig.StatusMessageConfigR\rstatusmessage\x12_\n" +
 	"\x12traffic_management\x18\x10 \x01(\v20.meshtastic.ModuleConfig.TrafficManagementConfigR\x11trafficManagement\x124\n" +
-	"\x03tak\x18\x11 \x01(\v2\".meshtastic.ModuleConfig.TAKConfigR\x03tak\x12\x18\n" +
+	"\x03tak\x18\x11 \x01(\v2\".meshtastic.ModuleConfig.TAKConfigR\x03tak\x12J\n" +
+	"\vmesh_beacon\x18\x12 \x01(\v2).meshtastic.ModuleConfig.MeshBeaconConfigR\n" +
+	"meshBeacon\x12\x18\n" +
 	"\aversion\x18\b \x01(\rR\aversionBe\n" +
 	"\x14org.meshtastic.protoB\x0fLocalOnlyProtosZ\"github.com/meshtastic/go/generated\xaa\x02\x14Meshtastic.Protobufs\xba\x02\x00b\x06proto3"
 
@@ -412,6 +454,7 @@ var file_meshtastic_localonly_proto_goTypes = []any{
 	(*ModuleConfig_StatusMessageConfig)(nil),        // 23: meshtastic.ModuleConfig.StatusMessageConfig
 	(*ModuleConfig_TrafficManagementConfig)(nil),    // 24: meshtastic.ModuleConfig.TrafficManagementConfig
 	(*ModuleConfig_TAKConfig)(nil),                  // 25: meshtastic.ModuleConfig.TAKConfig
+	(*ModuleConfig_MeshBeaconConfig)(nil),           // 26: meshtastic.ModuleConfig.MeshBeaconConfig
 }
 var file_meshtastic_localonly_proto_depIdxs = []int32{
 	2,  // 0: meshtastic.LocalConfig.device:type_name -> meshtastic.Config.DeviceConfig
@@ -438,11 +481,12 @@ var file_meshtastic_localonly_proto_depIdxs = []int32{
 	23, // 21: meshtastic.LocalModuleConfig.statusmessage:type_name -> meshtastic.ModuleConfig.StatusMessageConfig
 	24, // 22: meshtastic.LocalModuleConfig.traffic_management:type_name -> meshtastic.ModuleConfig.TrafficManagementConfig
 	25, // 23: meshtastic.LocalModuleConfig.tak:type_name -> meshtastic.ModuleConfig.TAKConfig
-	24, // [24:24] is the sub-list for method output_type
-	24, // [24:24] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	26, // 24: meshtastic.LocalModuleConfig.mesh_beacon:type_name -> meshtastic.ModuleConfig.MeshBeaconConfig
+	25, // [25:25] is the sub-list for method output_type
+	25, // [25:25] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_meshtastic_localonly_proto_init() }
@@ -451,6 +495,7 @@ func file_meshtastic_localonly_proto_init() {
 		return
 	}
 	file_meshtastic_config_proto_init()
+	file_meshtastic_field_metadata_proto_init()
 	file_meshtastic_module_config_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{

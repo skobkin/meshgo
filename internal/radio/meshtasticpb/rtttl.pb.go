@@ -24,6 +24,7 @@ const (
 // Canned message module configuration.
 type RTTTLConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// Ringtone for PWM Buzzer in RTTTL Format.
 	Ringtone      string `protobuf:"bytes,1,opt,name=ringtone,proto3" json:"ringtone,omitempty"`
 	unknownFields protoimpl.UnknownFields

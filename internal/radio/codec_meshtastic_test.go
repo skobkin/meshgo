@@ -469,7 +469,7 @@ func TestMeshtasticCodec_DecodeFromRadioTelemetryEnvironmentPacket(t *testing.T)
 		PayloadVariant: &generated.FromRadio_Packet{
 			Packet: &generated.MeshPacket{
 				From:   0x1234abcd,
-				RxTime: 1_735_123_456,
+				RxTime: proto.Uint32(1_735_123_456),
 				PayloadVariant: &generated.MeshPacket_Decoded{
 					Decoded: &generated.Data{
 						Portnum: generated.PortNum_TELEMETRY_APP,
@@ -626,7 +626,7 @@ func TestMeshtasticCodec_DecodeFromRadioPositionPacket(t *testing.T) {
 		PayloadVariant: &generated.FromRadio_Packet{
 			Packet: &generated.MeshPacket{
 				From:   0x1234abcd,
-				RxTime: 1_735_123_456,
+				RxTime: proto.Uint32(1_735_123_456),
 				PayloadVariant: &generated.MeshPacket_Decoded{
 					Decoded: &generated.Data{
 						Portnum: generated.PortNum_POSITION_APP,

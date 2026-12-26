@@ -273,7 +273,7 @@ func buildDeviceProfileImportSummary(profile *generated.DeviceProfile, keepExist
 		if cfg.GetStoreForward() != nil {
 			moduleCount++
 		}
-		if cfg.GetRangeTest() != nil {
+		if cfg.GetRangeTest() != nil { //nolint:staticcheck // firmware before 2.8 still runs Range Test
 			moduleCount++
 		}
 		if cfg.GetTelemetry() != nil {

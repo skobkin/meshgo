@@ -24,6 +24,7 @@ const (
 // Canned message module configuration.
 type CannedMessageModuleConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// Predefined messages for canned message module separated by '|' characters.
 	Messages      string `protobuf:"bytes,1,opt,name=messages,proto3" json:"messages,omitempty"`
 	unknownFields protoimpl.UnknownFields

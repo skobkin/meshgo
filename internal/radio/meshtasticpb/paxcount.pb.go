@@ -24,10 +24,13 @@ const (
 // TODO: REPLACE
 type Paxcount struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	//
 	// seen Wifi devices
 	Wifi uint32 `protobuf:"varint,1,opt,name=wifi,proto3" json:"wifi,omitempty"`
+	//
 	// Seen BLE devices
 	Ble uint32 `protobuf:"varint,2,opt,name=ble,proto3" json:"ble,omitempty"`
+	//
 	// Uptime in seconds
 	Uptime        uint32 `protobuf:"varint,3,opt,name=uptime,proto3" json:"uptime,omitempty"`
 	unknownFields protoimpl.UnknownFields
