@@ -60,9 +60,11 @@ type chatsTabOptions struct {
 type chatsTab struct {
 	opts chatsTabOptions
 
-	nodeNames               *chatNodeNames
-	nodeName                func(string) string
-	relayNodeNameByLastByte func(uint32) string
+	nodeNames  *chatNodeNames
+	nodeName   func(string) string
+	relayNames relayNamesResolver
+	// metas is of the messages of the open chat.
+	metas chatMetaCache
 
 	// Everything on screen comes from shown, so it belongs to one revision.
 	shown        shownChats
@@ -131,17 +133,17 @@ func newChatsTab(opts chatsTabOptions) fyne.CanvasObject {
 // newChatsTabState reads the store and picks the chat to open.
 func newChatsTabState(opts chatsTabOptions) *chatsTab {
 	t := &chatsTab{
-		opts:                    opts,
-		nodeName:                opts.NodeName,
-		relayNodeNameByLastByte: singleRelayName(opts.RelayNames),
-		after:                   chatTimelineAfter,
+		opts:       opts,
+		nodeName:   opts.NodeName,
+		relayNames: opts.RelayNames,
+		after:      chatTimelineAfter,
 	}
 	t.book.store = opts.Store
 	// Without a bus the node store cannot report changes, so nothing is tracked.
 	if opts.Bus != nil {
 		t.nodeNames = newChatNodeNames(opts.NodeName, opts.RelayNames, opts.LocalNodeID)
 		t.nodeName = t.nodeNames.nameByID
-		t.relayNodeNameByLastByte = t.nodeNames.relayNameByLastByte
+		t.relayNames = t.nodeNames.relayNames
 	}
 	// The saved key may be from before a move, so the moves since then are read too.
 	t.shown = readShownChats(opts.Store, opts.SelectedRevision)
@@ -171,7 +173,8 @@ func (t *chatsTab) buildMessages(messages []domain.ChatMessage) []chatMessageDat
 	return buildChatMessageData(chatMessageInput{
 		Messages:    messages,
 		NodeName:    t.nodeName,
-		RelayName:   t.relayNodeNameByLastByte,
+		RelayNames:  t.relayNames,
+		Metas:       &t.metas,
 		LocalNodeID: t.opts.LocalNodeID,
 		NodeKnown:   t.opts.NodeKnown,
 	})
@@ -560,6 +563,10 @@ func (t *chatsTab) drawOpenChat() {
 	t.applyComposerState()
 	t.drawChats()
 	t.drawHint()
+	// Nothing is kept of a chat which is closed.
+	if t.selectedKey == "" {
+		t.metas = chatMetaCache{}
+	}
 	t.closeStalePopup()
 	t.ensureReplyShortcut()
 }

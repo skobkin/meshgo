@@ -56,18 +56,20 @@ func (n *chatNodeNames) nameByID(nodeID string) string {
 	return name
 }
 
-func (n *chatNodeNames) relayNameByLastByte(relayByte uint32) string {
+func (n *chatNodeNames) relayNames(relayBytes []uint32) map[uint32]string {
 	if n.resolveRelays == nil {
-		return ""
+		return nil
 	}
-	name := singleRelayName(n.resolveRelays)(relayByte)
-	if shown, ok := n.byRelay[relayByte]; !ok {
-		n.byRelay[relayByte] = name
-	} else if shown != name {
-		n.stale = true
+	names := n.resolveRelays(relayBytes)
+	for _, relayByte := range relayBytes {
+		if shown, ok := n.byRelay[relayByte]; !ok {
+			n.byRelay[relayByte] = names[relayByte]
+		} else if shown != names[relayByte] {
+			n.stale = true
+		}
 	}
 
-	return name
+	return names
 }
 
 // changed reports whether any remembered name, or the local node ID that labels

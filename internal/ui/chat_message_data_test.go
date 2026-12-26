@@ -154,10 +154,14 @@ func TestBuildChatMessageDataResolvesEachRelayOnce(t *testing.T) {
 	}
 	in := chatTestInput(messages...)
 	calls := 0
-	in.RelayName = func(relayByte uint32) string {
+	in.RelayNames = func(relayBytes []uint32) map[uint32]string {
 		calls++
+		names := make(map[uint32]string)
+		for _, relayByte := range relayBytes {
+			names[relayByte] = fmt.Sprintf("relay %x", relayByte)
+		}
 
-		return fmt.Sprintf("relay %x", relayByte)
+		return names
 	}
 
 	for range 2 {
@@ -167,8 +171,8 @@ func TestBuildChatMessageDataResolvesEachRelayOnce(t *testing.T) {
 		}
 	}
 
-	if calls != 4 {
-		t.Fatalf("expected one look-up per relay and build, got %d", calls)
+	if calls != 2 {
+		t.Fatalf("expected one look-up per build, got %d", calls)
 	}
 }
 

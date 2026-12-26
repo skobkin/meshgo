@@ -225,3 +225,14 @@ func TestRun_StartHiddenHidesWindow(t *testing.T) {
 		t.Fatalf("expected main window to be hidden for start-hidden mode")
 	}
 }
+
+// singleRelayName looks up one relay at a time; it is nil when resolve is.
+func singleRelayName(resolve relayNamesResolver) func(uint32) string {
+	if resolve == nil {
+		return nil
+	}
+
+	return func(relayNode uint32) string {
+		return resolve([]uint32{relayNode})[relayNode]
+	}
+}

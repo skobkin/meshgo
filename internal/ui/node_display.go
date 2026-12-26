@@ -59,16 +59,17 @@ func resolveRelayNodeDisplayNames(store *domain.NodeStore) relayNamesResolver {
 	}
 }
 
-// singleRelayName looks up one relay at a time; it is nil when resolve is.
-func singleRelayName(resolve relayNamesResolver) func(uint32) string {
-	if resolve == nil {
-		return nil
+// relayHexNames are made once: every message of a chat asks.
+var relayHexNames = func() (names [256]string) {
+	for i := range names {
+		names[i] = fmt.Sprintf("0x%02x", i)
 	}
 
-	return func(relayNode uint32) string {
-		return resolve([]uint32{relayNode})[relayNode]
-	}
-}
+	return names
+}()
+
+// relayHex names a relay by its byte alone.
+func relayHex(relayByte uint32) string { return relayHexNames[relayByte&0xff] }
 
 func resolveRelayNodeDisplay(
 	meta messageMeta,
@@ -96,7 +97,7 @@ func resolveRelayNodeDisplay(
 		}
 	}
 
-	return fmt.Sprintf("0x%02x", relayByte)
+	return relayHex(relayByte)
 }
 
 func resolveRelayDisplayFromNodeID(relayByte uint32, nodeID string, nodeNameByID func(string) string) string {

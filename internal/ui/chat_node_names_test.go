@@ -145,7 +145,7 @@ func TestChatNodeNamesChanged(t *testing.T) {
 			apply: func(store *domain.NodeStore, _ *string, names *chatNodeNames) {
 				store.Upsert(domain.Node{NodeID: "!00000009", LongName: "Stranger"})
 				names.nameByID(peerID)
-				names.relayNameByLastByte(2)
+				names.relayNames([]uint32{2})
 			},
 		},
 		{
@@ -189,7 +189,7 @@ func TestChatNodeNamesChanged(t *testing.T) {
 			name: "relay name drawn and then changed back",
 			apply: func(store *domain.NodeStore, _ *string, names *chatNodeNames) {
 				store.Upsert(domain.Node{NodeID: "!00000002", LongName: "Repeater"})
-				names.relayNameByLastByte(2)
+				names.relayNames([]uint32{2})
 				store.Upsert(domain.Node{NodeID: "!00000002", LongName: "Relay"})
 			},
 			want: true,
@@ -206,7 +206,7 @@ func TestChatNodeNamesChanged(t *testing.T) {
 				resolveNodeDisplayName(store), resolveRelayNodeDisplayNames(store), func() string { return localID },
 			)
 			names.nameByID(peerID)
-			names.relayNameByLastByte(2)
+			names.relayNames([]uint32{2})
 			if names.changed() {
 				t.Fatalf("expected no change right after the names were read")
 			}
