@@ -300,7 +300,7 @@ func TestChatsTabQuoteJump(t *testing.T) {
 	if timeline.scroll.Offset.Y != offset {
 		t.Fatal("expected a deleted original not to be jumped to")
 	}
-	rightClickMessage(t, h.tab, "orphan")
+	keyboardMenu(t, h.tab, "orphan")
 	for _, object := range fynetest.LaidOutObjects(h.window.Canvas().Overlays().Top()) {
 		if item := menuItemOf(object); item != nil && item.Label == "Show original" && !item.Disabled {
 			t.Fatal("expected Show original to be disabled")
@@ -314,7 +314,7 @@ func TestChatsTabQuoteJump(t *testing.T) {
 	}
 
 	timeline.ScrollToEnd()
-	rightClickMessage(t, h.tab, "answer")
+	keyboardMenu(t, h.tab, "answer")
 	h.tapMenuItem(t, "Show original")
 	shownMessage(t, h.tab, "in alpha")
 }

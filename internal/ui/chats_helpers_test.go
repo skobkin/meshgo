@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/driver/desktop"
 	fynetest "fyne.io/fyne/v2/test"
 )
 
@@ -170,6 +171,18 @@ func rightClickMessage(t *testing.T, tab fyne.CanvasObject, body string) {
 		AbsolutePosition: fyne.CurrentApp().Driver().AbsolutePositionForObject(timeline).Add(position),
 	})
 	timeline.MouseOut()
+}
+
+// keyboardMenu opens the menu of a message from the keyboard.
+func keyboardMenu(t *testing.T, tab fyne.CanvasObject, body string) {
+	t.Helper()
+	timeline := timelineOf(tab)
+	canvasForObject(tab).Focus(timeline)
+	timeline.active = shownMessage(t, tab, body).data.Key
+	event := &fyne.KeyEvent{Name: desktop.KeyMenu}
+	timeline.KeyDown(event)
+	timeline.TypedKey(event)
+	timeline.KeyUp(event)
 }
 
 // scrollToTop turns the wheel up to the oldest message.

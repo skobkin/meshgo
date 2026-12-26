@@ -607,11 +607,14 @@ func (t *chatsTab) openMessageMenu(data chatMessageData, at chatAnchor, byKeyboa
 		CopyText: inChat(func(data chatMessageData) {
 			fyne.CurrentApp().Clipboard().SetContent(data.Message.Body)
 		}),
-		Details:      inChat(func(data chatMessageData) { t.openDetails(data, at, byKeyboard) }),
-		ShowOriginal: inChat(func(data chatMessageData) { t.timeline.ShowOriginal(data.Quote.Target) }),
+		Details: inChat(func(data chatMessageData) { t.openDetails(data, at, byKeyboard) }),
 	}
-	if t.opts.OnNodeInfo != nil {
-		handlers.NodeInfo = inChat(t.showSenderInfo)
+	// The mouse has the quote and the name of the sender for these.
+	if byKeyboard {
+		handlers.ShowOriginal = inChat(func(data chatMessageData) { t.timeline.ShowOriginal(data.Quote.Target) })
+		if t.opts.OnNodeInfo != nil {
+			handlers.NodeInfo = inChat(t.showSenderInfo)
+		}
 	}
 	blocked := t.opts.SendGate.Reason(data.Message.ChatKey) != ""
 	t.openPopup(data, func(_ fyne.Canvas, closed func()) func() {

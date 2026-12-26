@@ -171,7 +171,14 @@ func TestChatsTabMessageMenuChecksTheChat(t *testing.T) {
 			reply.MetaJSON = `{"from":"!0000000a"}`
 			h.add(t, reply)
 			fyne.CurrentApp().Clipboard().SetContent("untouched")
+			// The mouse has the quote and the name for the last two.
 			rightClickMessage(t, h.tab, "answer")
+			_, byMouse := menuActions(t, h)[label]
+			if want := label != "Show original" && label != "Sender's node info"; byMouse != want {
+				t.Fatalf("expected %q in the menu of the mouse %v, got %v", label, want, byMouse)
+			}
+			h.parts().closePopup()
+			keyboardMenu(t, h.tab, "answer")
 			item := menuActions(t, h)[label]
 			if item == nil || item.Disabled {
 				t.Fatalf("expected %q to be offered", label)
