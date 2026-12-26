@@ -160,8 +160,9 @@ type NodePosition struct {
 	Altitude              *int32
 	PositionPrecisionBits *uint32
 	PositionUpdatedAt     time.Time
-	ObservedAt            time.Time
-	UpdatedAt             time.Time
+	// ObservedAt is zero if unknown, as for a replay of cached values.
+	ObservedAt time.Time
+	UpdatedAt  time.Time
 }
 
 // NodeTelemetry stores latest known node telemetry metrics and related metadata.
@@ -185,8 +186,9 @@ type NodeTelemetry struct {
 	AirQualityIndex    *float64
 	PowerVoltage       *float64
 	PowerCurrent       *float64
-	ObservedAt         time.Time
-	UpdatedAt          time.Time
+	// ObservedAt is zero if unknown, as for a replay of cached values.
+	ObservedAt time.Time
+	UpdatedAt  time.Time
 }
 
 // NodeStoreChanged tells subscribers that the node store has already applied a

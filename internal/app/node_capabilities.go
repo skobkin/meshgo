@@ -174,7 +174,9 @@ func (c NodeCapabilities) OffersField(message proto.Message, field string, isSet
 }
 
 // OffersEnumValue is OffersField for a value of a dropdown. Regions and modem
-// presets follow SupportsRegion and SupportsPreset.
+// presets follow SupportsRegion and SupportsPreset. A page must keep the node's
+// current region and preset selectable by itself, as they are not offered if the
+// firmware is too old for them.
 func (c NodeCapabilities) OffersEnumValue(value protoreflect.Enum, isSet bool) Availability {
 	// By name and number, as a pointer is a protoreflect.Enum too.
 	name, number := value.Descriptor().FullName(), value.Number()

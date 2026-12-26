@@ -856,8 +856,13 @@ func TestOverviewPositionFields(t *testing.T) {
 		t.Errorf("a position without longitude: %v", got)
 	}
 	node.Longitude = &latitude
+	// When the node was heard says nothing about the age of its position.
 	fields := overviewPositionFields(node, now)
-	if len(fields) != 3 || fields[2].Value != "3 min" {
+	if len(fields) != 3 || fields[2].Value != nodeMissingText {
+		t.Errorf("fields %v", fields)
+	}
+	node.PositionUpdatedAt = now.Add(-5 * time.Minute)
+	if fields = overviewPositionFields(node, now); fields[2].Value != "5 min" {
 		t.Errorf("fields %v", fields)
 	}
 }
