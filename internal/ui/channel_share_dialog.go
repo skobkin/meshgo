@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,7 +17,11 @@ import (
 	"github.com/skobkin/meshgo/internal/domain"
 )
 
-const removedChannelShareMessage = "This channel was removed from the device, so it can't be shared."
+const (
+	removedChannelShareMessage  = "This channel was removed from the device, so it can't be shared."
+	loadingChannelsShareMessage = "The channel list is still being loaded. Try again in a moment."
+	changedChannelsShareMessage = "The device or its channels have changed while the settings were loading. Try again."
+)
 
 type channelShareOption struct {
 	Index    int
@@ -39,7 +44,7 @@ func handleChannelShareAction(window fyne.Window, dep RuntimeDependencies, chat 
 		return
 	}
 	if !isNodeSettingsConnected(dep) {
-		showInfoModal(dep, "Channel sharing", "Channel sharing is available only while connected to a device.")
+		showSharingInfo(dep, "Channel sharing is available only while connected to a device.")
 
 		return
 	}
@@ -47,6 +52,22 @@ func handleChannelShareAction(window fyne.Window, dep RuntimeDependencies, chat 
 	target, ok := localNodeSettingsTarget(dep)
 	if !ok {
 		showErrorModal(dep, fmt.Errorf("channel sharing is unavailable: local node ID is not known yet"))
+
+		return
+	}
+	// The menu may have been opened before the node connected again.
+	if !currentDownloadStatus(dep).ChannelsReady {
+		showSharingInfo(dep, loadingChannelsShareMessage)
+
+		return
+	}
+	var loadedRevision uint64
+	if dep.Data.ChatStore != nil {
+		loadedRevision = dep.Data.ChatStore.Revision()
+		chat.Key, chat.Title = dep.Data.ChatStore.ResolveChatKey(chat.Key, revision)
+	}
+	if domain.IsRetiredKey(chat.Key) {
+		showSharingInfo(dep, removedChannelShareMessage)
 
 		return
 	}
@@ -84,16 +105,28 @@ func handleChannelShareAction(window fyne.Window, dep RuntimeDependencies, chat 
 			if loading != nil {
 				loading.Hide()
 			}
-			// The preselected slot must be where the channel is now.
-			if dep.Data.ChatStore != nil {
-				chat.Key, _ = dep.Data.ChatStore.ResolveChatKey(chat.Key, revision)
+			now := chat.Key
+			sameChannels := true
+			if store := dep.Data.ChatStore; store != nil {
+				now, _ = store.ResolveChatKey(chat.Key, loadedRevision)
+				sameChannels = store.Revision() == loadedRevision
 			}
-			if domain.IsRetiredKey(chat.Key) {
-				showInfoModal(dep, "Channel sharing", removedChannelShareMessage)
+			if domain.IsRetiredKey(now) {
+				showSharingInfo(dep, removedChannelShareMessage)
 
 				return
 			}
-			showChannelShareConfigDialog(window, dep, chat, loadedChannels, loraSettings)
+			// The settings may be from before the change, so its new slot must
+			// not be looked up in them.
+			current, known := localNodeSettingsTarget(dep)
+			preferred, found := sharedChannelIndex(loadedChannels.Channels, chat)
+			if !sameChannels || !found || !known || current != target ||
+				!isNodeSettingsConnected(dep) || !currentDownloadStatus(dep).ChannelsReady {
+				showSharingInfo(dep, changedChannelsShareMessage)
+
+				return
+			}
+			showChannelShareConfigDialog(window, dep, preferred, loadedChannels, loraSettings)
 		})
 	}()
 }
@@ -101,7 +134,7 @@ func handleChannelShareAction(window fyne.Window, dep RuntimeDependencies, chat 
 func showChannelShareConfigDialog(
 	window fyne.Window,
 	dep RuntimeDependencies,
-	chat domain.Chat,
+	preferred int,
 	loaded meshapp.NodeChannelSettingsList,
 	lora meshapp.NodeLoRaSettings,
 ) {
@@ -112,12 +145,12 @@ func showChannelShareConfigDialog(
 	presetTitle := nodeLoRaPrimaryChannelTitle(lora, "")
 	options := buildChannelShareOptions(loaded.Channels, presetTitle)
 	if len(options) == 0 {
-		showInfoModal(dep, "Channel sharing", "There are no channels available to share.")
+		showSharingInfo(dep, "There are no channels available to share.")
 
 		return
 	}
 
-	selected := initialChannelShareSelection(options, channelIndexFromChatKey(chat.Key))
+	selected := initialChannelShareSelection(options, preferred)
 	modeGroup := widget.NewRadioGroup([]string{"Replace", "Add"}, nil)
 	modeGroup.Horizontal = true
 	modeGroup.SetSelected("Replace")
@@ -197,6 +230,33 @@ func showChannelShareConfigDialog(
 
 	modal.Resize(fyne.NewSize(520, 460))
 	modal.Show()
+}
+
+// sharedChannelIndex finds the channel of chat in the list which the node gave.
+// It is -1 for a chat which is no channel. The list leaves out disabled slots, so
+// a channel behind one is found by its name. It reports false if the channel
+// can't be told.
+func sharedChannelIndex(channels []meshapp.NodeChannelSettings, chat domain.Chat) (int, bool) {
+	slot := channelIndexFromChatKey(chat.Key)
+	if slot < 0 {
+		return -1, true
+	}
+	title := strings.TrimSpace(chat.Title)
+	if slot < len(channels) {
+		// An unnamed channel has the name of the modem preset, and a chat without
+		// a title of its own has the key.
+		name := strings.TrimSpace(channels[slot].Name)
+		if name == "" || name == title || title == "" || title == chat.Key {
+			return slot, true
+		}
+	}
+	named := func(channel meshapp.NodeChannelSettings) bool { return strings.TrimSpace(channel.Name) == title }
+	index := slices.IndexFunc(channels, named)
+	if title == "" || index < 0 || slices.ContainsFunc(channels[index+1:], named) {
+		return 0, false
+	}
+
+	return index, true
 }
 
 func buildChannelShareOptions(channels []meshapp.NodeChannelSettings, presetTitle string) []channelShareOption {

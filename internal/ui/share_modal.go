@@ -25,13 +25,9 @@ type qrShareModalPayload struct {
 	URL   string
 }
 
-func showInfoModal(dep RuntimeDependencies, title, message string) {
-	title = strings.TrimSpace(title)
-	message = strings.TrimSpace(message)
-	if title == "" || message == "" {
-		return
-	}
-
+// showSharingInfo tells why channels can't be shared.
+func showSharingInfo(dep RuntimeDependencies, message string) {
+	const title = "Channel sharing"
 	window := currentRuntimeWindow(dep)
 	if dep.UIHooks.ShowInfoDialog != nil {
 		dep.UIHooks.ShowInfoDialog(title, message, window)

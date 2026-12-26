@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -18,11 +17,9 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
-	meshapp "github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio"
-	busmsg "github.com/skobkin/meshgo/internal/radio/busmsg"
 	"github.com/skobkin/meshgo/internal/resources"
 )
 
@@ -518,87 +515,6 @@ func TestChatsTabShareFromMenuOpenedBeforeMove(t *testing.T) {
 
 	if len(shared) != 1 || shared[0].Key != "channel:1" || revisions[0] != 1 {
 		t.Fatalf("expected the chat and revision the menu was opened with, got %+v %v", shared, revisions)
-	}
-}
-
-// movingShareSettings swaps the channels while the share dialog is loading.
-type movingShareSettings struct {
-	NodeSettingsAction
-	move func()
-}
-
-func (s movingShareSettings) LoadChannelSettings(context.Context, meshapp.NodeSettingsTarget) (meshapp.NodeChannelSettingsList, error) {
-	return meshapp.NodeChannelSettingsList{Channels: []meshapp.NodeChannelSettings{{Name: "Beta"}, {Name: "Alpha"}}}, nil
-}
-
-func (s movingShareSettings) LoadLoRaSettings(context.Context, meshapp.NodeSettingsTarget) (meshapp.NodeLoRaSettings, error) {
-	s.move()
-
-	return meshapp.NodeLoRaSettings{}, nil
-}
-
-func TestChannelShareSelectionFollowsMove(t *testing.T) {
-	tests := []struct {
-		name    string
-		after   []testChannel
-		checked string
-	}{
-		{name: "moved", after: []testChannel{{0, "Beta"}, {1, "Alpha"}}, checked: "2. Alpha"},
-		{name: "removed", after: []testChannel{{1, "Beta"}}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if raceDetectorEnabled {
-				t.Skip("Fyne GUI interaction tests are not stable under the race detector")
-			}
-			ui := useQueuedUI(t)
-			store := domain.NewChatStore()
-			known := setChannels(store, nil, testChannel{0, "Alpha"}, testChannel{1, "Beta"})
-			store.AppendMessage(incomingMessage("channel:0", "1", "in alpha", time.Now()))
-			window := fynetest.NewTempWindow(t, widget.NewLabel(""))
-			window.Resize(fyne.NewSize(900, 600))
-			dep := RuntimeDependencies{
-				Data: DataDependencies{
-					ChatStore:   store,
-					LocalNodeID: func() string { return "!00000001" },
-					CurrentConnStatus: func() (busmsg.ConnectionStatus, bool) {
-						return busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}, true
-					},
-				},
-				Actions: ActionDependencies{NodeSettings: movingShareSettings{
-					move: func() { setChannels(store, known, tc.after...) },
-				}},
-				UIHooks: UIHooks{CurrentWindow: func() fyne.Window { return window }},
-			}
-
-			handleChannelShareAction(window, dep, domain.Chat{Key: "channel:0", Type: domain.ChatTypeChannel}, 0)
-
-			var checked []string
-			ui.waitFor(t, func() bool {
-				checked = nil
-				var done bool
-				for _, overlay := range window.Canvas().Overlays().List() {
-					for _, object := range fynetest.LaidOutObjects(overlay) {
-						switch o := object.(type) {
-						case *widget.Check:
-							done = true
-							if o.Checked {
-								checked = append(checked, o.Text)
-							}
-						case *widget.Label:
-							done = done || o.Text == removedChannelShareMessage
-						case *widget.RichText:
-							done = done || strings.Contains(richTextSegmentsText(o.Segments), removedChannelShareMessage)
-						}
-					}
-				}
-
-				return done
-			})
-			if tc.checked == "" && len(checked) != 0 || tc.checked != "" && !slices.Equal(checked, []string{tc.checked}) {
-				t.Fatalf("expected %q to be selected, got %v", tc.checked, checked)
-			}
-		})
 	}
 }
 
