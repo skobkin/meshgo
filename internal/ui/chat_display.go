@@ -41,17 +41,4 @@ func chatDisplayTitle(chat domain.Chat, nodeNameByID func(string) string) string
 	return nodeID
 }
 
-func chatTitleByKey(chats []domain.Chat, key string, nodeNameByID func(string) string) string {
-	if key == "" {
-		return "No chat selected"
-	}
-	for _, chat := range chats {
-		if chat.Key == key {
-			return chatDisplayTitle(chat, nodeNameByID)
-		}
-	}
-
-	return key
-}
-
 const removedChannelNotice = "This channel was removed from the device. Its history is read-only."

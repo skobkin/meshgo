@@ -46,12 +46,12 @@ func TestMainViewPutsTheHeaderAboveTheSidebarAndTabs(t *testing.T) {
 			t.Errorf("%s: expected %v at %v, got %v at %v", what, size, pos, object.Size(), got)
 		}
 	}
-	pad := theme.Padding()
 	expect("header", view.header, fyne.NewPos(0, 0), fyne.NewSize(1000, 32))
 	expect("sidebar", view.left, fyne.NewPos(0, 32), fyne.NewSize(61, 668))
 	expect("tabs", view.rightStack, fyne.NewPos(61, 32), fyne.NewSize(1000-61, 700-32))
 	chats := view.sidebar.tabs["Chats"]
-	expect("chats", chats, fyne.NewPos(61+pad, 32+pad), fyne.NewSize(1000-61-2*pad, 700-32-2*pad))
+	// The dividers of the chats tab meet the header and the sidebar.
+	expect("chats", chats, fyne.NewPos(61, 32), fyne.NewSize(1000-61, 700-32))
 }
 
 // As in a stack, a tab which isn't shown doesn't widen the window.
@@ -61,7 +61,7 @@ func TestTabsLayoutMinSizeLeavesHiddenTabsOut(t *testing.T) {
 	edge, padded := canvas.NewRectangle(color.Black), canvas.NewRectangle(color.Black)
 	edge.SetMinSize(fyne.NewSize(50, 60))
 	padded.SetMinSize(fyne.NewSize(400, 500))
-	layout := tabsLayout{edgeToEdge: edge}
+	layout := tabsLayout{edgeToEdge: []fyne.CanvasObject{edge}}
 	tabs := []fyne.CanvasObject{edge, padded}
 
 	pad := 2 * theme.Padding()

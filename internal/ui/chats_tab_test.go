@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -189,94 +190,44 @@ func TestChatsTabSendReadsCurrentCompactCyrillicPreference(t *testing.T) {
 	}
 }
 
-func TestChatUnreadMarker(t *testing.T) {
-	if got := chatUnreadMarker(true); got != "●" {
-		t.Fatalf("unexpected unread marker: %q", got)
+// chatPreviewOf is the second line of the row which the tab makes for a chat
+// with these messages.
+func chatPreviewOf(messages []domain.ChatMessage, nodeName func(string) string) string {
+	chat := domain.Chat{Key: "channel:0", Type: domain.ChatTypeChannel}
+	tab := &chatsTab{
+		shown:    shownChats{messages: map[string][]domain.ChatMessage{chat.Key: messages}},
+		nodeName: nodeName,
 	}
-	if got := chatUnreadMarker(false); got != " " {
-		t.Fatalf("unexpected read marker: %q", got)
-	}
+
+	return chatListPreview(chatListItemFor(tab.chatFacts(chat)))
 }
 
-func TestChatPreviewLine_Empty(t *testing.T) {
-	if got := chatPreviewLine(nil, nil); got != "No messages yet" {
-		t.Fatalf("unexpected preview: %q", got)
+func TestChatPreview(t *testing.T) {
+	alice := func(string) string { return "Alice" }
+	incoming := domain.ChatMessage{
+		DeviceMessageID: "100", Direction: domain.MessageDirectionIn, Body: "hello", MetaJSON: `{"from":"!1234abcd"}`,
 	}
-}
-
-func TestChatPreviewLine_Outgoing(t *testing.T) {
-	preview := chatPreviewLine(
-		[]domain.ChatMessage{
-			{Direction: domain.MessageDirectionOut, Body: "  hello there  "},
-		},
-		nil,
-	)
-	if preview != "you: hello there" {
-		t.Fatalf("unexpected preview: %q", preview)
+	reaction := domain.ChatMessage{
+		DeviceMessageID: "101", Direction: domain.MessageDirectionIn, Body: "👍",
+		ReplyToDeviceMessageID: "100", Emoji: 1, MetaJSON: `{"from":"!1234abcd"}`,
 	}
-}
-
-func TestChatPreviewLine_IncomingResolvedSender(t *testing.T) {
-	preview := chatPreviewLine(
-		[]domain.ChatMessage{
-			{
-				Direction: domain.MessageDirectionIn,
-				Body:      "status update",
-				MetaJSON:  `{"from":"!1234abcd"}`,
-			},
+	for _, tc := range []struct {
+		name     string
+		messages []domain.ChatMessage
+		want     string
+	}{
+		{name: "empty", want: "No messages yet"},
+		{
+			name:     "outgoing",
+			messages: []domain.ChatMessage{{Direction: domain.MessageDirectionOut, Body: "  hello there  "}},
+			want:     "You · hello there",
 		},
-		func(nodeID string) string {
-			if nodeID != "!1234abcd" {
-				t.Fatalf("unexpected node id: %q", nodeID)
-			}
-
-			return "Alice"
-		},
-	)
-	if preview != "Alice: status update" {
-		t.Fatalf("unexpected preview: %q", preview)
-	}
-}
-
-func TestChatPreviewLine_TruncatesLong(t *testing.T) {
-	preview := chatPreviewLine(
-		[]domain.ChatMessage{
-			{Direction: domain.MessageDirectionOut, Body: strings.Repeat("x", 200)},
-		},
-		nil,
-	)
-	if len([]rune(preview)) != 72 {
-		t.Fatalf("unexpected preview length: %d (%q)", len([]rune(preview)), preview)
-	}
-	if !strings.HasSuffix(preview, "...") {
-		t.Fatalf("expected truncated suffix, got %q", preview)
-	}
-}
-
-func TestChatPreviewLine_IgnoresReactionMessages(t *testing.T) {
-	preview := chatPreviewLine(
-		[]domain.ChatMessage{
-			{
-				DeviceMessageID:        "100",
-				Direction:              domain.MessageDirectionIn,
-				Body:                   "hello",
-				MetaJSON:               `{"from":"!1234abcd"}`,
-				ReplyToDeviceMessageID: "",
-				Emoji:                  0,
-			},
-			{
-				DeviceMessageID:        "101",
-				Direction:              domain.MessageDirectionIn,
-				Body:                   "👍",
-				ReplyToDeviceMessageID: "100",
-				Emoji:                  1,
-				MetaJSON:               `{"from":"!1234abcd"}`,
-			},
-		},
-		func(_ string) string { return "Alice" },
-	)
-	if preview != "Alice: hello" {
-		t.Fatalf("unexpected preview: %q", preview)
+		{name: "resolved sender", messages: []domain.ChatMessage{incoming}, want: "Alice · hello"},
+		{name: "reaction ignored", messages: []domain.ChatMessage{incoming, reaction}, want: "Alice · hello"},
+	} {
+		if got := chatPreviewOf(tc.messages, alice); got != tc.want {
+			t.Errorf("%s: unexpected preview %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 
@@ -1150,41 +1101,40 @@ func TestChatsTabOpenRequestSelectsExistingChat(t *testing.T) {
 	})
 }
 
-func TestChatListContextMenuDeleteDisabledForChannel(t *testing.T) {
-	menu := newChatListContextMenu(domain.Chat{Key: "channel:0", Title: "General", Type: domain.ChatTypeChannel}, nil)
-	if len(menu.Items) != 2 {
-		t.Fatalf("expected two menu items, got %d", len(menu.Items))
+// chatMenuLabels are the entries of the menu of a chat which is not open.
+func chatMenuLabels(chat domain.Chat) []string {
+	events := chatMenuEvents{Share: func(string, uint64) {}, Delete: func(string, uint64) {}}
+	var labels []string
+	for _, item := range chatMenuFor(chatListMenuState(chatListFacts{Chat: chat}), chat.Key, 0, false, events).Items {
+		label := item.Label
+		if item.Disabled {
+			label += " (disabled)"
+		}
+		labels = append(labels, label)
 	}
-	if menu.Items[0].Label != "Share" {
-		t.Fatalf("unexpected first menu item label: %q", menu.Items[0].Label)
-	}
-	if menu.Items[1].Label != "Delete chat" {
-		t.Fatalf("unexpected second menu item label: %q", menu.Items[1].Label)
-	}
-	if !menu.Items[1].Disabled {
-		t.Fatalf("expected delete action to be disabled for channel chat")
+
+	return labels
+}
+
+func TestChatMenuOffersNoDeletionOfAChannel(t *testing.T) {
+	got := chatMenuLabels(domain.Chat{Key: "channel:0", Title: "General", Type: domain.ChatTypeChannel})
+	if !slices.Equal(got, []string{"Share channel"}) {
+		t.Fatalf("unexpected menu: %v", got)
 	}
 }
 
-func TestChatListContextMenuDeleteEnabledForDM(t *testing.T) {
-	menu := newChatListContextMenu(domain.Chat{Key: "dm:!12345678", Title: "Alice", Type: domain.ChatTypeDM}, nil)
-	if len(menu.Items) != 1 {
-		t.Fatalf("expected one menu item, got %d", len(menu.Items))
-	}
-	if menu.Items[0].Label != "Delete chat" {
-		t.Fatalf("unexpected item label: %q", menu.Items[0].Label)
-	}
-	if menu.Items[0].Disabled {
-		t.Fatalf("expected delete action to be enabled for dm chat")
+func TestChatMenuDeletesDirectChats(t *testing.T) {
+	got := chatMenuLabels(domain.Chat{Key: "dm:!12345678", Title: "Alice", Type: domain.ChatTypeDM})
+	if !slices.Equal(got, []string{"Delete history"}) {
+		t.Fatalf("unexpected menu: %v", got)
 	}
 }
 
 func TestRemovedChannelChat(t *testing.T) {
 	chat := domain.Chat{Key: domain.ChatKeyForRetired("token"), Title: "Alpha", Type: domain.ChatTypeChannel}
 
-	menu := newChatListContextMenu(chat, nil)
-	if len(menu.Items) != 1 || menu.Items[0].Label != "Delete chat" || menu.Items[0].Disabled {
-		t.Fatalf("expected only an enabled delete action, got %+v", menu.Items)
+	if got := chatMenuLabels(chat); !slices.Equal(got, []string{"Delete history"}) {
+		t.Fatalf("expected only an enabled delete action, got %v", got)
 	}
 	if got := chatTypeLabel(chat); got != "Removed channel" {
 		t.Fatalf("unexpected type label: %q", got)
@@ -1239,9 +1189,9 @@ func TestChatsTabStoreDeleteSelectedDMClearsSelectionAndDisablesComposer(t *test
 	entry := mustFindEntryByPlaceholder(t, tab, "Type message (max 200 bytes)")
 	sendButton := mustFindButtonByText(t, tab, "Send")
 	ui.waitFor(t, func() bool {
-		title := findLabelByPrefix(tab, "No chat selected")
+		h := &closeTestTab{tab: tab}
 
-		return title != nil && entry.Disabled() && sendButton.Disabled()
+		return h.noChatShown() && !h.composerShown() && entry.Disabled() && sendButton.Disabled()
 	})
 }
 

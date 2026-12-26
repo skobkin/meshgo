@@ -196,16 +196,7 @@ func messageMenu(t *testing.T, window fyne.Window, root fyne.CanvasObject, body 
 
 	items := map[string]*fyne.MenuItem{}
 	for _, object := range fynetest.LaidOutObjects(overlay) {
-		// The widget of a menu item is private, its Item field is not.
-		value := reflect.Indirect(reflect.ValueOf(object))
-		if value.Kind() != reflect.Struct {
-			continue
-		}
-		field := value.FieldByName("Item")
-		if !field.IsValid() || !field.CanInterface() {
-			continue
-		}
-		if item, ok := field.Interface().(*fyne.MenuItem); ok {
+		if item := menuItemOf(object); item != nil {
 			items[item.Label] = item
 		}
 	}
@@ -214,6 +205,22 @@ func messageMenu(t *testing.T, window fyne.Window, root fyne.CanvasObject, body 
 	}
 
 	return items
+}
+
+// menuItemOf is the entry which a widget of a menu shows, or nil. The widget is
+// private, its Item field is not.
+func menuItemOf(object fyne.CanvasObject) *fyne.MenuItem {
+	value := reflect.Indirect(reflect.ValueOf(object))
+	if value.Kind() != reflect.Struct {
+		return nil
+	}
+	field := value.FieldByName("Item")
+	if !field.IsValid() || !field.CanInterface() {
+		return nil
+	}
+	item, _ := field.Interface().(*fyne.MenuItem)
+
+	return item
 }
 
 func (h *gateTestTab) menu(t *testing.T, body string) map[string]*fyne.MenuItem {
@@ -316,7 +323,7 @@ func TestChatsTabReasonIsOnlyForChatsWhichCanBeSentTo(t *testing.T) {
 	if got := h.status(t); got != "" {
 		t.Fatalf("expected no reason for a removed channel, got %q", got)
 	}
-	if findLabelByPrefix(h.tab, removedChannelNotice) == nil || !h.entry.Disabled() {
+	if !h.noticeShown() || !h.entry.Disabled() {
 		t.Fatalf("expected the composer of a removed channel to be disabled")
 	}
 

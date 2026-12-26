@@ -48,6 +48,12 @@ func (g *channelSendGate) channelReason() string {
 	}
 }
 
+// channelsLoading tells that the node is connected and its channels are still to
+// come.
+func (g *channelSendGate) channelsLoading() bool {
+	return g != nil && g.hasRadio && g.connected && !g.channelsReady
+}
+
 // SetConnection follows a new connection status.
 func (g *channelSendGate) SetConnection(status busmsg.ConnectionStatus) {
 	if g == nil {

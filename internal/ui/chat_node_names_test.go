@@ -58,11 +58,7 @@ func TestChatsTabRedrawsOnlyWhenADisplayedNameChanges(t *testing.T) {
 	window.Resize(fyne.NewSize(900, 600))
 	ui.run()
 
-	root, ok := tab.(*fyne.Container)
-	if !ok {
-		t.Fatalf("expected chats tab container")
-	}
-	tooltips := root.Objects[1]
+	tooltips := tab.(*chatsTabWidget).content.Objects[1]
 	// Publishing past the subscriber buffer returns only after the tab has taken
 	// events off it, so its callback is queued.
 	nodesChanged := func() {
@@ -73,11 +69,11 @@ func TestChatsTabRedrawsOnlyWhenADisplayedNameChanges(t *testing.T) {
 	if !showTooltipContaining(tab, tooltips, "Received from: Relay") {
 		t.Fatalf("expected hop tooltip")
 	}
-	var titles []*widget.Label
+	var titles []*themedText
 	for _, object := range fynetest.LaidOutObjects(tab) {
-		if label, ok := object.(*widget.Label); ok && label.Text == "Alpha" {
-			label.SetText("untouched")
-			titles = append(titles, label)
+		if title, ok := object.(*themedText); ok && title.Text == "Alpha" {
+			title.SetText("untouched")
+			titles = append(titles, title)
 		}
 	}
 	if len(titles) < 2 {
@@ -103,14 +99,14 @@ func TestChatsTabRedrawsOnlyWhenADisplayedNameChanges(t *testing.T) {
 	// The list may swap row widgets on redraw, so read the current ones.
 	renamed := 0
 	for _, object := range fynetest.LaidOutObjects(tab) {
-		if label, ok := object.(*widget.Label); ok && label.Text == "Bravo" {
+		if title, ok := object.(*themedText); ok && title.Text == "Bravo" {
 			renamed++
 		}
 	}
 	if renamed != 2 {
 		t.Fatalf("expected renamed chat title and chat list row, got %d", renamed)
 	}
-	if !hasLabelText(tab, "Bravo: hello") {
+	if !(&closeTestTab{tab: tab}).previewShown("Bravo · hello") {
 		t.Fatalf("expected renamed preview")
 	}
 

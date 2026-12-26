@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"maps"
 	"time"
 
 	"github.com/skobkin/meshgo/internal/domain"
@@ -55,6 +56,26 @@ func followOpenChat(store *domain.ChatStore, shown shownChats, key string, since
 	}
 
 	return to
+}
+
+// chatsTabMoves are the moves since the chats which the list shows. A channel
+// without messages which was removed and is back is not among the store's.
+func chatsTabMoves(
+	store *domain.ChatStore, updated shownChats, previous []domain.Chat, since uint64,
+) map[string]string {
+	moves := maps.Clone(updated.Moves)
+	if moves == nil {
+		moves = make(map[string]string)
+	}
+	for _, chat := range previous {
+		if to := followOpenChat(store, updated, chat.Key, since); to != chat.Key {
+			moves[chat.Key] = to
+		} else {
+			delete(moves, chat.Key)
+		}
+	}
+
+	return moves
 }
 
 // followReadMarks moves the read marks with their chats. unread tells which of the

@@ -135,7 +135,7 @@ func TestChatsTabFollowsChannelsSwappedOnTheNode(t *testing.T) {
 	key, revision := rt.SelectedChat()
 	h := openTab(store, key, revision)
 	ui.waitFor(t, func() bool {
-		return findLabelByPrefix(h.tab, "!00000002: in alpha") != nil && findLabelByPrefix(h.tab, "!00000002: in beta") != nil
+		return h.previewShown("!00000002 · in alpha") && h.previewShown("!00000002 · in beta")
 	})
 	// Beta is the newer chat, so tapping Alpha is a choice of the user.
 	h.tapChat(t, "Beta")
@@ -316,15 +316,11 @@ func TestMainViewSendsToChannelsOnlyOnceTheyAreLoaded(t *testing.T) {
 	}
 }
 
-// assertOpenChat checks the title above the history, which unlike the titles of
-// the chat list is not bold.
+// assertOpenChat checks the title above the history.
 func (h *closeTestTab) assertOpenChat(t *testing.T, title string) {
 	t.Helper()
 	h.assertOpen(t)
-	for _, object := range fynetest.LaidOutObjects(h.tab) {
-		if label, ok := object.(*widget.Label); ok && label.Text == title && !label.TextStyle.Bold {
-			return
-		}
+	if header := chatsTabParts(h.tab).header; !header.title.Visible() || header.title.Text != title {
+		t.Fatalf("expected %q to be the open chat, got %q", title, header.title.Text)
 	}
-	t.Fatalf("expected %q to be the open chat", title)
 }

@@ -193,7 +193,7 @@ func TestNodeStoreChangeReachesEveryScreen(t *testing.T) {
 	ui.waitFor(t, func() bool {
 		return nodesTestCount(nodesTab) == "1" &&
 			len(mapTab.nodes) == 1 &&
-			hasLabelText(chatsTab, "Bravo") &&
+			shownChatRow(chatsTab, "Bravo") != nil &&
 			hasEntryText(userPage, "Bravo") &&
 			hasLabelText(overview, "Bravo")
 	})

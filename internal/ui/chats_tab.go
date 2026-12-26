@@ -31,6 +31,9 @@ var chatsLogger = slog.With("component", "ui.chats")
 // heights are updated only on meaningful size changes.
 const messageRowMeasureEpsilon float32 = 0.5
 
+// chatsListWidth is the width of the chat list until the user drags it.
+const chatsListWidth float32 = 250
+
 // chatsTabOptions is what the chats tab is built from. Store is required, the
 // rest may be left out.
 type chatsTabOptions struct {
@@ -50,6 +53,11 @@ type chatsTabOptions struct {
 	OnShareChannel   func(domain.Chat, uint64)
 	CompactCyrillic  func() bool
 	SendGate         *channelSendGate
+	// NodeKnown tells whether a peer has a node overview, which OnNodeInfo opens.
+	NodeKnown  func(string) bool
+	OnNodeInfo func(nodeID string)
+	// DayTicks is watched for new days, every minute by default.
+	DayTicks <-chan time.Time
 }
 
 // chatsTab owns the state of the chats tab. Use it from the UI thread only.
@@ -61,10 +69,12 @@ type chatsTab struct {
 	relayNodeNameByLastByte func(uint32) string
 
 	// Everything on screen comes from shown, so it belongs to one revision.
-	shown         shownChats
-	chats         []domain.Chat
-	chatRevision  uint64
-	previewsByKey map[string]string
+	shown        shownChats
+	chats        []domain.Chat
+	chatRevision uint64
+	// moves are the key moves which the list has not been given yet.
+	moves         map[string]string
+	drawnItems    []chatListItem
 	selectedKey   string
 	readUpToByKey map[string]time.Time
 	unreadByKey   map[string]bool
@@ -86,37 +96,40 @@ type chatsTab struct {
 	// the open one, or after it was deleted or removed. Not saved, so a restart
 	// opens the last chat.
 	keepNoChatOpen bool
-	// Set while a refresh selects the row of the chat that is already open.
-	reselectingOpenChat bool
-	// Set while the tab opens a chat the user did not ask for.
-	openingByItself bool
-	isSending       bool
+	isSending      bool
 	// The status line keeps the text set last while it shows why sending is
 	// blocked.
 	sendStatusText  string
 	sendStatusCause error
 
-	root            *fyne.Container
-	chatList        *escList
+	root            fyne.CanvasObject
+	list            *chatListPanel
+	header          *chatHeaderBar
 	messageList     *escList
-	chatTitle       *widget.Label
+	hint            *chatEmptyHint
+	right           *fyne.Container
+	composerBox     *fyne.Container
+	composerInset   *fyne.Container
+	composerRow     *fyne.Container
+	statusRow       *fyne.Container
+	readOnly        *chatEmptyReadOnly
 	entry           *escEntry
 	sendButton      *widget.Button
 	counterLabel    *widget.Label
 	sendStatusLabel *widget.Label
 	replyLabel      *widget.Label
 	replyIndicator  *fyne.Container
-	// removedNotice says why the composer is disabled.
-	removedNotice  *widget.Label
+	// chromeTooltips are those of the list and header, which a redraw of the
+	// messages leaves open.
+	chromeTooltips *widgets.HoverTooltipManager
 	tooltipManager *widgets.HoverTooltipManager
 	statusTooltips messageStatusTooltipCache
 }
 
 func newChatsTab(opts chatsTabOptions) fyne.CanvasObject {
 	t := newChatsTabState(opts)
-	content := t.build()
+	t.root = newChatsTabWidget(t, t.build())
 	t.showInitialChat()
-	t.root = content
 	t.listen()
 
 	return t.root
@@ -141,7 +154,6 @@ func newChatsTabState(opts chatsTabOptions) *chatsTab {
 	t.shown = readShownChats(opts.Store, opts.SelectedRevision)
 	t.chats = t.shown.Chats
 	t.chatRevision = t.shown.Revision
-	t.previewsByKey = chatPreviewByKey(t.shown, t.chats, t.nodeName)
 	t.selectedKey = followOpenChat(opts.Store, t.shown, strings.TrimSpace(opts.SelectedKey), opts.SelectedRevision)
 	t.readUpToByKey = initialReadIncomingByChat(t.shown, t.chats)
 	t.savedChatMissing = t.selectedKey != "" && !hasChat(t.chats, t.selectedKey)
@@ -172,17 +184,18 @@ func (t *chatsTab) markOpenChatRead() {
 }
 
 func (t *chatsTab) build() *fyne.Container {
-	t.chatList = newEscList(
-		func() int { return len(t.chats) },
-		newChatListRow,
-		t.bindChatRow,
-	)
-	t.chatList.OnSelected = t.onChatSelected
+	chromeLayer := container.NewWithoutLayout()
+	t.chromeTooltips = widgets.NewHoverTooltipManager(chromeLayer)
+	menu := t.menuEvents()
+	t.list = newChatListPanel(chatListEvents{
+		Open:   func(chatKey string) { t.openChat(chatKey, chatOpenChosen) },
+		Menu:   menu,
+		Escape: t.handleEscape,
+	}, t.chromeTooltips)
+	t.header = newChatHeaderBar(chatHeaderEvents{Menu: menu, Escape: t.handleEscape}, t.chromeTooltips)
+	t.hint = newChatEmptyHint()
+	t.readOnly = newChatEmptyReadOnly()
 
-	t.chatTitle = widget.NewLabel("No chat selected")
-	if t.selectedKey != "" {
-		t.chatTitle.SetText(chatTitleByKey(t.chats, t.selectedKey, t.nodeName))
-	}
 	t.statusTooltips = newMessageStatusTooltipCache()
 	tooltipLayer := container.NewWithoutLayout()
 	t.tooltipManager = widgets.NewHoverTooltipManager(tooltipLayer)
@@ -205,7 +218,7 @@ func (t *chatsTab) build() *fyne.Container {
 	t.replyLabel.Truncation = fyne.TextTruncateEllipsis
 	replyCancelButton := widget.NewButton("Cancel", func() {
 		t.clearReplyTarget()
-		focusEntry(t.entry)
+		t.focusComposer()
 	})
 	t.replyIndicator = container.NewBorder(
 		nil,
@@ -217,17 +230,12 @@ func (t *chatsTab) build() *fyne.Container {
 	t.replyIndicator.Hide()
 	t.entry.OnChanged = t.updateCounter
 
-	t.removedNotice = widget.NewLabel(removedChannelNotice)
-	t.removedNotice.Wrapping = fyne.TextWrapWord
-	t.removedNotice.Hide()
-
 	if t.opts.SendGate != nil {
 		// The tab lives as long as the app, like the gate.
 		t.opts.SendGate.onChange = t.onSendGateChange
 	}
 
 	t.entry.onEscape = t.handleEscape
-	t.chatList.onEscape = t.handleEscape
 	t.messageList.onEscape = t.handleEscape
 	if t.opts.Window != nil {
 		addCanvasEscapeHandler(t.opts.Window.Canvas(), t.handleEscape)
@@ -236,91 +244,182 @@ func (t *chatsTab) build() *fyne.Container {
 	t.entry.OnSubmitted = func(_ string) { t.sendCurrent() }
 	t.sendButton.OnTapped = t.sendCurrent
 
-	composer := container.NewBorder(nil, nil, nil, t.sendButton, t.entry)
+	t.composerRow = container.NewBorder(nil, nil, nil, t.sendButton, t.entry)
 	// The status truncates, so it needs all the width the counter leaves.
 	t.sendStatusLabel.Alignment = fyne.TextAlignTrailing
-	composerStatusRow := container.NewBorder(nil, nil, t.counterLabel, nil, t.sendStatusLabel)
-	right := container.NewBorder(
-		t.chatTitle,
-		container.NewVBox(t.removedNotice, t.replyIndicator, composerStatusRow, composer),
-		nil,
-		nil,
-		t.messageList,
+	t.statusRow = container.NewBorder(nil, nil, t.counterLabel, nil, t.sendStatusLabel)
+	t.composerInset = container.NewPadded(container.NewVBox(t.replyIndicator, t.statusRow, t.composerRow))
+	t.composerBox = container.NewVBox(t.readOnly, t.composerInset)
+	// The order of the children is that of Tab. The composer is the last one, so
+	// that its growth lays out the messages.
+	t.right = container.New(
+		layout.NewBorderLayout(t.header, t.composerBox, nil, nil),
+		t.header, container.NewStack(t.messageList, t.hint), t.composerBox,
 	)
 
-	split := container.NewHSplit(
-		container.NewBorder(nil, nil, nil, nil, t.chatList),
-		right,
-	)
-	split.Offset = 0.32
+	split := newChatSplit(t.list, container.NewStack(newChatBackground(), t.right), chatsListWidth)
 
-	return container.New(layout.NewStackLayout(), split, tooltipLayer)
+	return container.NewStack(split, tooltipLayer, chromeLayer)
 }
 
-func newChatListRow() fyne.CanvasObject {
-	unreadLabel := widget.NewLabel("●")
-	titleLabel := widget.NewLabel("chat")
-	titleLabel.TextStyle = fyne.TextStyle{Bold: true}
-	typeLabel := widget.NewLabel("type")
-	previewLabel := widget.NewLabel("preview")
+func (t *chatsTab) menuEvents() chatMenuEvents {
+	events := chatMenuEvents{Close: t.closeChatFromMenu}
+	if t.opts.OnShareChannel != nil {
+		events.Share = t.shareChat
+	}
+	if t.opts.OnNodeInfo != nil {
+		events.NodeInfo = t.showNodeInfo
+	}
+	if t.opts.OnDeleteChat != nil {
+		events.Delete = t.confirmDeleteChat
+	}
 
-	return newChatRowItem(container.NewVBox(
-		container.NewHBox(unreadLabel, titleLabel, layout.NewSpacer(), typeLabel),
-		previewLabel,
-	))
+	return events
 }
 
-func (t *chatsTab) bindChatRow(id widget.ListItemID, obj fyne.CanvasObject) {
-	if id < 0 || id >= len(t.chats) {
+// shareChat shares the channel which had the key at the revision.
+func (t *chatsTab) shareChat(chatKey string, revision uint64) {
+	t.opts.OnShareChannel(domain.Chat{Key: chatKey, Type: domain.ChatTypeChannel}, revision)
+}
+
+func (t *chatsTab) showNodeInfo(chatKey string, _ uint64) {
+	// The key of a direct chat doesn't move.
+	if peer := chatListPeerID(domain.Chat{Key: chatKey}); peer != "" {
+		t.opts.OnNodeInfo(peer)
+	}
+}
+
+// closeChatFromMenu closes the chat if it is still the open one. The menu or
+// button may be from before a move.
+func (t *chatsTab) closeChatFromMenu(chatKey string, revision uint64) {
+	if t.selectedKey == "" {
 		return
 	}
-	chat := t.chats[id]
-	rowItem, ok := obj.(*chatRowItem)
-	if !ok {
-		return
-	}
-	rowItem.onPrimaryTap = func() {
-		t.chatList.Select(id)
-	}
-	rowItem.onSecondary = func(position fyne.Position) {
-		t.showChatMenu(rowItem, position, chat)
-	}
-	root := rowItem.content.(*fyne.Container)
-	line1 := root.Objects[0].(*fyne.Container)
-	unreadLabel := line1.Objects[0].(*widget.Label)
-	titleLabel := line1.Objects[1].(*widget.Label)
-	typeLabel := line1.Objects[3].(*widget.Label)
-	previewLabel := root.Objects[1].(*widget.Label)
-
-	unreadLabel.SetText(chatUnreadMarker(t.unreadByKey[chat.Key]))
-	titleLabel.SetText(chatDisplayTitle(chat, t.nodeName))
-	typeLabel.SetText(chatTypeLabel(chat))
-	if preview, ok := t.previewsByKey[chat.Key]; ok {
-		previewLabel.SetText(preview)
-	} else {
-		previewLabel.SetText("No messages yet")
+	meant, _ := t.opts.Store.ResolveChatKey(chatKey, revision)
+	open, _ := t.opts.Store.ResolveChatKey(t.selectedKey, t.chatRevision)
+	if meant == open {
+		t.closeChat()
 	}
 }
 
-func (t *chatsTab) showChatMenu(rowItem *chatRowItem, position fyne.Position, chat domain.Chat) {
-	// The menu may outlive the revision its chat was taken from.
-	menuRevision := t.chatRevision
-	showChatListContextMenu(canvasForObject(rowItem), position, chat, func(selected domain.Chat, action chatListAction) {
-		switch action {
-		case chatListActionShare:
-			if t.opts.OnShareChannel != nil {
-				t.opts.OnShareChannel(selected, menuRevision)
-			}
-		case chatListActionDelete:
-			t.confirmDeleteChat(selected)
+func (t *chatsTab) chatFacts(chat domain.Chat) chatListFacts {
+	latest, ok := latestNonReactionMessage(t.shown.Messages(chat.Key))
+
+	return chatListFacts{
+		Chat:          chat,
+		Revision:      t.chatRevision,
+		Latest:        latest,
+		HasLatest:     ok,
+		NodeName:      t.nodeName,
+		NodeKnown:     t.opts.NodeKnown,
+		Unread:        t.unreadByKey[chat.Key],
+		PausedReason:  t.opts.SendGate.Reason(chat.Key),
+		ShareDisabled: t.opts.SendGate.channelsLoading(),
+	}
+}
+
+func (t *chatsTab) listItems() []chatListItem {
+	items := make([]chatListItem, 0, len(t.chats))
+	for _, chat := range t.chats {
+		items = append(items, chatListItemFor(t.chatFacts(chat)))
+	}
+
+	return items
+}
+
+// drawChats shows the chats in the list and the open one in the header.
+func (t *chatsTab) drawChats() {
+	t.drawnItems = t.listItems()
+	t.list.SetItems(t.drawnItems, t.selectedKey, t.moves)
+	t.moves = nil
+
+	var open chatListFacts
+	if i := chatIndexByKey(t.chats, t.selectedKey); i >= 0 {
+		open = t.chatFacts(t.chats[i])
+	}
+	t.header.SetState(chatHeaderStateFor(open))
+}
+
+// drawHint puts a hint in the place of the messages if there are none.
+func (t *chatsTab) drawHint() {
+	switch {
+	case t.selectedKey == "" && len(t.chats) == 0:
+		t.hint.SetKind(chatEmptyNoChats)
+	case t.selectedKey == "":
+		t.hint.SetKind(chatEmptyNoSelection)
+	case len(t.messageView.Timeline) == 0:
+		t.hint.SetKind(chatEmptyNoMessages)
+	default:
+		t.hint.Hide()
+
+		return
+	}
+	t.hint.Show()
+}
+
+// layoutComposer shows what the open chat has in place of the composer: nothing
+// without a chat, and a notice for a removed channel.
+func (t *chatsTab) layoutComposer() {
+	open, removed := t.selectedKey != "", domain.IsRetiredKey(t.selectedKey)
+	changed := false
+	show := func(object fyne.CanvasObject, shown bool) {
+		if object.Visible() != shown {
+			setObjectShown(object, shown)
+			changed = true
 		}
-	})
+	}
+	show(t.composerBox, open)
+	show(t.readOnly, removed)
+	show(t.composerRow, !removed)
+	show(t.counterLabel, !removed)
+	show(t.statusRow, !removed || t.sendStatusLabel.Text != "")
+	// The notice of a removed channel reaches the edges, without room around
+	// what is not there.
+	show(t.composerInset, t.statusRow.Visible())
+	if !open || removed {
+		t.dropComposerFocus()
+	}
+	if changed {
+		t.right.Refresh()
+	}
+}
+
+// dropComposerFocus takes the focus from a hidden composer, which would keep
+// taking keys.
+func (t *chatsTab) dropComposerFocus() {
+	fyneCanvas := canvasForObject(t.root)
+	if fyneCanvas == nil {
+		return
+	}
+	if focused := fyneCanvas.Focused(); focused == fyne.Focusable(t.entry) || focused == fyne.Focusable(t.sendButton) {
+		fyneCanvas.Unfocus()
+	}
+}
+
+// focusComposer gives the composer the focus, if the open chat has one.
+func (t *chatsTab) focusComposer() {
+	if fyneCanvas := canvasForObject(t.root); fyneCanvas != nil && !domain.IsRetiredKey(t.selectedKey) {
+		fyneCanvas.Focus(t.entry)
+	}
+}
+
+// leave drops what a hidden tab must not keep.
+func (t *chatsTab) leave() {
+	t.list.Leave()
+	t.header.Leave()
+	t.tooltipManager.Hide(nil)
 }
 
 // confirmDeleteChat asks before it deletes a DM or a removed channel.
-func (t *chatsTab) confirmDeleteChat(selected domain.Chat) {
+func (t *chatsTab) confirmDeleteChat(chatKey string, _ uint64) {
+	// A channel which is back has another key, so the menu's one finds nothing.
+	index := chatIndexByKey(t.chats, chatKey)
+	if index < 0 {
+		return
+	}
+	selected := t.chats[index]
 	removed := domain.IsRetiredKey(selected.Key)
-	if (!domain.IsDMChat(selected) && !removed) || t.opts.OnDeleteChat == nil {
+	if !domain.IsDMChat(selected) && !removed {
 		return
 	}
 	window := t.opts.Window
@@ -369,49 +468,67 @@ func (t *chatsTab) deleteChat(chatKey string) {
 	}
 }
 
-func (t *chatsTab) onChatSelected(id widget.ListItemID) {
-	if id < 0 || id >= len(t.chats) {
+// chatOpen says why a chat is opened.
+type chatOpen int
+
+const (
+	chatOpenChosen    chatOpen = iota // the user picked it in the list
+	chatOpenRequested                 // another part of the app asked for it
+	chatOpenByItself                  // at the start, or when there was none
+	chatOpenKept                      // the open chat, redrawn and perhaps under a new key
+)
+
+// openChat makes the chat the open one.
+func (t *chatsTab) openChat(chatKey string, why chatOpen) {
+	if !hasChat(t.chats, chatKey) || (chatKey == t.selectedKey && why == chatOpenChosen) {
 		return
 	}
-	chat := t.chats[id]
-	chatsLogger.Debug(
-		"chat selected",
-		"index", id,
-		"chat_key", chat.Key,
-		"chat_title", chat.Title,
-	)
+	t.showChat(chatKey, why, t.buildView(t.shown.Messages(chatKey)))
+}
+
+// showChat shows a listed chat with the view of its messages. Only a new choice
+// is saved as such: whoever moves the channels moves the saved selection too.
+func (t *chatsTab) showChat(chatKey string, why chatOpen, view chatMessageView) {
 	t.tooltipManager.Hide(nil)
-	// A refresh selects the open chat again when its row has moved.
-	if chat.Key != t.selectedKey {
+	if why != chatOpenKept && chatKey != t.selectedKey {
 		t.replyToDeviceMessageID = ""
 	}
-	t.selectedKey = chat.Key
+	t.selectedKey = chatKey
 	t.keepNoChatOpen = false
 	t.markOpenChatRead()
-	// Only a choice of the user is saved, and a redraw is none. Whoever moves
-	// the channels moves the saved selection too.
-	keepSaved := t.reselectingOpenChat || (t.openingByItself && t.savedChatMissing)
-	if !keepSaved {
-		t.savedChatMissing = false
-		if t.opts.OnChatSelected != nil {
-			t.opts.OnChatSelected(t.selectedKey, t.chatRevision)
+	if why != chatOpenKept {
+		chatsLogger.Debug("chat selected", "chat_key", chatKey, "chat_title", t.chats[chatIndexByKey(t.chats, chatKey)].Title)
+		if why != chatOpenByItself || !t.savedChatMissing {
+			t.savedChatMissing = false
+			if t.opts.OnChatSelected != nil {
+				t.opts.OnChatSelected(t.selectedKey, t.chatRevision)
+			}
 		}
+		t.hoveredReplyTargetID = ""
 	}
-	t.messageView = t.buildView(t.shown.Messages(t.selectedKey))
-	t.hoveredReplyTargetID = ""
+	t.messageView = view
 	clear(t.messageItemHeightByID)
 	clear(t.messageItemWidthByID)
+	t.drawOpenChat()
+	// The user did nothing when the open chat was only redrawn.
+	if why != chatOpenKept {
+		scrollMessageListToEnd(&t.messageList.List, len(t.messageView.Timeline))
+		t.focusComposer()
+	}
+}
+
+// drawOpenChat shows all which depends on the chats and on which one is open.
+func (t *chatsTab) drawOpenChat() {
+	// A reply needs its original. Dropped without a word until there are notices.
+	if _, ok := t.messageView.ByDeviceID[t.replyToDeviceMessageID]; !ok {
+		t.replyToDeviceMessageID = ""
+	}
 	t.refreshReplyIndicator()
 	t.applyComposerState()
-	t.chatList.Refresh()
+	t.drawChats()
+	t.drawHint()
 	t.messageList.Refresh()
-	t.chatTitle.SetText(chatDisplayTitle(chat, t.nodeName))
 	t.ensureReplyShortcut()
-	// The user did nothing when only the open chat's row moved.
-	if !t.reselectingOpenChat {
-		scrollMessageListToEnd(&t.messageList.List, len(t.messageView.Timeline))
-		focusEntry(t.entry)
-	}
 }
 
 func (t *chatsTab) newMessageRow() fyne.CanvasObject {
@@ -593,7 +710,8 @@ func (t *chatsTab) showMessageMenu(rowItem *chatMessageRowItem, position fyne.Po
 
 func (t *chatsTab) refreshReplyIndicator() {
 	replyID := strings.TrimSpace(t.replyToDeviceMessageID)
-	if replyID == "" {
+	// A removed channel keeps its reply out of sight, in case it comes back.
+	if replyID == "" || domain.IsRetiredKey(t.selectedKey) {
 		t.replyIndicator.Hide()
 		t.replyLabel.SetText("")
 		t.replyIndicator.Refresh()
@@ -632,7 +750,7 @@ func (t *chatsTab) setReplyTarget(message *domain.ChatMessage) bool {
 	}
 	t.replyToDeviceMessageID = strings.TrimSpace(message.DeviceMessageID)
 	t.refreshReplyIndicator()
-	focusEntry(t.entry)
+	t.focusComposer()
 
 	return true
 }
@@ -657,7 +775,7 @@ func (t *chatsTab) ensureReplyShortcut() {
 	if t.replyShortcutRegistered {
 		return
 	}
-	fyneCanvas := canvasForObject(t.entry)
+	fyneCanvas := canvasForObject(t.root)
 	if fyneCanvas == nil {
 		return
 	}
@@ -684,12 +802,13 @@ func (t *chatsTab) inFront() bool {
 	if t.root == nil || !t.root.Visible() {
 		return false
 	}
-	fyneCanvas := canvasForObject(t.entry)
+	fyneCanvas := canvasForObject(t.root)
 
 	return fyneCanvas == nil || fyneCanvas.Overlays().Top() == nil
 }
 
 func (t *chatsTab) renderSendStatus() {
+	defer t.layoutComposer()
 	reason := ""
 	// No chat and a removed channel can't be sent to for reasons of their own.
 	if t.selectedKey != "" && !domain.IsRetiredKey(t.selectedKey) {
@@ -710,11 +829,6 @@ func (t *chatsTab) setSendStatus(text string, cause error) {
 
 func (t *chatsTab) applyComposerState() {
 	removed := domain.IsRetiredKey(t.selectedKey)
-	if removed {
-		t.removedNotice.Show()
-	} else {
-		t.removedNotice.Hide()
-	}
 	canSend := !t.isSending && t.selectedKey != "" && !removed && t.opts.Sender != nil
 	// A blocked chat keeps the entry, so that typing and the focus stay.
 	if canSend {
@@ -736,6 +850,8 @@ func (t *chatsTab) onSendGateChange() {
 		t.sendStatusText, t.sendStatusCause = "", nil
 	}
 	t.applyComposerState()
+	// The header says that sending is paused, and the menus follow too.
+	t.drawChats()
 }
 
 func (t *chatsTab) setSending(inFlight bool) {
@@ -800,7 +916,7 @@ func (t *chatsTab) finishSend(chatKey, body string, err error) {
 	t.setSending(false)
 	// The button took the focus away from the composer.
 	if t.selectedKey == chatKey && t.inFront() {
-		focusEntry(t.entry)
+		t.focusComposer()
 	}
 }
 
@@ -816,14 +932,10 @@ func (t *chatsTab) closeChat() {
 	t.messageView = t.buildView(nil)
 	clear(t.messageItemHeightByID)
 	clear(t.messageItemWidthByID)
-	t.chatTitle.SetText(chatTitleByKey(t.chats, t.selectedKey, t.nodeName))
 	t.setSendStatus("", nil)
-	t.applyComposerState()
-	// Without this the list would ignore the next tap on the same row.
-	t.chatList.UnselectAll()
-	t.chatList.Refresh()
-	t.messageList.Refresh()
-	if fyneCanvas := canvasForObject(t.entry); fyneCanvas != nil {
+	t.drawOpenChat()
+	// The chat list stays, with its focus.
+	if fyneCanvas := canvasForObject(t.root); fyneCanvas != nil && fyneCanvas.Focused() != fyne.Focusable(t.list.rows) {
 		fyneCanvas.Unfocus()
 	}
 }
@@ -832,7 +944,7 @@ func (t *chatsTab) handleEscape() {
 	if !t.inFront() || t.selectedKey == "" {
 		return
 	}
-	if t.replyToDeviceMessageID != "" {
+	if t.replyToDeviceMessageID != "" && !domain.IsRetiredKey(t.selectedKey) {
 		t.clearReplyTarget()
 
 		return
@@ -846,10 +958,13 @@ func (t *chatsTab) openRequestedChat(chatKey string) {
 		return
 	}
 	t.pendingRequestedChatKey = requested
-	if selectedIndex := chatIndexByKey(t.chats, requested); selectedIndex >= 0 {
-		t.chatList.Select(selectedIndex)
+	if hasChat(t.chats, requested) {
 		t.pendingRequestedChatKey = ""
-		focusEntry(t.entry)
+		if requested == t.selectedKey {
+			t.focusComposer()
+		} else {
+			t.openChat(requested, chatOpenRequested)
+		}
 
 		return
 	}
@@ -865,6 +980,7 @@ func (t *chatsTab) refreshFromStore() {
 	updated := readShownChats(t.opts.Store, t.chatRevision)
 	updatedChats := updated.Chats
 	openKey := t.selectedKey
+	since := t.chatRevision
 	if updated.Revision != t.chatRevision {
 		openKey = followOpenChat(t.opts.Store, updated, t.selectedKey, t.chatRevision)
 		t.pendingScrollChatKey = followKey(updated.Moves, t.pendingScrollChatKey)
@@ -919,66 +1035,47 @@ func (t *chatsTab) refreshFromStore() {
 	}
 
 	t.tooltipManager.Hide(nil)
+	if !unchanged {
+		t.moves = chatsTabMoves(t.opts.Store, updated, t.chats, since)
+	}
 	t.chats = updatedChats
 	pruneReadIncomingByChat(t.readUpToByKey, t.chats)
-	t.previewsByKey = chatPreviewByKey(t.shown, t.chats, t.nodeName)
 	if nextSelectedKey != openKey {
 		t.replyToDeviceMessageID = ""
 		t.hoveredReplyTargetID = ""
 	}
-	t.selectedKey = nextSelectedKey
+	// The open chat is where its history has moved to.
+	t.selectedKey = openKey
 	t.messageView = updatedView
 	clear(t.messageItemHeightByID)
 	clear(t.messageItemWidthByID)
-	t.markOpenChatRead()
-	t.redrawOpenChat(deleted)
-	t.reselectOpenRow(nextSelectedKey == openKey, selfOpened)
+	switch {
+	case nextSelectedKey == "":
+		t.showNoChat(deleted)
+	case nextSelectedKey == openKey:
+		t.showChat(openKey, chatOpenKept, updatedView)
+	case selfOpened:
+		t.showChat(nextSelectedKey, chatOpenByItself, updatedView)
+	default:
+		t.showChat(nextSelectedKey, chatOpenRequested, updatedView)
+	}
 	t.scrollToSentMessage()
 }
 
-// redrawOpenChat shows the chat which a refresh has left open. deleted tells
-// that the one open before is gone.
-func (t *chatsTab) redrawOpenChat(deleted bool) {
-	if t.selectedKey == "" {
-		t.chatTitle.SetText("No chat selected")
-		// A closed chat keeps its draft, only a deleted one loses it.
-		if deleted {
-			t.entry.SetText("")
-			t.setSendStatus("", nil)
-		}
-		t.pendingScrollChatKey = ""
-		t.pendingScrollMinCount = 0
-	} else {
-		t.chatTitle.SetText(chatTitleByKey(t.chats, t.selectedKey, t.nodeName))
+// showNoChat shows that a refresh has left no chat open. deleted tells that the
+// one open before is gone.
+func (t *chatsTab) showNoChat(deleted bool) {
+	t.selectedKey = ""
+	// Counts what has arrived in the chats, none of which is open.
+	t.markOpenChatRead()
+	// A closed chat keeps its draft, only a deleted one loses it.
+	if deleted {
+		t.entry.SetText("")
+		t.setSendStatus("", nil)
 	}
-	if t.replyToDeviceMessageID != "" {
-		if _, ok := t.messageView.ByDeviceID[t.replyToDeviceMessageID]; !ok || domain.IsRetiredKey(t.selectedKey) {
-			t.replyToDeviceMessageID = ""
-		}
-	}
-	t.refreshReplyIndicator()
-	t.applyComposerState()
-	t.chatList.Refresh()
-	t.messageList.Refresh()
-	t.ensureReplyShortcut()
-}
-
-func (t *chatsTab) reselectOpenRow(sameChat, selfOpened bool) {
-	selectedIndex := chatIndexByKey(t.chats, t.selectedKey)
-	if selectedIndex < 0 {
-		t.chatList.UnselectAll()
-
-		return
-	}
-	t.reselectingOpenChat = sameChat
-	t.openingByItself = selfOpened
-	// Another chat may have taken the row of the open one, and the list
-	// ignores a selection of the row it has selected.
-	if !t.reselectingOpenChat {
-		t.chatList.UnselectAll()
-	}
-	t.chatList.Select(selectedIndex)
-	t.reselectingOpenChat, t.openingByItself = false, false
+	t.pendingScrollChatKey = ""
+	t.pendingScrollMinCount = 0
+	t.drawOpenChat()
 }
 
 func (t *chatsTab) scrollToSentMessage() {
@@ -998,24 +1095,16 @@ func (t *chatsTab) scrollToSentMessage() {
 }
 
 func (t *chatsTab) showInitialChat() {
-	t.openingByItself = true
-	defer func() { t.openingByItself = false }()
-
-	index := chatIndexByKey(t.chats, t.selectedKey)
-	if index < 0 && len(t.chats) > 0 {
-		index = 0
+	if t.selectedKey != "" {
+		t.openChat(t.selectedKey, chatOpenByItself)
 	}
-	if index < 0 {
-		fyne.Do(func() {
-			t.applyComposerState()
-			t.refreshReplyIndicator()
-			t.messageList.Refresh()
-		})
-
-		return
-	}
-	t.chatList.Select(index)
+	// Once more when the tab is in the window.
 	fyne.Do(func() {
+		if t.selectedKey == "" {
+			t.drawOpenChat()
+
+			return
+		}
 		t.refreshReplyIndicator()
 		t.applyComposerState()
 		t.ensureReplyShortcut()
@@ -1026,21 +1115,29 @@ func (t *chatsTab) showInitialChat() {
 func (t *chatsTab) refreshNodeLabels() {
 	// Most node updates change no name, and redrawing closes open tooltips.
 	if !t.nodeNames.changed() {
+		// A peer may have become known, which gives its chat Node info.
+		if !slices.Equal(t.listItems(), t.drawnItems) {
+			t.drawChats()
+		}
+
 		return
 	}
 	t.tooltipManager.Hide(nil)
-	t.previewsByKey = chatPreviewByKey(t.shown, t.chats, t.nodeName)
 	// Reaction sender names are resolved when the view is built.
 	t.messageView.ReactionsByTargetDeviceID = t.buildView(t.shown.Messages(t.selectedKey)).ReactionsByTargetDeviceID
-	t.chatTitle.SetText(chatTitleByKey(t.chats, t.selectedKey, t.nodeName))
+	t.drawChats()
 	t.refreshReplyIndicator()
-	t.chatList.Refresh()
 	t.messageList.Refresh()
 }
 
 // listen follows the chat store, node names and requests to open a chat. The
 // tab lives as long as the app, so the listeners are never stopped.
 func (t *chatsTab) listen() {
+	ticks := t.opts.DayTicks
+	if ticks == nil {
+		ticks = time.Tick(time.Minute)
+	}
+	go onNewDays(ticks, time.Now(), func() { fyne.Do(t.list.Refresh) })
 	chatsLogger.Debug("starting chat store change listener")
 	go func() {
 		for range t.opts.Store.Changes() {
@@ -1063,21 +1160,6 @@ func (t *chatsTab) listen() {
 			}
 		}()
 	}
-}
-
-func focusEntry(entry *escEntry) {
-	if entry == nil {
-		return
-	}
-	app := fyne.CurrentApp()
-	if app == nil {
-		return
-	}
-	fyneCanvas := app.Driver().CanvasForObject(entry)
-	if fyneCanvas == nil {
-		return
-	}
-	fyneCanvas.Focus(entry)
 }
 
 func scrollMessageListToEnd(list *widget.List, length int) {

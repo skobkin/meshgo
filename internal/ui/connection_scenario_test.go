@@ -89,7 +89,7 @@ func TestMainViewAgreesWithTheServiceAfterEveryChange(t *testing.T) {
 		t.Fatalf("save channel: %v", saveErr)
 	}
 	finishDownload("channel saved")
-	ui.waitFor(t, func() bool { return findLabelByPrefix(chats, "Beta") != nil })
+	ui.waitFor(t, func() bool { return shownChatRow(chats, "Beta") != nil })
 }
 
 // saveNewChannel adds a channel as the channel settings of the node do.

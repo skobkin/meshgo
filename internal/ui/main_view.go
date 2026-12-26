@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/color"
+	"slices"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -67,13 +68,13 @@ func (windowLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
 }
 
 // tabsLayout stacks the tabs. They keep the padding which the window had, except
-// the ones which reach its edges.
+// the ones in edgeToEdge, which reach its edges.
 type tabsLayout struct {
-	edgeToEdge fyne.CanvasObject
+	edgeToEdge []fyne.CanvasObject
 }
 
 func (l tabsLayout) inset(tab fyne.CanvasObject) float32 {
-	if tab == l.edgeToEdge {
+	if slices.Contains(l.edgeToEdge, tab) {
 		return 0
 	}
 
@@ -153,6 +154,7 @@ func buildMainView(
 	dmOpenRequests := make(chan string, 8)
 	switchToChats := func() {}
 	openNodeSettings := func() {}
+	openNodeInfo := func(string) {}
 	openDMChat := func(chatKey string) {
 		select {
 		case dmOpenRequests <- chatKey:
@@ -191,6 +193,10 @@ func buildMainView(
 			return dep.Data.Config.UI.Messaging.CompactCyrillicEncoding
 		},
 		SendGate: sendGate,
+		NodeKnown: func(nodeID string) bool {
+			return nodeActionAvailable(dep, nodeID, NodeActionInfo)
+		},
+		OnNodeInfo: func(nodeID string) { openNodeInfo(nodeID) },
 	})
 	// Read on each use: the switches are only set once the sidebar exists.
 	nodeNav := func() nodeNavigation {
@@ -199,6 +205,9 @@ func buildMainView(
 			openDMChat:       openDMChat,
 			openNodeSettings: openNodeSettings,
 		}
+	}
+	openNodeInfo = func(nodeID string) {
+		dispatchNodeAction(window, dep, nodeNav(), nodeID, NodeActionInfo)
 	}
 	localNodeID := func() string { return currentLocalNodeID(dep) }
 	nodesTab := newNodesTabWithActions(dep.Data.NodeStore, dep.Data.Bus, localNodeID, NodesTabActions{
@@ -257,7 +266,7 @@ func buildMainView(
 		tabIcons,
 		updateIndicator.Button(),
 	)
-	sidebar.rightStack.Layout = tabsLayout{edgeToEdge: nodesTab}
+	sidebar.rightStack.Layout = tabsLayout{edgeToEdge: []fyne.CanvasObject{chatsTab, nodesTab}}
 	switchToChats = func() {
 		sidebar.SwitchTab("Chats")
 	}

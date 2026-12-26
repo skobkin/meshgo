@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/driver/desktop"
 	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 
@@ -73,45 +74,37 @@ func newCloseTestTab(t *testing.T, previousOnKey func(*fyne.KeyEvent)) *closeTes
 
 func (h *closeTestTab) tapChat(t *testing.T, title string) {
 	t.Helper()
-	for _, object := range fynetest.LaidOutObjects(h.tab) {
-		row, ok := object.(*chatRowItem)
-		if ok && findLabelByPrefix(row, title) != nil {
-			row.Tapped(&fyne.PointEvent{})
-
-			return
-		}
-	}
-	t.Fatalf("chat row %q not found", title)
+	h.chatRow(t, title).Tapped(&fyne.PointEvent{})
 }
 
 // press delivers a key the way the desktop driver does.
 func (h *closeTestTab) press(key fyne.KeyName) {
 	c := h.window.Canvas()
 	if focused := c.Focused(); focused != nil {
-		focused.TypedKey(&fyne.KeyEvent{Name: key})
+		event := &fyne.KeyEvent{Name: key}
+		keys, held := focused.(desktop.Keyable)
+		if held {
+			keys.KeyDown(event)
+		}
+		focused.TypedKey(event)
+		if held {
+			keys.KeyUp(event)
+		}
 	} else if handler := c.OnTypedKey(); handler != nil {
 		handler(&fyne.KeyEvent{Name: key})
 	}
 }
 
-func (h *closeTestTab) lists(t *testing.T) (chatList, messageList *escList) {
+func (h *closeTestTab) lists(t *testing.T) (chatList *chatListRows, messageList *escList) {
 	t.Helper()
-	var found []*escList
-	for _, object := range fynetest.LaidOutObjects(h.tab) {
-		if list, ok := object.(*escList); ok {
-			found = append(found, list)
-		}
-	}
-	if len(found) != 2 {
-		t.Fatalf("expected chat and message lists, got %d", len(found))
-	}
+	parts := chatsTabParts(h.tab)
 
-	return found[0], found[1]
+	return parts.list.rows, parts.messageList
 }
 
 func (h *closeTestTab) assertOpen(t *testing.T) {
 	t.Helper()
-	if findLabelByPrefix(h.tab, "No chat selected") != nil {
+	if h.noChatShown() || !h.composerShown() {
 		t.Fatalf("expected a chat to stay open")
 	}
 	if h.entry.Disabled() {
@@ -121,8 +114,15 @@ func (h *closeTestTab) assertOpen(t *testing.T) {
 
 func (h *closeTestTab) assertClosed(t *testing.T) {
 	t.Helper()
-	if findLabelByPrefix(h.tab, "No chat selected") == nil {
-		t.Fatalf("expected no chat to be selected")
+	h.assertClosedWithFocus(t, nil)
+}
+
+// assertClosedWithFocus is for closing while the chat list has the focus, which
+// it keeps.
+func (h *closeTestTab) assertClosedWithFocus(t *testing.T, want fyne.Focusable) {
+	t.Helper()
+	if !h.noChatShown() || h.composerShown() {
+		t.Fatalf("expected a hint in the place of the chat and its composer")
 	}
 	_, messages := h.lists(t)
 	if got := messages.Length(); got != 0 {
@@ -131,8 +131,8 @@ func (h *closeTestTab) assertClosed(t *testing.T) {
 	if !h.entry.Disabled() || !mustFindButtonByText(t, h.tab, "Send").Disabled() {
 		t.Fatalf("expected composer to be disabled")
 	}
-	if focused := h.window.Canvas().Focused(); focused != nil {
-		t.Fatalf("expected focus to be removed, got %T", focused)
+	if focused := h.window.Canvas().Focused(); focused != want {
+		t.Fatalf("expected the focus on %T, got %T", want, focused)
 	}
 }
 
@@ -162,7 +162,12 @@ func TestChatsTabEscClosesChat(t *testing.T) {
 
 			h.press(fyne.KeyEscape)
 
-			h.assertClosed(t)
+			if tc.name == "from chat list" {
+				list, _ := h.lists(t)
+				h.assertClosedWithFocus(t, list)
+			} else {
+				h.assertClosed(t)
+			}
 			if len(h.selected) != selections {
 				t.Fatalf("closing must not change the saved selection: %v", h.selected)
 			}
@@ -208,7 +213,7 @@ func TestChatsTabClosedChatStaysClosedOnNewMessage(t *testing.T) {
 		ChatKey: "dm:!00000001", DeviceMessageID: "2", Direction: domain.MessageDirectionIn,
 		Body: "again", At: time.Now().Add(time.Second),
 	})
-	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, chatUnreadMarker(true)) != nil })
+	h.ui.waitFor(t, func() bool { return h.unread(t, "Alpha") })
 
 	h.assertClosed(t)
 	if h.entry.Text != "draft" {
@@ -238,7 +243,7 @@ func TestChatsTabClosedChatCanBeReopened(t *testing.T) {
 
 		h.requests <- "dm:!00000001"
 
-		h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "No chat selected") == nil })
+		h.ui.waitFor(t, func() bool { return !h.noChatShown() })
 		h.assertOpen(t)
 	})
 }
@@ -252,7 +257,7 @@ func TestChatsTabEscDropsPendingOpenRequest(t *testing.T) {
 	h.press(fyne.KeyEscape)
 
 	h.store.UpsertChat(domain.Chat{Key: "dm:!00000002", Title: "Gamma", Type: domain.ChatTypeDM})
-	h.ui.waitFor(t, func() bool { return findLabelByPrefix(h.tab, "Gamma") != nil })
+	h.ui.waitFor(t, func() bool { return h.listed("Gamma") })
 
 	h.assertClosed(t)
 }
