@@ -35,8 +35,12 @@ func showPopupMenu(fyneCanvas fyne.Canvas, menu *fyne.Menu, at chatAnchor, close
 
 	return openChatPopup(fyneCanvas, at, true, func(controls chatPopupControls) (fyne.CanvasObject, fyne.Focusable) {
 		list := newPopupMenu(menu, controls.Close)
-		// A click on the face takes the focus from the list.
-		controls.SetKeys(list.TypedKey)
+		// A click on the face takes the focus from the list. The first key brings it
+		// back, so that the list also gets the character of Space.
+		controls.SetKeys(func(event *fyne.KeyEvent) {
+			fyneCanvas.Focus(list)
+			list.TypedKey(event)
+		})
 
 		return list, list
 	}, closed)
@@ -70,7 +74,13 @@ func (m *popupMenu) FocusGained() {}
 
 func (m *popupMenu) FocusLost() {}
 
-func (m *popupMenu) TypedRune(rune) {}
+// TypedRune chooses for Space: the driver sends its character after the key, to
+// what has the focus then, which would be the composer after Reply.
+func (m *popupMenu) TypedRune(r rune) {
+	if r == ' ' {
+		m.choose()
+	}
+}
 
 func (m *popupMenu) TypedKey(event *fyne.KeyEvent) {
 	switch event.Name {
@@ -78,12 +88,17 @@ func (m *popupMenu) TypedKey(event *fyne.KeyEvent) {
 		m.step(1)
 	case fyne.KeyUp:
 		m.step(-1)
-	case fyne.KeyReturn, fyne.KeyEnter, fyne.KeySpace:
-		if m.active != nil {
-			m.active.choose()
-		}
+	case fyne.KeyReturn, fyne.KeyEnter:
+		m.choose()
 	case fyne.KeyEscape:
 		m.close()
+	}
+}
+
+// choose takes the marked entry, if there is one.
+func (m *popupMenu) choose() {
+	if m.active != nil {
+		m.active.choose()
 	}
 }
 

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -62,6 +63,41 @@ func TestChatsTabOpensFromTheListByKeyboard(t *testing.T) {
 			}
 			if h.entry.Text != "" {
 				t.Fatalf("expected no space in the composer, got %q", h.entry.Text)
+			}
+		})
+	}
+}
+
+// The driver sends the character of Space after its key, to what has the focus
+// then. An entry of a menu can give the focus to the composer.
+func TestChatsTabSpaceInAMenuTypesNothing(t *testing.T) {
+	for _, faceClicked := range []bool{false, true} {
+		t.Run(fmt.Sprintf("face clicked %t", faceClicked), func(t *testing.T) {
+			h := newMovesTestTab(t, movesTabOptions{})
+			rightClickMessage(t, h.tab, "in alpha")
+			c := h.window.Canvas()
+			if faceClicked {
+				c.Unfocus()
+			}
+			typed := func(key fyne.KeyName) {
+				if focused := c.Focused(); focused != nil {
+					focused.TypedKey(&fyne.KeyEvent{Name: key})
+				} else {
+					c.OnTypedKey()(&fyne.KeyEvent{Name: key})
+				}
+			}
+
+			typed(fyne.KeyDown)
+			if faceClicked {
+				c.Unfocus()
+			}
+			typed(fyne.KeySpace)
+			if focused := c.Focused(); focused != nil {
+				focused.TypedRune(' ')
+			}
+
+			if !h.replyShown() || !h.composerFocused() || h.entry.Text != "" {
+				t.Fatalf("expected a reply with an empty composer, got %t and %q", h.replyShown(), h.entry.Text)
 			}
 		})
 	}

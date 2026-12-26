@@ -52,7 +52,10 @@ func TestPopupMenu(t *testing.T) {
 	// The keys pass over what can't be chosen, and stop at the ends.
 	press(open(), fyne.KeyDown, fyne.KeyDown, fyne.KeyDown, fyne.KeyReturn)
 	expect(0, "closed", "last")
-	press(open(), fyne.KeyUp, fyne.KeyUp, fyne.KeyUp, fyne.KeySpace)
+	menu = open()
+	press(menu, fyne.KeyUp, fyne.KeyUp, fyne.KeyUp, fyne.KeySpace)
+	expect(1)
+	menu.TypedRune(' ')
 	expect(0, "closed", "first")
 	press(open(), fyne.KeyEscape)
 	expect(0, "closed")
