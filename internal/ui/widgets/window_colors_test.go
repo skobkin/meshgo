@@ -1,7 +1,9 @@
 package widgets
 
 import (
+	"fmt"
 	"image/color"
+	"math"
 	"testing"
 
 	"fyne.io/fyne/v2"
@@ -68,4 +70,90 @@ func TestWindowColor(t *testing.T) {
 	if got, ok := WindowColor(dark, theme.ColorNameForeground); ok {
 		t.Errorf("expected no color for a name of Fyne's, got %v", got)
 	}
+}
+
+func TestChatAuthorColor(t *testing.T) {
+	app := fynetest.NewApp()
+	t.Cleanup(app.Quit)
+
+	if ChatAuthorColor("!a1b2c3d4") != ChatAuthorColor(" !A1B2C3D4 ") {
+		t.Fatalf("expected the color not to depend on how the ID is written")
+	}
+	used := make(map[fyne.ThemeColorName]bool)
+	for i := range 64 {
+		used[ChatAuthorColor(fmt.Sprintf("!%08x", i))] = true
+	}
+	if len(used) != 4 {
+		t.Fatalf("expected the nodes to share four colors, got %v", used)
+	}
+	for name := range used {
+		if _, ok := WindowColor(theme.DefaultTheme(), name); !ok {
+			t.Fatalf("%s is not a known color", name)
+		}
+	}
+}
+
+// Every text of the chat views must stay readable on what it is drawn on.
+func TestChatTextContrast(t *testing.T) {
+	app := fynetest.NewApp()
+	t.Cleanup(app.Quit)
+
+	author := []fyne.ThemeColorName{ChatColorAuthor1, ChatColorAuthor2, ChatColorAuthor3, ChatColorAuthor4}
+	tones := []fyne.ThemeColorName{WindowColorText, WindowColorMuted, WindowColorAccent, WindowColorGood, WindowColorWarn, WindowColorBad}
+	all := append(append([]fyne.ThemeColorName(nil), tones...), author...)
+	outgoing := append(append([]fyne.ThemeColorName(nil), all...), ChatColorMetaOut)
+	surfaces := map[fyne.ThemeColorName][]fyne.ThemeColorName{
+		ChatColorBackground:   all,
+		ChatColorBubbleIn:     all,
+		ChatColorBubbleOut:    outgoing,
+		ChatColorQuoteIn:      all,
+		ChatColorQuoteOut:     outgoing,
+		ChatColorChip:         all,
+		ChatColorInput:        all,
+		ChatColorNotice:       all,
+		ChatColorTooltip:      all,
+		ChatColorDialog:       all,
+		ChatColorDialogButton: all,
+		WindowColorSelected:   outgoing,
+	}
+	for _, variant := range []struct {
+		name string
+		th   fyne.Theme
+	}{
+		{"dark", backgroundTheme{Theme: theme.DefaultTheme(), background: color.Black}},
+		{"light", backgroundTheme{Theme: theme.DefaultTheme(), background: color.White}},
+	} {
+		for surface, texts := range surfaces {
+			for _, name := range texts {
+				if got := contrast(t, variant.th, name, surface); got < 4.5 {
+					t.Errorf("%s: %s on %s has a contrast of %.2f", variant.name, name, surface, got)
+				}
+			}
+		}
+	}
+}
+
+// contrast is the contrast ratio of two window colors as WCAG defines it.
+func contrast(t *testing.T, th fyne.Theme, first, second fyne.ThemeColorName) float64 {
+	t.Helper()
+	luminance := func(name fyne.ThemeColorName) float64 {
+		value, ok := WindowColor(th, name)
+		if !ok {
+			t.Fatalf("%s is not a known color", name)
+		}
+		r, g, b, _ := value.RGBA()
+		channel := func(v uint32) float64 {
+			c := float64(v) / 0xffff
+			if c <= 0.04045 {
+				return c / 12.92
+			}
+
+			return math.Pow((c+0.055)/1.055, 2.4)
+		}
+
+		return 0.2126*channel(r) + 0.7152*channel(g) + 0.0722*channel(b)
+	}
+	a, b := luminance(first), luminance(second)
+
+	return (max(a, b) + 0.05) / (min(a, b) + 0.05)
 }

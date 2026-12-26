@@ -10,6 +10,9 @@ func TestGlyphSVGEveryGlyphCanBeTinted(t *testing.T) {
 	glyphs := []Glyph{
 		GlyphPlug, GlyphBoard, GlyphPower, GlyphAir, GlyphPin, GlyphThermometer, GlyphWind,
 		GlyphSend, GlyphLogs, GlyphTrace, GlyphExternalLink, GlyphStar, GlyphStarOutline, GlyphChats, GlyphNodeSettings,
+		GlyphChannel, GlyphPerson, GlyphArchive, GlyphSearch, GlyphShare, GlyphInfo, GlyphMore,
+		GlyphReact, GlyphReply, GlyphRadio, GlyphCloud, GlyphCheck, GlyphDoubleCheck, GlyphClock,
+		GlyphWarning, GlyphCopy, GlyphClose, GlyphDown, GlyphBack,
 	}
 	elements := regexp.MustCompile(`<(path|rect|circle) [^>]*>`)
 	files, err := glyphFiles.ReadDir("ui/glyphs")

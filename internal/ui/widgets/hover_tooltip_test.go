@@ -502,3 +502,59 @@ func TestHoverTooltipManagerUpdateKeepsIdleTime(t *testing.T) {
 		t.Fatal("expected an update not to reopen an expired tooltip")
 	}
 }
+
+func TestHoverTooltipManagerShowForArea(t *testing.T) {
+	app := fynetest.NewApp()
+	t.Cleanup(app.Quit)
+
+	layer := container.NewWithoutLayout()
+	manager := NewHoverTooltipManager(layer)
+	owner := widget.NewLabel("timeline")
+	win := app.NewWindow("tooltip")
+	win.SetContent(container.NewStack(owner, layer))
+	win.Resize(fyne.NewSize(400, 300))
+	at := func(x, y float32) fyne.Position {
+		manager.ShowForArea(owner, widget.NewLabel("tip"), fyne.NewPos(x, y), fyne.NewSize(40, 20))
+		if len(layer.Objects) != 1 {
+			t.Fatalf("expected one tooltip, got %d", len(layer.Objects))
+		}
+
+		return layer.Objects[0].Position()
+	}
+
+	first := at(50, 40)
+	if want := fyne.NewPos(50, 60+theme.Padding()); first != want {
+		t.Fatalf("expected the tooltip below the area at %v, got %v", want, first)
+	}
+	// Another area of the same owner moves the tooltip.
+	if second := at(120, 100); second != first.AddXY(70, 60) {
+		t.Fatalf("expected the tooltip to follow the area, got %v", second)
+	}
+	// Without room below it goes above the area, not above the owner.
+	bottom := at(50, 270)
+	if height := layer.Objects[0].Size().Height; bottom.Y != 270-height-theme.Padding() {
+		t.Fatalf("expected the tooltip above the area, got %v", bottom)
+	}
+
+	manager.Hide(owner)
+	if len(layer.Objects) != 0 {
+		t.Fatalf("expected the tooltip to be closed")
+	}
+}
+
+func TestNewTooltipBubble_HasTheFaceOfTheDesign(t *testing.T) {
+	app := fynetest.NewApp()
+	t.Cleanup(app.Quit)
+
+	bubble := NewTooltipBubble(widget.NewLabel("tooltip"))
+
+	background, ok := bubble.Objects[0].(*canvas.Rectangle)
+	if !ok {
+		t.Fatalf("expected a background, got %T", bubble.Objects[0])
+	}
+	fill, _ := WindowColor(app.Settings().Theme(), ChatColorTooltip)
+	border, _ := WindowColor(app.Settings().Theme(), ChatColorTooltipBorder)
+	if background.FillColor != fill || background.StrokeColor != border || background.StrokeWidth != 1 {
+		t.Fatalf("unexpected face: %+v", background)
+	}
+}

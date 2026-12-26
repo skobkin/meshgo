@@ -277,6 +277,8 @@ type HoverTooltipManager struct {
 
 	position tooltipPosition // of the open tooltip
 	pointerX float32         // of ShowAtPointer, relative to the owner
+	areaPos  fyne.Position   // of ShowForArea, relative to the owner
+	areaSize fyne.Size
 
 	// expired is the owner whose tooltip was closed by Expire. It is still hovered.
 	expired fyne.CanvasObject
@@ -327,6 +329,21 @@ func (m *HoverTooltipManager) atPointerPosition(anchorPos fyne.Position, anchorS
 	anchorPos.X += m.pointerX
 
 	return tooltipPopupPosition(anchorPos, anchorSize, popupSize, canvasSize)
+}
+
+// ShowForArea is Show for a part of the owner, given by its bounds relative to
+// it. It suits an owner which finds its parts by position. For another part call
+// it again, and Hide(owner) where there is nothing to tell.
+func (m *HoverTooltipManager) ShowForArea(owner, content fyne.CanvasObject, position fyne.Position, size fyne.Size) {
+	if m == nil {
+		return
+	}
+	m.areaPos, m.areaSize = position, size
+	m.show(owner, content, m.atAreaPosition)
+}
+
+func (m *HoverTooltipManager) atAreaPosition(anchorPos fyne.Position, _, popupSize, canvasSize fyne.Size) fyne.Position {
+	return tooltipPopupPosition(anchorPos.Add(m.areaPos), m.areaSize, popupSize, canvasSize)
 }
 
 // Update replaces the content of the tooltip which is open for the owner. It
@@ -463,6 +480,8 @@ func (m *HoverTooltipManager) Hide(owner fyne.CanvasObject) {
 	m.layer.Refresh()
 }
 
+const tooltipRadius float32 = 8
+
 // NewTooltipBubble creates a tooltip bubble container with styled background for the given content.
 func NewTooltipBubble(content fyne.CanvasObject) *fyne.Container {
 	th, variant := theme.DefaultTheme(), theme.VariantDark
@@ -470,8 +489,11 @@ func NewTooltipBubble(content fyne.CanvasObject) *fyne.Container {
 		th, variant = app.Settings().Theme(), app.Settings().ThemeVariant()
 	}
 
-	bg := canvas.NewRectangle(th.Color(theme.ColorNameOverlayBackground, variant))
-	bg.CornerRadius = theme.Padding()
+	fill, _ := WindowColor(th, ChatColorTooltip)
+	border, _ := WindowColor(th, ChatColorTooltipBorder)
+	bg := canvas.NewRectangle(fill)
+	bg.StrokeColor, bg.StrokeWidth = border, 1
+	bg.CornerRadius = tooltipRadius
 	bg.Shadow = canvas.Shadow{
 		Color:      th.Color(theme.ColorNameShadow, variant),
 		BlurRadius: tooltipShadowBlurRadius,
