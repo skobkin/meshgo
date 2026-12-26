@@ -66,7 +66,7 @@ func chatListItemFor(f chatListFacts) chatListItem {
 	item.At = f.Latest.At
 	item.PreviewText = cmp.Or(compactWhitespace(f.Latest.Body), "(empty)")
 	if f.Latest.Direction == domain.MessageDirectionOut {
-		item.PreviewSender = "You"
+		item.PreviewSender = ownSenderName
 
 		return item
 	}

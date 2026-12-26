@@ -40,7 +40,7 @@ type chatMessageData struct {
 	// SenderID is empty if the message does not record who sent it.
 	SenderID string
 	// SenderName is the resolved name, else the ID. An outgoing message which
-	// does not record its sender has the local node's, else "you".
+	// does not record its sender has "You".
 	SenderName string
 	// Quote is nil if the message is no reply.
 	Quote     *chatQuote
@@ -250,7 +250,7 @@ func (in chatMessageInput) message(
 ) chatMessageData {
 	meta, hasMeta := parsed.meta, parsed.ok
 	data := chatMessageData{Key: newChatRowKey(msg, meta), Message: msg}
-	sender, _, hasSender := messageTextParts(msg, meta, hasMeta, in.NodeName, in.LocalNodeID)
+	sender, _, hasSender := messageTextParts(msg, meta, hasMeta, in.NodeName)
 	if hasSender {
 		data.SenderName = sender
 	}
@@ -325,7 +325,7 @@ func (in chatMessageInput) addReactions(
 		reaction := &out[at].Reactions[index]
 
 		meta, hasMeta := metas[i].meta, metas[i].ok
-		id, name := reactionSenderKeyAndLabel(msg, meta, hasMeta, in.NodeName, in.LocalNodeID)
+		id, name := reactionSenderKeyAndLabel(msg, meta, hasMeta, in.NodeName)
 		own := msg.Direction == domain.MessageDirectionOut || (localID != "" && id == localID)
 		if msg.Direction == domain.MessageDirectionOut {
 			reaction.Attempt = chatReactionAttempt{}

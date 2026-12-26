@@ -100,7 +100,7 @@ func TestBuildChatMessageDataSenderAndMetadata(t *testing.T) {
 	}
 	// Who sent a message which does not record it is not guessed from today's
 	// local node.
-	if mine.Transport != chatTransportNotRecorded || mine.SenderID != "" || mine.SenderName != "Me" || mine.HopsKnown {
+	if mine.Transport != chatTransportNotRecorded || mine.SenderID != "" || mine.SenderName != "You" || mine.HopsKnown {
 		t.Fatalf("unexpected own message: %+v", mine)
 	}
 }
@@ -265,6 +265,52 @@ func TestBuildChatMessageDataReactions(t *testing.T) {
 				t.Fatalf("expected %+v, got %+v", tc.want, got)
 			}
 		})
+	}
+}
+
+// A message from before the sender was recorded may be of another device.
+func TestBuildChatMessageDataNamesNoNodeForUnknownOwnMessages(t *testing.T) {
+	unknown := chatTestReaction("11", "👍", "", domain.MessageStatusSent)
+	in := chatTestInput(
+		chatTestMessage("1", domain.MessageDirectionOut, "mine", messageMeta{}),
+		chatTestMessage("2", domain.MessageDirectionOut, "of Me", messageMeta{From: "!00000001"}),
+		chatTestMessage("3", domain.MessageDirectionIn, "answer", messageMeta{From: "!0000000a"}),
+		chatTestMessage("4", domain.MessageDirectionIn, "answer", messageMeta{From: "!0000000a"}),
+		unknown, chatTestReaction("12", "👍", "!00000001", domain.MessageStatusSent),
+	)
+	in.Messages[2].ReplyToDeviceMessageID = "1"
+	in.Messages[3].ReplyToDeviceMessageID = "2"
+	names := in.NodeName
+	in.NodeName = func(id string) string {
+		if id == "!0000000c" {
+			return "New device"
+		}
+
+		return names(id)
+	}
+	for _, local := range []string{"!00000001", "!0000000c", ""} {
+		in.LocalNodeID = func() string { return local }
+
+		data := buildChatMessageData(in)
+
+		if data[0].SenderName != "You" || data[1].SenderName != "Me" {
+			t.Fatalf("%q: unexpected senders %q and %q", local, data[0].SenderName, data[1].SenderName)
+		}
+		if got := data[2].Quote; got.Sender != "You" || got.SenderID != "" {
+			t.Fatalf("%q: unexpected quote %+v", local, got)
+		}
+		if got := data[3].Quote; got.Sender != "Me" || got.SenderID != "!00000001" {
+			t.Fatalf("%q: unexpected quote %+v", local, got)
+		}
+		reaction := data[0].Reactions[0]
+		want := []chatVoter{{ID: "!00000001", Name: "Me"}, {ID: "you", Name: "You"}}
+		if !reaction.Own || !slices.Equal(reaction.Voters, want) {
+			t.Fatalf("%q: unexpected reaction %+v", local, reaction)
+		}
+		tooltip := chatMessageTooltipTestText(chatMessageTooltipChip(data[0], "👍", false))
+		if tooltip != "👍 2\nMe\nYou\nIncluding you" {
+			t.Fatalf("%q: unexpected tooltip %q", local, tooltip)
+		}
 	}
 }
 

@@ -67,7 +67,6 @@ func reactionSenderKeyAndLabel(
 	meta messageMeta,
 	hasMeta bool,
 	nodeNameByID func(string) string,
-	localNodeID func() string,
 ) (string, string) {
 	if hasMeta {
 		if sender := domain.NormalizeNodeID(meta.From); sender != "" {
@@ -75,13 +74,8 @@ func reactionSenderKeyAndLabel(
 		}
 	}
 	if message.Direction == domain.MessageDirectionOut {
-		if localNodeID != nil {
-			if local := domain.NormalizeNodeID(localNodeID()); local != "" {
-				return local, displaySender(local, nodeNameByID)
-			}
-		}
-
-		return "you", "you"
+		// Kept apart from the voters whose node is known.
+		return "you", ownSenderName
 	}
 
 	return "someone", "someone"

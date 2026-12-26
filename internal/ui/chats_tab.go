@@ -762,7 +762,7 @@ func (t *chatsTab) refreshReplyIndicator() {
 	reply := chatComposerReply{}
 	if original, ok := t.messageByPacket(replyID); ok {
 		if original.outgoing() {
-			reply.Sender = "You"
+			reply.Sender = ownSenderName
 		} else {
 			reply.Sender, reply.SenderID = original.SenderName, original.SenderID
 		}

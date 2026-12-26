@@ -72,8 +72,8 @@ func (n *chatNodeNames) relayNames(relayBytes []uint32) map[uint32]string {
 	return names
 }
 
-// changed reports whether any remembered name, or the local node ID that labels
-// outgoing messages, differs now or a label was given a differing name since the
+// changed reports whether any remembered name, or the local node ID that tells
+// which reactions are ours, differs now or a label was given a differing name since the
 // last call. It remembers the current values.
 func (n *chatNodeNames) changed() bool {
 	changed := n.stale

@@ -243,7 +243,6 @@ func TestMessageTextParts_IncomingWithSender(t *testing.T) {
 
 			return "Alice"
 		},
-		nil,
 	)
 	if sender != "Alice" || body != "hello" || !hasSender {
 		t.Fatalf("unexpected parts: sender=%q body=%q hasSender=%v", sender, body, hasSender)
@@ -327,6 +326,7 @@ func TestChatUnreadByKeyAndMarkRead(t *testing.T) {
 		t.Fatalf("chat ch:1 should be read after markChatRead")
 	}
 }
+
 func TestChatUnreadWithinTheSecondOfAReadMessage(t *testing.T) {
 	at := time.Unix(100, 0)
 	message := func(id string) domain.ChatMessage { return incomingMessage("dm:a", id, "text "+id, at) }
@@ -388,7 +388,6 @@ func TestChatUnreadAfterAMergeWithinASecond(t *testing.T) {
 		t.Fatal("expected the new message to be unread")
 	}
 }
-
 
 func TestMessageStatusTooltipText_Outgoing(t *testing.T) {
 	tests := []struct {

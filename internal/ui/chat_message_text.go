@@ -6,20 +6,19 @@ import (
 	"github.com/skobkin/meshgo/internal/domain"
 )
 
-func messageTextParts(m domain.ChatMessage, meta messageMeta, hasMeta bool, nodeNameByID func(string) string, localNodeID func() string) (sender, body string, hasSender bool) {
+// ownSenderName names the sender of an own message which does not record its node.
+// That may have been another one than today's.
+const ownSenderName = "You"
+
+func messageTextParts(m domain.ChatMessage, meta messageMeta, hasMeta bool, nodeNameByID func(string) string) (sender, body string, hasSender bool) {
 	if m.Direction == domain.MessageDirectionOut {
 		if hasMeta {
 			if localID := domain.NormalizeNodeID(meta.From); localID != "" {
 				return displaySender(localID, nodeNameByID), m.Body, true
 			}
 		}
-		if localNodeID != nil {
-			if localID := domain.NormalizeNodeID(localNodeID()); localID != "" {
-				return displaySender(localID, nodeNameByID), m.Body, true
-			}
-		}
 
-		return "you", m.Body, true
+		return ownSenderName, m.Body, true
 	}
 	if hasMeta {
 		if sender := domain.NormalizeNodeID(meta.From); sender != "" {
