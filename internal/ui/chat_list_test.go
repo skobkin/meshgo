@@ -131,6 +131,7 @@ func chatListTestItems(count int) []chatListItem {
 
 func newChatListFixture(t *testing.T, items []chatListItem, openKey string) *chatListFixture {
 	t.Helper()
+	stopIdleTimersAtEnd(t)
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}

@@ -28,6 +28,7 @@ type chatNoticeFixture struct {
 
 func newChatNoticeFixture(t *testing.T, width float32) *chatNoticeFixture {
 	t.Helper()
+	stopIdleTimersAtEnd(t)
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}

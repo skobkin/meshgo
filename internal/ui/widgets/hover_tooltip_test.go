@@ -333,7 +333,7 @@ func TestHoverTooltipManagerUpdateKeepsIdleTime(t *testing.T) {
 	}
 	manager.Show(owner, widget.NewLabel("tip"))
 	manager.HideWhenIdle(owner)
-	timer, run, bubble := manager.idle, manager.idleRun, layer.Objects[0]
+	run, bubble := manager.idleRun, layer.Objects[0]
 
 	manager.Update(other, widget.NewLabel("tip"))
 	if layer.Objects[0] != bubble {
@@ -343,7 +343,8 @@ func TestHoverTooltipManagerUpdateKeepsIdleTime(t *testing.T) {
 	if layer.Objects[0] == bubble {
 		t.Fatal("expected the open tooltip to be replaced")
 	}
-	if manager.idle != timer || manager.idleRun != run {
+	// Every stop or start of the timer counts a run.
+	if manager.idle == nil || manager.idleRun != run {
 		t.Fatal("expected an update to leave the idle timer alone")
 	}
 

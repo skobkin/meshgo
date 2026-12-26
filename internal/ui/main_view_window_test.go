@@ -415,7 +415,7 @@ func TestMainViewChatsHearTheWindowActivity(t *testing.T) {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 	ui := useQueuedUI(t)
-	app := fynetest.NewTempApp(t)
+	app := fyne.CurrentApp()
 	store := domain.NewChatStore()
 	store.Load(
 		[]domain.Chat{{Key: "channel:0", Title: "General", Type: domain.ChatTypeChannel, UpdatedAt: time.Now()}},

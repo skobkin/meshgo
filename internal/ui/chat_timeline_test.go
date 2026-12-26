@@ -42,6 +42,7 @@ type timelineFixture struct {
 // text, as a message row would be.
 func newTimelineFixture(t *testing.T) *timelineFixture {
 	t.Helper()
+	stopIdleTimersAtEnd(t)
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}

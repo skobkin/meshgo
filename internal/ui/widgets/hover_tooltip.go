@@ -18,6 +18,14 @@ const (
 // TooltipIdleTime is how long HideWhenIdle keeps a tooltip while the pointer rests.
 const TooltipIdleTime = 5 * time.Second
 
+// StartIdleTimer runs done on the UI thread after wait, unless stop is called
+// first. Tests replace it, to keep a timer from outliving them.
+var StartIdleTimer = func(wait time.Duration, done func()) (stop func()) {
+	timer := time.AfterFunc(wait, func() { fyne.Do(done) })
+
+	return func() { timer.Stop() }
+}
+
 // tooltipPosition places a popup next to its anchor, inside the canvas.
 type tooltipPosition func(anchorPos fyne.Position, anchorSize, popupSize, canvasSize fyne.Size) fyne.Position
 
@@ -33,8 +41,8 @@ type HoverTooltipManager struct {
 
 	// expired is the owner whose tooltip was closed by Expire. It is still hovered.
 	expired fyne.CanvasObject
-	idle    *time.Timer
-	idleRun int // tells a stopped timer which has already fired from the current one
+	idle    func() // stops the idle timer, nil if none runs
+	idleRun int    // tells a stopped timer which has already fired from the current one
 }
 
 // NewHoverTooltipManager creates a new HoverTooltipManager with the specified overlay layer.
@@ -174,12 +182,10 @@ func (m *HoverTooltipManager) HideWhenIdle(owner fyne.CanvasObject) {
 	}
 	m.stopIdle()
 	run := m.idleRun
-	m.idle = time.AfterFunc(TooltipIdleTime, func() {
-		fyne.Do(func() {
-			if run == m.idleRun {
-				m.Expire()
-			}
-		})
+	m.idle = StartIdleTimer(TooltipIdleTime, func() {
+		if run == m.idleRun {
+			m.Expire()
+		}
 	})
 }
 
@@ -206,7 +212,7 @@ func (m *HoverTooltipManager) PointerMoved(owner fyne.CanvasObject, show func())
 func (m *HoverTooltipManager) stopIdle() {
 	m.idleRun++
 	if m.idle != nil {
-		m.idle.Stop()
+		m.idle()
 		m.idle = nil
 	}
 }

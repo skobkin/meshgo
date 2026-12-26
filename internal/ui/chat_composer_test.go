@@ -33,6 +33,7 @@ type chatComposerFixture struct {
 
 func newChatComposerFixture(t *testing.T, width float32) *chatComposerFixture {
 	t.Helper()
+	stopIdleTimersAtEnd(t)
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}

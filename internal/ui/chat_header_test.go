@@ -73,6 +73,7 @@ type chatHeaderFixture struct {
 
 func newChatHeaderFixture(t *testing.T) *chatHeaderFixture {
 	t.Helper()
+	stopIdleTimersAtEnd(t)
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}

@@ -27,6 +27,7 @@ type chatButtonFixture struct {
 
 func newChatButtonFixture(t *testing.T, look chatButtonLook) *chatButtonFixture {
 	t.Helper()
+	stopIdleTimersAtEnd(t)
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}

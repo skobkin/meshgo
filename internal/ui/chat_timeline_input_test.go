@@ -137,6 +137,7 @@ func (r *chatTimelineRig) events() chatTimelineEvents {
 
 func newChatTimelineRig(t *testing.T) *chatTimelineRig {
 	t.Helper()
+	stopIdleTimersAtEnd(t)
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}

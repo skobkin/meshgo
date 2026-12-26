@@ -9,6 +9,8 @@ import (
 	fynetest "fyne.io/fyne/v2/test"
 
 	"github.com/skobkin/meshgo/internal/domain"
+
+	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
 // uiQueue holds UI callbacks until the test goroutine runs them. The Fyne test
@@ -136,8 +138,38 @@ func (a queuedUIApp) Driver() fyne.Driver {
 	return a.driver
 }
 
+// appReplaced reports that fyne.Do runs inline again, which it does with another
+// app. A wrapper around the queued app still posts.
+func (q *uiQueue) appReplaced() bool {
+	ran := false
+	fyne.Do(func() { ran = true })
+
+	return ran
+}
+
+// stopIdleTimersAtEnd keeps the tooltip timers which a test starts from firing
+// in a later one.
+func stopIdleTimersAtEnd(t *testing.T) {
+	t.Helper()
+	previous := widgets.StartIdleTimer
+	var stops []func()
+	widgets.StartIdleTimer = func(wait time.Duration, done func()) func() {
+		stop := previous(wait, done)
+		stops = append(stops, stop)
+
+		return stop
+	}
+	t.Cleanup(func() {
+		for _, stop := range stops {
+			stop()
+		}
+		widgets.StartIdleTimer = previous
+	})
+}
+
 // useQueuedUI routes fyne.Do and node store callbacks into the returned queue.
-// Node store listeners keep posting there after the test has ended.
+// Node store listeners keep posting there after the test has ended. The test
+// must keep the app: with another one fyne.Do runs inline again.
 func useQueuedUI(t *testing.T) *uiQueue {
 	t.Helper()
 	previousApp := fyne.CurrentApp()
@@ -146,7 +178,11 @@ func useQueuedUI(t *testing.T) *uiQueue {
 	queue := &uiQueue{}
 	fyne.SetCurrentApp(queuedUIApp{App: base, driver: queuedUIDriver{Driver: base.Driver(), queue: queue}})
 	scheduleOnUI = queue.post
+	stopIdleTimersAtEnd(t)
 	t.Cleanup(func() {
+		if queue.appReplaced() {
+			t.Error("the app was replaced after useQueuedUI, so fyne.Do ran inline")
+		}
 		queue.settle(t)
 		scheduleOnUI = previousSchedule
 		fyne.SetCurrentApp(previousApp)
@@ -162,5 +198,42 @@ func drainChatChanges(store *domain.ChatStore) {
 	select {
 	case <-store.Changes():
 	default:
+	}
+}
+
+func TestUIQueueNoticesAReplacedApp(t *testing.T) {
+	queue := useQueuedUI(t)
+	if queue.appReplaced() {
+		t.Fatal("expected the queued app")
+	}
+	queued := fyne.CurrentApp()
+	defer fyne.SetCurrentApp(queued)
+
+	fyne.SetCurrentApp(fynetest.NewApp())
+
+	if !queue.appReplaced() {
+		t.Fatal("expected the other app to be noticed")
+	}
+}
+
+func TestStopIdleTimersAtEnd(t *testing.T) {
+	previous := widgets.StartIdleTimer
+	defer func() { widgets.StartIdleTimer = previous }()
+	started, stopped := 0, 0
+	widgets.StartIdleTimer = func(time.Duration, func()) func() {
+		started++
+
+		return func() { stopped++ }
+	}
+
+	t.Run("starts two", func(t *testing.T) {
+		stopIdleTimersAtEnd(t)
+		for range 2 {
+			widgets.StartIdleTimer(time.Hour, func() {})
+		}
+	})
+
+	if started != 2 || stopped != 2 {
+		t.Fatalf("expected both stopped, got %d of %d", stopped, started)
 	}
 }

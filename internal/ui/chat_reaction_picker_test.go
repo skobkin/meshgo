@@ -23,6 +23,7 @@ type chatReactionPickerFixture struct {
 
 func newChatReactionPickerFixture(t *testing.T, size fyne.Size) *chatReactionPickerFixture {
 	t.Helper()
+	stopIdleTimersAtEnd(t)
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
