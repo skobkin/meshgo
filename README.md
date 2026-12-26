@@ -49,55 +49,55 @@ Packagers: build with `-tags no_selfupdate` to remove the self-update code; the 
 
 ## Screenshots
 
-![chat view](docs/screenshot_chat.png)
+![chat view](docs/screenshot_chat.webp)
 
 <details>
 <summary>Chat view</summary>
 
-![hop tooltip](docs/screenshot_chat_hop_tooltip.png)
+![hop tooltip](docs/screenshot_chat_hop_tooltip.webp)
 
-![delivery indicator](docs/screenshot_chat_delivery_indicator.png)
+![delivery indicator](docs/screenshot_chat_delivery_indicator.webp)
 
 </details>
 
 <details>
 <summary>Node list</summary>
 
-![nodes view](docs/screenshot_nodes.png)
+![nodes view](docs/screenshot_nodes.webp)
 
-![node overview](docs/screenshot_node_overview.png)
+![node overview](docs/screenshot_node_overview.webp)
 
-![nodes traceroute](docs/screenshot_traceroute.png)
+![nodes traceroute](docs/screenshot_traceroute.webp)
 
 </details>
 <details>
 <summary>Map view</summary>
 
-![map view](docs/screenshot_map.png)
+![map view](docs/screenshot_map.webp)
 
-![map tile loading status](docs/screenshot_map_loading_indicator.png)
+![map tile loading status](docs/screenshot_map_loading_indicator.webp)
 
 </details>
 <details>
 <summary>Node settings</summary>
 
-![node user settings](docs/screenshot_node_settings_device.png)
+![node user settings](docs/screenshot_node_settings_device.webp)
 
-![channel settings](docs/screenshot_node_settings_channels.png)
+![channel settings](docs/screenshot_node_settings_channels.webp)
 
-![channel settings](docs/screenshot_node_settings_channels_edit.png)
+![channel settings](docs/screenshot_node_settings_channels_edit.webp)
 
 </details>
 <details>
 <summary>App settings</summary>
 
-![app settings](docs/screenshot_app_settings.png)
+![app settings](docs/screenshot_app_settings.webp)
 
 </details>
 <details>
 <summary>Update dialog</summary>
 
-![update dialog](docs/screenshot_update_dialog.png)
+![update dialog](docs/screenshot_update_dialog.webp)
 
 </details>
 
