@@ -13,16 +13,17 @@ import (
 // tracked in a separate issue. See https://github.com/skobkin/meshgo/issues/51
 // for the original discussion.
 var defaultReactionEmojis = []string{
-	"😀",    // smile / acknowledge
-	"😂",    // joy / funny
-	"😢",    // sad / sympathy
-	"😡",    // angry / disagree-strong
-	"❤️",   // love / strong agree
-	"👍",    // agree
-	"👎",    // disagree
-	"🔥",    // hot / important
-	"🫡",    // salute / formal acknowledge
-	"🤷‍♂️", // shrug / idk
+	"😀",  // smile / acknowledge
+	"😂",  // joy / funny
+	"😢",  // sad / sympathy
+	"😡",  // angry / disagree-strong
+	"❤️", // love / strong agree
+	"👍",  // agree
+	"👎",  // disagree
+	"🔥",  // hot / important
+	"🫡",  // salute / formal acknowledge
+	// Without a gender sign: the emoji font has no picture of 🤷‍♂️ or 🤷‍♀️.
+	"🤷", // shrug / idk
 }
 
 // reactionPickerPosition keeps the picker inside the canvas, because Fyne pop-ups

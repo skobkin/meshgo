@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	chatReactionPickerCell float32 = 36
+	chatReactionPickerGap float32 = 7 // between two emojis
 	// The focus mark reaches out of its cell and would be cut off at the edge.
 	chatReactionPickerEdge      float32 = 2
 	chatReactionPickerEmojiSize float32 = 5 // next to the theme's text size
@@ -67,7 +67,7 @@ func newChatReactionPickerGrid(fyneCanvas fyne.Canvas, closePicker func(), choos
 	g := &chatReactionPickerGrid{canvas: fyneCanvas}
 	size := fyne.CurrentApp().Settings().Theme().Size(theme.SizeNameText) + chatReactionPickerEmojiSize
 	for i, emoji := range defaultReactionEmojis {
-		look := chatButtonLook{TextSize: size, Size: fyne.NewSquareSize(chatReactionPickerCell)}
+		look := chatButtonLook{TextSize: size, Size: fyne.NewSquareSize(size + chatReactionPickerGap)}
 		picture := &canvas.Image{FillMode: canvas.ImageFillContain}
 		if resource := chatEmojiResource(emoji); resource != nil {
 			picture.Resource = resource
@@ -114,14 +114,10 @@ func (g *chatReactionPickerGrid) pictureSize() float32 {
 	return g.Theme().Size(theme.SizeNameText) + chatReactionPickerEmojiSize
 }
 
-// cell is the size of one emoji, which the text size may have made wider.
+// cell is the size of one emoji with its share of the gaps. An emoji drawn as
+// text asks for more, which would move all of them apart; it is centered instead.
 func (g *chatReactionPickerGrid) cell() fyne.Size {
-	size := fyne.NewSquareSize(chatReactionPickerCell)
-	for _, cell := range g.cells {
-		size = size.Max(cell.MinSize())
-	}
-
-	return size
+	return fyne.NewSquareSize(g.pictureSize() + chatReactionPickerGap)
 }
 
 func (g *chatReactionPickerGrid) columns() int {

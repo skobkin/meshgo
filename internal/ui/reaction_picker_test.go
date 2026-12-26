@@ -11,7 +11,7 @@ func TestDefaultReactionEmojis_ListContract(t *testing.T) {
 	// The picker exposes a curated 10-emoji strip; the exact set is
 	// part of the UI contract, not just a stylistic choice. Locking the
 	// count and the two emoji swaps requested in the issue thread
-	// (🫡 replaces ✨, 🤷‍♂️ replaces ❓) prevents accidental drift.
+	// (🫡 replaces ✨, 🤷 replaces ❓) prevents accidental drift.
 	if got, want := len(defaultReactionEmojis), 10; got != want {
 		t.Fatalf("expected %d emojis, got %d (%v)", want, got, defaultReactionEmojis)
 	}
@@ -27,7 +27,7 @@ func TestDefaultReactionEmojis_ListContract(t *testing.T) {
 		seen[emoji] = struct{}{}
 	}
 
-	for _, must := range []string{"🫡", "🤷‍♂️"} {
+	for _, must := range []string{"🫡", "🤷"} {
 		if _, ok := seen[must]; !ok {
 			t.Fatalf("expected defaultReactionEmojis to include %q", must)
 		}

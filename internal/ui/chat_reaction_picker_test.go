@@ -253,7 +253,7 @@ func TestChatReactionPickerEmojiSitsInItsCell(t *testing.T) {
 	_, grid := f.picker(t)
 	img := f.window.Canvas().Capture()
 	for i, cell := range grid.cells {
-		// The fallback font of the test painter lacks these two.
+		// The fallback font of the test painter lacks this one.
 		if chatEmojiResource(defaultReactionEmojis[i]) == nil {
 			continue
 		}
@@ -298,7 +298,7 @@ func TestChatReactionPickerDrawsPictures(t *testing.T) {
 			t.Errorf("label %q", got)
 		}
 	}
-	if pictures < 8 {
+	if pictures < 9 {
 		t.Fatalf("%d pictures", pictures)
 	}
 	// A click on the picture is one on its cell.
