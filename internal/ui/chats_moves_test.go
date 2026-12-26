@@ -3,7 +3,7 @@ package ui
 import (
 	"errors"
 	"fmt"
-	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -557,41 +557,41 @@ func TestFollowOpenChat(t *testing.T) {
 }
 
 func TestFollowReadMarks(t *testing.T) {
-	older, newer := time.Unix(100, 0), time.Unix(200, 0)
+	older, newer := chatReadMark{at: time.Unix(100, 0)}, chatReadMark{at: time.Unix(200, 0)}
 	tests := []struct {
 		name   string
-		read   map[string]time.Time
+		read   map[string]chatReadMark
 		unread map[string]bool
 		moves  map[string]string
-		want   map[string]time.Time
+		want   map[string]chatReadMark
 	}{
 		{
 			name:   "swap",
-			read:   map[string]time.Time{"a": older, "b": newer},
+			read:   map[string]chatReadMark{"a": older, "b": newer},
 			unread: map[string]bool{"a": false, "b": false},
 			moves:  map[string]string{"a": "b", "b": "a"},
-			want:   map[string]time.Time{"a": newer, "b": older},
+			want:   map[string]chatReadMark{"a": newer, "b": older},
 		},
 		{
 			name:   "merge of read chats",
-			read:   map[string]time.Time{"a": older, "b": newer},
+			read:   map[string]chatReadMark{"a": older, "b": newer},
 			unread: map[string]bool{"a": false, "b": false},
 			moves:  map[string]string{"a": "b"},
-			want:   map[string]time.Time{"b": newer},
+			want:   map[string]chatReadMark{"b": newer},
 		},
 		{
 			name:   "merge keeps what is unread",
-			read:   map[string]time.Time{"a": older, "b": newer},
+			read:   map[string]chatReadMark{"a": older, "b": newer},
 			unread: map[string]bool{"a": true, "b": false},
 			moves:  map[string]string{"a": "b"},
-			want:   map[string]time.Time{"b": older},
+			want:   map[string]chatReadMark{"b": older},
 		},
 		{
 			name:   "merge of unread chats",
-			read:   map[string]time.Time{"a": newer, "b": older},
+			read:   map[string]chatReadMark{"a": newer, "b": older},
 			unread: map[string]bool{"a": true, "b": true},
 			moves:  map[string]string{"a": "b"},
-			want:   map[string]time.Time{"b": older},
+			want:   map[string]chatReadMark{"b": older},
 		},
 	}
 	for _, tc := range tests {
@@ -599,7 +599,7 @@ func TestFollowReadMarks(t *testing.T) {
 			// Map order is random, and the result must not depend on it.
 			for range 20 {
 				got := followReadMarks(tc.read, tc.unread, tc.moves)
-				if !maps.Equal(got, tc.want) {
+				if !reflect.DeepEqual(got, tc.want) {
 					t.Fatalf("expected %v, got %v", tc.want, got)
 				}
 			}

@@ -73,7 +73,7 @@ type chatsTab struct {
 	moves         map[string]string
 	drawnItems    []chatListItem
 	selectedKey   string
-	readUpToByKey map[string]time.Time
+	readUpToByKey map[string]chatReadMark
 	unreadByKey   map[string]bool
 	// messages are those of the open chat, without reactions, which they carry.
 	messages []chatMessageData

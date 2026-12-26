@@ -145,32 +145,40 @@ func TestChatsTabMarksReadOnlyWhatCanBeSeen(t *testing.T) {
 			show: func(_ *testing.T, h *movesTestTab, _ *lifecycleSpy, _ *timers) { h.press(fyne.KeyEscape) },
 		},
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+	check := func(name string, sameSecond bool, hide, show func(*testing.T, *movesTestTab, *lifecycleSpy, *timers)) {
+		t.Run(fmt.Sprintf("%s, same second %v", name, sameSecond), func(t *testing.T) {
 			spy := &lifecycleSpy{}
 			activity := newWindowActivity(&lifecycleAppSpy{lifecycle: spy}, false)
 			h := newMovesTestTab(t, movesTabOptions{activity: activity})
 			h.t = t
 			h.fillHistory(t)
 			held := holdTimers(h)
-			tc.hide(t, h, spy, held)
+			hide(t, h, spy, held)
 
-			h.add(t, incomingMessage("channel:0", "news", "news", time.Now().Add(time.Hour)))
+			at := time.Now().Add(time.Hour)
+			if sameSecond {
+				at = h.parts().messages[len(h.parts().messages)-1].Message.At
+			}
+			h.add(t, incomingMessage("channel:0", "news", "news", at))
 			if !h.parts().unreadByKey["channel:0"] {
 				t.Fatal("expected the new message to be unread")
 			}
 			// Only what covers the chat needs to be looked after.
-			if waits := len(held.waiting) > 0; waits != (tc.name == "dialog of another part" ||
-				tc.name == "message menu" || tc.name == "reaction picker" || tc.name == "packet details") {
+			if waits := len(held.waiting) > 0; waits != (name == "dialog of another part" ||
+				name == "message menu" || name == "reaction picker" || name == "packet details") {
 				t.Fatalf("unexpected timer: %v", waits)
 			}
 
-			tc.show(t, h, spy, held)
+			show(t, h, spy, held)
 
 			if h.unread(t, "Alpha") {
 				t.Fatal("expected the message to be read once it can be seen")
 			}
 		})
+	}
+	for _, tc := range tests {
+		check(tc.name, false, tc.hide, tc.show)
+		check(tc.name, true, tc.hide, tc.show)
 	}
 }
 

@@ -268,7 +268,7 @@ func TestChatIndexByKey(t *testing.T) {
 	}
 }
 
-func TestLatestIncomingAt(t *testing.T) {
+func TestChatReadMarkOf(t *testing.T) {
 	base := time.Date(2026, 2, 11, 12, 0, 0, 0, time.UTC)
 	messages := []domain.ChatMessage{
 		{Direction: domain.MessageDirectionOut, At: base.Add(1 * time.Minute)},
@@ -276,10 +276,10 @@ func TestLatestIncomingAt(t *testing.T) {
 		{Direction: domain.MessageDirectionIn, At: base.Add(5 * time.Minute)},
 	}
 
-	got := latestIncomingAt(messages)
+	got := chatReadMarkOf(messages)
 	want := base.Add(5 * time.Minute)
-	if !got.Equal(want) {
-		t.Fatalf("unexpected latest incoming time: got %v want %v", got, want)
+	if !got.at.Equal(want) || len(got.latest) != 1 {
+		t.Fatalf("unexpected read mark: got %+v want %v", got, want)
 	}
 }
 
@@ -327,6 +327,68 @@ func TestChatUnreadByKeyAndMarkRead(t *testing.T) {
 		t.Fatalf("chat ch:1 should be read after markChatRead")
 	}
 }
+func TestChatUnreadWithinTheSecondOfAReadMessage(t *testing.T) {
+	at := time.Unix(100, 0)
+	message := func(id string) domain.ChatMessage { return incomingMessage("dm:a", id, "text "+id, at) }
+	store := domain.NewChatStore()
+	store.AppendMessage(message("1"))
+	chats := store.ChatListSorted()
+	read := initialReadIncomingByChat(store, chats)
+	unread := func() bool { return chatUnreadByKey(store, chats, read)["dm:a"] }
+	if unread() {
+		t.Fatal("expected the chat to start as read")
+	}
+
+	store.UpdateMessageStatusByDeviceID("1", domain.MessageStatusFailed, "reason")
+	store.AppendMessage(domain.ChatMessage{ChatKey: "dm:a", DeviceMessageID: "9", Direction: domain.MessageDirectionOut, At: at})
+	store.UpdateMessageStatusByDeviceID("9", domain.MessageStatusAcked, "")
+	// The same packet again, heard later.
+	again := message("1")
+	again.At = at.Add(time.Second)
+	store.AppendMessage(again)
+	if unread() {
+		t.Fatal("expected no new message")
+	}
+
+	markChatRead(store, read, "dm:a")
+	for _, id := range []string{"2", "3"} {
+		next := message(id)
+		next.At = again.At
+		store.AppendMessage(next)
+		if !unread() {
+			t.Fatalf("expected message %s to be unread", id)
+		}
+		markChatRead(store, read, "dm:a")
+		if unread() {
+			t.Fatalf("expected message %s to be read", id)
+		}
+	}
+}
+
+// Read chats which become one stay read, and what comes within the same second
+// is new.
+func TestChatUnreadAfterAMergeWithinASecond(t *testing.T) {
+	at := time.Unix(100, 0)
+	store := domain.NewChatStore()
+	store.AppendMessage(incomingMessage("channel:0", "1", "one", at))
+	store.AppendMessage(incomingMessage("channel:1", "2", "two", at))
+	read := initialReadIncomingByChat(store, store.ChatListSorted())
+	unread := map[string]bool{"channel:0": false, "channel:1": false}
+	store.ApplyChannelPlan(domain.ChannelPlan{Moves: []domain.ChatKeyMove{{From: "channel:1", To: "channel:0"}}})
+
+	read = followReadMarks(read, unread, map[string]string{"channel:1": "channel:0"})
+
+	if chatUnreadByKey(store, store.ChatListSorted(), read)["channel:0"] {
+		t.Fatal("expected the merged chat to be read")
+	}
+	store.AppendMessage(domain.ChatMessage{
+		ChatKey: "channel:0", ChatRevision: 1, DeviceMessageID: "3", Direction: domain.MessageDirectionIn, Body: "three", At: at,
+	})
+	if !chatUnreadByKey(store, store.ChatListSorted(), read)["channel:0"] {
+		t.Fatal("expected the new message to be unread")
+	}
+}
+
 
 func TestMessageStatusTooltipText_Outgoing(t *testing.T) {
 	tests := []struct {

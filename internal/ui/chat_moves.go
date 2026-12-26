@@ -2,7 +2,7 @@ package ui
 
 import (
 	"maps"
-	"time"
+	"slices"
 
 	"github.com/skobkin/meshgo/internal/domain"
 )
@@ -80,17 +80,24 @@ func chatsTabMoves(
 
 // followReadMarks moves the read marks with their chats. unread tells which of the
 // old chats had unread messages, so that merged chats do not lose them.
-func followReadMarks(read map[string]time.Time, unread map[string]bool, moves map[string]string) map[string]time.Time {
-	out := make(map[string]time.Time, len(unread))
+func followReadMarks(read map[string]chatReadMark, unread map[string]bool, moves map[string]string) map[string]chatReadMark {
+	out := make(map[string]chatReadMark, len(unread))
 	outUnread := make(map[string]bool, len(unread))
 	for key, keyUnread := range unread {
-		to, at := followKey(moves, key), read[key]
+		to, mark := followKey(moves, key), read[key]
 		current, seen := out[to]
+		// What was read of the same second in either chat stays read.
+		if seen && mark.at.Equal(current.at) {
+			current.latest = slices.Concat(current.latest, mark.latest)
+			out[to], outUnread[to] = current, outUnread[to] || keyUnread
+
+			continue
+		}
 		// Among unread chats the older mark keeps all of them unread, among read
 		// ones the newer mark covers all that was read.
 		if !seen || (keyUnread && !outUnread[to]) ||
-			(keyUnread == outUnread[to] && keyUnread == at.Before(current)) {
-			out[to], outUnread[to] = at, keyUnread
+			(keyUnread == outUnread[to] && keyUnread == mark.at.Before(current.at)) {
+			out[to], outUnread[to] = mark, keyUnread
 		}
 	}
 
