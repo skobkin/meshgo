@@ -76,6 +76,8 @@ type Service struct {
 	// refresh asks the current connection for a full config.
 	refresh chan struct{}
 
+	nodeNumbers nodeNumbers
+
 	ackTrackMu sync.Mutex
 	ackTrack   map[string]ackTrackState
 }
@@ -109,6 +111,7 @@ func NewService(logger *slog.Logger, b bus.MessageBus, tr transport.Transport, c
 // RequestFullConfig asks a connected node for everything without waiting. Call
 // it after changing something which only a full download shows.
 func (s *Service) RequestFullConfig() {
+	s.nodeNumbers.takeStale()
 	s.download.requireFull()
 	select {
 	case s.refresh <- struct{}{}:
@@ -289,6 +292,8 @@ func (s *Service) runTransport(ctx context.Context) {
 		err := s.runReader(ctx)
 		cancelConn()
 		s.newEpoch()
+		// Before the status, so that no one learns of the next connection first.
+		s.nodeNumbers.forget()
 		_ = s.transport.Close()
 		dropped := s.connStatus(busmsg.ConnectionStateReconnecting, err)
 		silent = busmsg.ConnectionStatus{}
@@ -406,6 +411,7 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 	if decoded.Rebooted {
 		// The node sends nothing after a reboot until it is asked.
 		s.logger.Info("node has rebooted, asking it for data")
+		s.nodeNumbers.rebooted()
 		s.newEpoch()
 		s.announceDownload()
 		s.download.expect()
@@ -420,7 +426,19 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 		}
 		decoded.TextMessage.ChatRevision = s.channels.revision.Load()
 	}
+	if decoded.LocalNode != nil {
+		decoded.LocalNode.PreviousNum = s.nodeNumbers.note(decoded.LocalNode.NodeNum)
+	}
 	s.bus.Publish(bus.TopicRadioFrom, decoded)
+	// Before the statuses, so that a save learns of a new number or a warning
+	// no later than of the answer which follows it.
+	if decoded.LocalNode != nil {
+		s.bus.Publish(bus.TopicLocalNode, *decoded.LocalNode)
+	}
+	if notification := decoded.ClientNotification; notification != nil {
+		s.logger.Debug("notification from the node", "level", notification.Level, "message", notification.Message)
+		s.bus.Publish(bus.TopicClientNotification, *notification)
+	}
 
 	if decoded.NodeCoreUpdate != nil {
 		s.bus.Publish(bus.TopicNodeCore, *decoded.NodeCoreUpdate)

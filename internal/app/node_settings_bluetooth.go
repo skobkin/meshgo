@@ -27,13 +27,10 @@ func (s *NodeSettingsService) LoadBluetoothSettings(ctx context.Context, target 
 }
 
 func (s *NodeSettingsService) SaveBluetoothSettings(ctx context.Context, target NodeSettingsTarget, settings NodeBluetoothSettings) error {
-	return s.saveConfig(ctx, target, "set_config.bluetooth", &generated.Config{
-		PayloadVariant: &generated.Config_Bluetooth{
-			Bluetooth: &generated.Config_BluetoothConfig{
-				Enabled:  settings.Enabled,
-				Mode:     generated.Config_BluetoothConfig_PairingMode(settings.Mode),
-				FixedPin: settings.FixedPIN,
-			},
-		},
-	})
+	return updateConfig(ctx, s, target, "set_config.bluetooth", generated.AdminMessage_BLUETOOTH_CONFIG,
+		(*generated.Config).GetBluetooth, func(bluetooth *generated.Config_BluetoothConfig) {
+			bluetooth.Enabled = settings.Enabled
+			bluetooth.Mode = generated.Config_BluetoothConfig_PairingMode(settings.Mode)
+			bluetooth.FixedPin = settings.FixedPIN
+		})
 }

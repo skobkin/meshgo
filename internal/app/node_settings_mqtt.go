@@ -41,25 +41,26 @@ func (s *NodeSettingsService) LoadMQTTSettings(ctx context.Context, target NodeS
 }
 
 func (s *NodeSettingsService) SaveMQTTSettings(ctx context.Context, target NodeSettingsTarget, settings NodeMQTTSettings) error {
-	return s.saveModuleConfig(ctx, target, "set_module_config.mqtt", &generated.ModuleConfig{
-		PayloadVariant: &generated.ModuleConfig_Mqtt{
-			Mqtt: &generated.ModuleConfig_MQTTConfig{
-				Enabled:              settings.Enabled,
-				Address:              settings.Address,
-				Username:             settings.Username,
-				Password:             settings.Password,
-				EncryptionEnabled:    settings.EncryptionEnabled,
-				JsonEnabled:          settings.JSONEnabled, //nolint:staticcheck // Preserve legacy settings from older firmware.
-				TlsEnabled:           settings.TLSEnabled,
-				Root:                 settings.Root,
-				ProxyToClientEnabled: settings.ProxyToClientEnabled,
-				MapReportingEnabled:  settings.MapReportingEnabled,
-				MapReportSettings: &generated.ModuleConfig_MapReportSettings{
-					PublishIntervalSecs:  settings.MapReportPublishIntervalSecs,
-					PositionPrecision:    settings.MapReportPositionPrecision,
-					ShouldReportLocation: settings.MapReportShouldReportLocation,
-				},
-			},
-		},
-	})
+	return updateModuleConfig(ctx, s, target, "set_module_config.mqtt", generated.AdminMessage_MQTT_CONFIG,
+		(*generated.ModuleConfig).GetMqtt, func(mqtt *generated.ModuleConfig_MQTTConfig) {
+			mqtt.Enabled = settings.Enabled
+			mqtt.Address = settings.Address
+			mqtt.Username = settings.Username
+			mqtt.Password = settings.Password
+			mqtt.EncryptionEnabled = settings.EncryptionEnabled
+			mqtt.JsonEnabled = settings.JSONEnabled //nolint:staticcheck // Preserve legacy settings from older firmware.
+			mqtt.TlsEnabled = settings.TLSEnabled
+			mqtt.Root = settings.Root
+			mqtt.ProxyToClientEnabled = settings.ProxyToClientEnabled
+			mqtt.MapReportingEnabled = settings.MapReportingEnabled
+			if mqtt.MapReportSettings == nil && (settings.MapReportPublishIntervalSecs != 0 ||
+				settings.MapReportPositionPrecision != 0 || settings.MapReportShouldReportLocation) {
+				mqtt.MapReportSettings = &generated.ModuleConfig_MapReportSettings{}
+			}
+			if report := mqtt.MapReportSettings; report != nil {
+				report.PublishIntervalSecs = settings.MapReportPublishIntervalSecs
+				report.PositionPrecision = settings.MapReportPositionPrecision
+				report.ShouldReportLocation = settings.MapReportShouldReportLocation
+			}
+		})
 }

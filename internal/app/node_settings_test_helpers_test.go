@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"testing"
 
+	"google.golang.org/protobuf/reflect/protoreflect"
+
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
@@ -78,4 +80,44 @@ func contextWithTimeout(t *testing.T) (context.Context, context.CancelFunc) {
 	t.Helper()
 
 	return context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
+}
+
+// answeringReads answers the reads which a save makes with empty sections, and
+// leaves every other message to next.
+func answeringReads[B bus.MessageBus](messageBus *B, next stubAdminSender) stubAdminSender {
+	var reads uint32
+
+	return stubAdminSender{send: func(to, channel uint32, wantResponse bool, payload *generated.AdminMessage) (string, error) {
+		reply := emptySectionReply(payload)
+		if reply == nil {
+			return next.send(to, channel, wantResponse, payload)
+		}
+		reads++
+		id := 900000 + reads
+		publishAdminReply(*messageBus, to, id, reply)
+
+		return stringFromUint32(id), nil
+	}}
+}
+
+// emptySectionReply returns nil if the message doesn't ask for a section.
+func emptySectionReply(payload *generated.AdminMessage) *generated.AdminMessage {
+	switch request := payload.GetPayloadVariant().(type) {
+	case *generated.AdminMessage_GetOwnerRequest:
+		return &generated.AdminMessage{PayloadVariant: &generated.AdminMessage_GetOwnerResponse{GetOwnerResponse: &generated.User{}}}
+	case *generated.AdminMessage_GetConfigRequest:
+		config := &generated.Config{}
+		field := config.ProtoReflect().Descriptor().Oneofs().Get(0).Fields().ByNumber(protoreflect.FieldNumber(request.GetConfigRequest) + 1)
+		config.ProtoReflect().Mutable(field)
+
+		return &generated.AdminMessage{PayloadVariant: &generated.AdminMessage_GetConfigResponse{GetConfigResponse: config}}
+	case *generated.AdminMessage_GetModuleConfigRequest:
+		config := &generated.ModuleConfig{}
+		field := config.ProtoReflect().Descriptor().Oneofs().Get(0).Fields().ByNumber(protoreflect.FieldNumber(request.GetModuleConfigRequest) + 1)
+		config.ProtoReflect().Mutable(field)
+
+		return &generated.AdminMessage{PayloadVariant: &generated.AdminMessage_GetModuleConfigResponse{GetModuleConfigResponse: config}}
+	default:
+		return nil
+	}
 }

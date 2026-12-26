@@ -160,11 +160,11 @@ func (s *NodeSettingsService) ExportProfile(ctx context.Context, target NodeSett
 	if err != nil {
 		return nil, err
 	}
-	ringtone, err := s.LoadRingtone(ctx, target)
+	ringtone, err := optionalAdminString(s.LoadRingtone(ctx, target))
 	if err != nil {
 		return nil, err
 	}
-	cannedMessages, err := s.LoadCannedMessages(ctx, target)
+	cannedMessages, err := optionalAdminString(s.LoadCannedMessages(ctx, target))
 	if err != nil {
 		return nil, err
 	}
@@ -203,8 +203,8 @@ func (s *NodeSettingsService) ExportProfile(ctx context.Context, target NodeSett
 			Paxcounter:           cloneProtoMessage(paxcounterCfg.GetPaxcounter()),
 			Statusmessage:        cloneProtoMessage(statusMessageCfg.GetStatusmessage()),
 		},
-		Ringtone:       strPtr(ringtone),
-		CannedMessages: strPtr(cannedMessages),
+		Ringtone:       ringtone,
+		CannedMessages: cannedMessages,
 	}
 	if channelURL != "" {
 		profile.ChannelUrl = strPtr(channelURL)
@@ -241,18 +241,31 @@ func (s *NodeSettingsService) ImportProfile(
 		}
 	}
 
-	// Also after a failure: the channels sent until then may have changed. A LoRa
-	// config counts, because its modem preset names the unnamed channels.
-	channelsChanged := false
-	defer func() {
-		if channelsChanged {
-			s.reloadChannels()
-		}
-	}()
+	// The LoRa config which will be written, if any.
+	lora := profile.GetConfig().GetLora()
+	if channelSet.GetLoraConfig() != nil {
+		lora = channelSet.GetLoraConfig()
+	}
+	// newRegion is set when the import changes the region.
+	var newRegion generated.Config_LoRaConfig_RegionCode
+	var read func(context.Context, *nodeLink) error
+	if lora != nil {
+		read = func(readCtx context.Context, node *nodeLink) error {
+			current, err := s.readConfig(readCtx, node, generated.AdminMessage_LORA_CONFIG, "get_config.lora before install_profile")
+			if err != nil {
+				return fmt.Errorf("read current settings: %w", err)
+			}
+			if current.GetLora().GetRegion() != lora.GetRegion() {
+				newRegion = lora.GetRegion()
+			}
 
-	err := s.runEditSettingsWriteWithTimeout(ctx, target, "install_profile", nodeSettingsProfileImportTimeout, func(saveCtx context.Context, nodeNum uint32) error {
+			return nil
+		}
+	}
+
+	err := s.editSettings(ctx, target, "install_profile", nodeSettingsProfileImportTimeout, read, func(saveCtx context.Context, node *nodeLink) error {
 		if profile.LongName != nil || profile.ShortName != nil {
-			if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_owner", &generated.AdminMessage{
+			if err := s.sendAdminAndWaitStatus(saveCtx, node, "set_owner", &generated.AdminMessage{
 				PayloadVariant: &generated.AdminMessage_SetOwner{
 					SetOwner: &generated.User{
 						Id:             strings.TrimSpace(target.NodeID),
@@ -269,7 +282,7 @@ func (s *NodeSettingsService) ImportProfile(
 
 		if cfg := profile.GetConfig(); cfg != nil {
 			if cfg.GetDevice() != nil {
-				if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_config.device", &generated.AdminMessage{
+				if err := s.sendAdminAndWaitStatus(saveCtx, node, "set_config.device", &generated.AdminMessage{
 					PayloadVariant: &generated.AdminMessage_SetConfig{SetConfig: &generated.Config{
 						PayloadVariant: &generated.Config_Device{Device: cloneProtoMessage(cfg.GetDevice())},
 					}},
@@ -278,7 +291,7 @@ func (s *NodeSettingsService) ImportProfile(
 				}
 			}
 			if cfg.GetPosition() != nil {
-				if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_config.position", &generated.AdminMessage{
+				if err := s.sendAdminAndWaitStatus(saveCtx, node, "set_config.position", &generated.AdminMessage{
 					PayloadVariant: &generated.AdminMessage_SetConfig{SetConfig: &generated.Config{
 						PayloadVariant: &generated.Config_Position{Position: cloneProtoMessage(cfg.GetPosition())},
 					}},
@@ -287,7 +300,7 @@ func (s *NodeSettingsService) ImportProfile(
 				}
 			}
 			if cfg.GetPower() != nil {
-				if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_config.power", &generated.AdminMessage{
+				if err := s.sendAdminAndWaitStatus(saveCtx, node, "set_config.power", &generated.AdminMessage{
 					PayloadVariant: &generated.AdminMessage_SetConfig{SetConfig: &generated.Config{
 						PayloadVariant: &generated.Config_Power{Power: cloneProtoMessage(cfg.GetPower())},
 					}},
@@ -296,7 +309,7 @@ func (s *NodeSettingsService) ImportProfile(
 				}
 			}
 			if cfg.GetNetwork() != nil {
-				if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_config.network", &generated.AdminMessage{
+				if err := s.sendAdminAndWaitStatus(saveCtx, node, "set_config.network", &generated.AdminMessage{
 					PayloadVariant: &generated.AdminMessage_SetConfig{SetConfig: &generated.Config{
 						PayloadVariant: &generated.Config_Network{Network: cloneProtoMessage(cfg.GetNetwork())},
 					}},
@@ -305,7 +318,7 @@ func (s *NodeSettingsService) ImportProfile(
 				}
 			}
 			if cfg.GetDisplay() != nil {
-				if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_config.display", &generated.AdminMessage{
+				if err := s.sendAdminAndWaitStatus(saveCtx, node, "set_config.display", &generated.AdminMessage{
 					PayloadVariant: &generated.AdminMessage_SetConfig{SetConfig: &generated.Config{
 						PayloadVariant: &generated.Config_Display{Display: cloneProtoMessage(cfg.GetDisplay())},
 					}},
@@ -314,17 +327,18 @@ func (s *NodeSettingsService) ImportProfile(
 				}
 			}
 			if cfg.GetLora() != nil && (channelSet == nil || channelSet.GetLoraConfig() == nil) {
-				channelsChanged = true
-				if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_config.lora", &generated.AdminMessage{
+				node.reload = true
+				applied := s.regionApplied(node, newRegion)
+				if err := s.sendAdminUnlessApplied(saveCtx, node, "set_config.lora", &generated.AdminMessage{
 					PayloadVariant: &generated.AdminMessage_SetConfig{SetConfig: &generated.Config{
 						PayloadVariant: &generated.Config_Lora{Lora: cloneProtoMessage(cfg.GetLora())},
 					}},
-				}); err != nil {
+				}, applied); err != nil {
 					return fmt.Errorf("set lora config from profile: %w", err)
 				}
 			}
 			if cfg.GetBluetooth() != nil {
-				if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_config.bluetooth", &generated.AdminMessage{
+				if err := s.sendAdminAndWaitStatus(saveCtx, node, "set_config.bluetooth", &generated.AdminMessage{
 					PayloadVariant: &generated.AdminMessage_SetConfig{SetConfig: &generated.Config{
 						PayloadVariant: &generated.Config_Bluetooth{Bluetooth: cloneProtoMessage(cfg.GetBluetooth())},
 					}},
@@ -333,7 +347,7 @@ func (s *NodeSettingsService) ImportProfile(
 				}
 			}
 			if cfg.GetSecurity() != nil {
-				if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_config.security", &generated.AdminMessage{
+				if err := s.sendAdminAndWaitStatus(saveCtx, node, "set_config.security", &generated.AdminMessage{
 					PayloadVariant: &generated.AdminMessage_SetConfig{SetConfig: &generated.Config{
 						PayloadVariant: &generated.Config_Security{Security: cloneProtoMessage(cfg.GetSecurity())},
 					}},
@@ -344,7 +358,7 @@ func (s *NodeSettingsService) ImportProfile(
 		}
 
 		if fixed := profile.GetFixedPosition(); fixed != nil {
-			if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_fixed_position", &generated.AdminMessage{
+			if err := s.sendAdminAndWaitStatus(saveCtx, node, "set_fixed_position", &generated.AdminMessage{
 				PayloadVariant: &generated.AdminMessage_SetFixedPosition{
 					SetFixedPosition: cloneProtoMessage(fixed),
 				},
@@ -355,7 +369,7 @@ func (s *NodeSettingsService) ImportProfile(
 
 		if moduleCfg := profile.GetModuleConfig(); moduleCfg != nil {
 			setModule := func(action string, config *generated.ModuleConfig) error {
-				return s.sendAdminAndWaitStatus(saveCtx, nodeNum, action, &generated.AdminMessage{
+				return s.sendAdminAndWaitStatus(saveCtx, node, action, &generated.AdminMessage{
 					PayloadVariant: &generated.AdminMessage_SetModuleConfig{SetModuleConfig: config},
 				})
 			}
@@ -432,14 +446,14 @@ func (s *NodeSettingsService) ImportProfile(
 		}
 
 		if profile.Ringtone != nil {
-			if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_ringtone_message", &generated.AdminMessage{
+			if err := s.sendAdminAndWaitStatus(saveCtx, node, "set_ringtone_message", &generated.AdminMessage{
 				PayloadVariant: &generated.AdminMessage_SetRingtoneMessage{SetRingtoneMessage: profile.GetRingtone()},
 			}); err != nil {
 				return fmt.Errorf("set ringtone from profile: %w", err)
 			}
 		}
 		if profile.CannedMessages != nil {
-			if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_canned_message_module_messages", &generated.AdminMessage{
+			if err := s.sendAdminAndWaitStatus(saveCtx, node, "set_canned_message_module_messages", &generated.AdminMessage{
 				PayloadVariant: &generated.AdminMessage_SetCannedMessageModuleMessages{
 					SetCannedMessageModuleMessages: profile.GetCannedMessages(),
 				},
@@ -450,19 +464,22 @@ func (s *NodeSettingsService) ImportProfile(
 
 		if channelSet != nil {
 			if channelSet.GetLoraConfig() != nil {
-				channelsChanged = true
-				if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_config.lora.channel_url", &generated.AdminMessage{
+				node.reload = true
+				applied := s.regionApplied(node, newRegion)
+				if err := s.sendAdminUnlessApplied(saveCtx, node, "set_config.lora.channel_url", &generated.AdminMessage{
 					PayloadVariant: &generated.AdminMessage_SetConfig{SetConfig: &generated.Config{
 						PayloadVariant: &generated.Config_Lora{
 							Lora: cloneProtoMessage(channelSet.GetLoraConfig()),
 						},
 					}},
-				}); err != nil {
+				}, applied); err != nil {
 					return fmt.Errorf("set lora config from profile channel URL: %w", err)
 				}
 			}
 
-			channelsChanged = true
+			// Also after a failure: the channels sent until then may have changed. A
+			// LoRa config counts, because its modem preset names the unnamed ones.
+			node.reload = true
 			for index := 0; index < NodeChannelMaxSlots; index++ {
 				channel := &generated.Channel{
 					Index:    int32(index),
@@ -477,7 +494,7 @@ func (s *NodeSettingsService) ImportProfile(
 						channel.Role = generated.Channel_SECONDARY
 					}
 				}
-				if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, fmt.Sprintf("set_channel.%d", index), &generated.AdminMessage{
+				if err := s.sendAdminAndWaitStatus(saveCtx, node, fmt.Sprintf("set_channel.%d", index), &generated.AdminMessage{
 					PayloadVariant: &generated.AdminMessage_SetChannel{SetChannel: channel},
 				}); err != nil {
 					return fmt.Errorf("set channel %d from profile: %w", index, err)

@@ -39,25 +39,22 @@ func (s *NodeSettingsService) LoadTelemetrySettings(ctx context.Context, target 
 }
 
 func (s *NodeSettingsService) SaveTelemetrySettings(ctx context.Context, target NodeSettingsTarget, settings NodeTelemetrySettings) error {
-	return s.saveModuleConfig(ctx, target, "set_module_config.telemetry", &generated.ModuleConfig{
-		PayloadVariant: &generated.ModuleConfig_Telemetry{
-			Telemetry: &generated.ModuleConfig_TelemetryConfig{
-				DeviceUpdateInterval:          settings.DeviceUpdateInterval,
-				EnvironmentUpdateInterval:     settings.EnvironmentUpdateInterval,
-				EnvironmentMeasurementEnabled: settings.EnvironmentMeasurementEnabled,
-				EnvironmentScreenEnabled:      settings.EnvironmentScreenEnabled,
-				EnvironmentDisplayFahrenheit:  settings.EnvironmentDisplayFahrenheit,
-				AirQualityEnabled:             settings.AirQualityEnabled,
-				AirQualityInterval:            settings.AirQualityInterval,
-				PowerMeasurementEnabled:       settings.PowerMeasurementEnabled,
-				PowerUpdateInterval:           settings.PowerUpdateInterval,
-				PowerScreenEnabled:            settings.PowerScreenEnabled,
-				HealthMeasurementEnabled:      settings.HealthMeasurementEnabled,
-				HealthUpdateInterval:          settings.HealthUpdateInterval,
-				HealthScreenEnabled:           settings.HealthScreenEnabled,
-				DeviceTelemetryEnabled:        settings.DeviceTelemetryEnabled,
-				AirQualityScreenEnabled:       settings.AirQualityScreenEnabled,
-			},
-		},
-	})
+	return updateModuleConfig(ctx, s, target, "set_module_config.telemetry", generated.AdminMessage_TELEMETRY_CONFIG,
+		(*generated.ModuleConfig).GetTelemetry, func(telemetry *generated.ModuleConfig_TelemetryConfig) {
+			telemetry.DeviceUpdateInterval = settings.DeviceUpdateInterval
+			telemetry.EnvironmentUpdateInterval = settings.EnvironmentUpdateInterval
+			telemetry.EnvironmentMeasurementEnabled = settings.EnvironmentMeasurementEnabled
+			telemetry.EnvironmentScreenEnabled = settings.EnvironmentScreenEnabled
+			telemetry.EnvironmentDisplayFahrenheit = settings.EnvironmentDisplayFahrenheit
+			telemetry.AirQualityEnabled = settings.AirQualityEnabled
+			telemetry.AirQualityInterval = settings.AirQualityInterval
+			telemetry.PowerMeasurementEnabled = settings.PowerMeasurementEnabled
+			telemetry.PowerUpdateInterval = settings.PowerUpdateInterval
+			telemetry.PowerScreenEnabled = settings.PowerScreenEnabled
+			telemetry.HealthMeasurementEnabled = settings.HealthMeasurementEnabled
+			telemetry.HealthUpdateInterval = settings.HealthUpdateInterval
+			telemetry.HealthScreenEnabled = settings.HealthScreenEnabled
+			telemetry.DeviceTelemetryEnabled = settings.DeviceTelemetryEnabled
+			telemetry.AirQualityScreenEnabled = settings.AirQualityScreenEnabled
+		})
 }

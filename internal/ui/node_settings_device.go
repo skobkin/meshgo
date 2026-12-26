@@ -332,7 +332,7 @@ func newNodeDeviceSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSa
 		updateButtons()
 
 		go func(settings app.NodeDeviceSettings) {
-			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
+			ctx, cancel, report := newNodeSettingsSaveContext(nodeSettingsSaveTimeout)
 			defer cancel()
 			err := dep.Actions.NodeSettings.SaveDeviceSettings(ctx, target, settings)
 			fyne.Do(func() {
@@ -343,7 +343,7 @@ func newNodeDeviceSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSa
 				}
 				if err != nil {
 					nodeSettingsTabLogger.Warn("saving node device settings failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
-					controls.SetStatus("Save failed: "+err.Error(), 0, 3)
+					controls.SetStatus(withSaveWarnings("Save failed: "+err.Error(), report), 0, 3)
 					mu.Unlock()
 					updateButtons()
 
@@ -357,7 +357,7 @@ func newNodeDeviceSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSa
 
 				applyForm(applied)
 				nodeSettingsTabLogger.Info("saved node device settings", "page_id", pageID, "node_id", target.NodeID)
-				controls.SetStatus("Saved device settings.", 3, 3)
+				controls.SetStatus(withSaveWarnings("Saved device settings.", report), 3, 3)
 				updateButtons()
 			})
 		}(next)

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"sync"
@@ -12,9 +13,10 @@ import (
 
 	"github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/bus"
+	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
 
-func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSaveGate) fyne.CanvasObject {
+func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSaveGate) (fyne.CanvasObject, func()) {
 	const pageID = "device.user"
 	nodeSettingsTabLogger.Debug("building node user settings page", "page_id", pageID, "service_configured", dep.Actions.NodeSettings != nil)
 
@@ -48,6 +50,18 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		applyingForm atomic.Bool
 		// fromStore is what the local store held when the form was last filled from it.
 		fromStore app.NodeUserSettings
+		// The settings of the node itself are read per connection: loaded tells
+		// that the form has them, loading that they are on the way. The store lacks
+		// the HAM flag, so it can't be saved without them. A load and a save never
+		// run at once. opened tells that the tab has been shown.
+		loaded     bool
+		loading    bool
+		opened     bool
+		connection int
+		// warned keeps the node's warning about a save in the status.
+		warned bool
+		// loadQuiet and loadFailed are about the last load.
+		loadQuiet, loadFailed bool
 	)
 
 	isConnected := func() bool {
@@ -71,8 +85,10 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 			NodeID:          strings.TrimSpace(nodeIDLabel.Text),
 			LongName:        strings.TrimSpace(longNameEntry.Text),
 			ShortName:       strings.TrimSpace(shortNameEntry.Text),
-			HamLicensed:     hamLicensedBox.Checked,
+			HamLicensed:     loaded && hamLicensedBox.Checked,
 			IsUnmessageable: unmessageableBox.Checked,
+
+			HamLicensedUnknown: !loaded,
 		}
 	}
 
@@ -89,10 +105,17 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 			activePage = strings.TrimSpace(saveGate.ActivePage())
 		}
 		connected := isConnected()
-		canSave := dep.Actions.NodeSettings != nil && connected && !saving && dirty && (activePage == "" || activePage == pageID)
+		canSave := dep.Actions.NodeSettings != nil && connected && !saving && !loading && dirty && (activePage == "" || activePage == pageID)
 		canCancel := !saving && dirty
-		canReload := dep.Actions.NodeSettings != nil && !saving
+		canReload := dep.Actions.NodeSettings != nil && !saving && !loading
+		canLicense := loaded
 		mu.Unlock()
+
+		if canLicense {
+			hamLicensedBox.Enable()
+		} else {
+			hamLicensedBox.Disable()
+		}
 
 		if canSave {
 			saveButton.Enable()
@@ -129,6 +152,26 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		return settings, true
 	}
 
+	// waitingForDownload tells whether a download is what holds a load up.
+	waitingForDownload := func() bool {
+		return dep.Data.CurrentDownloadStatus != nil && !dep.Data.CurrentDownloadStatus().ChannelsReady && isConnected()
+	}
+	// licenseNote says why the licensed checkbox of the opened tab is disabled,
+	// unless there is nothing to say about it.
+	licenseNote := func() string {
+		mu.Lock()
+		missing, failed := opened && !loaded, loadFailed
+		mu.Unlock()
+		switch {
+		case missing && failed:
+			return "The licensed setting needs a successful reload."
+		case missing && waitingForDownload():
+			return "The licensed setting waits for the node's download."
+		default:
+			return ""
+		}
+	}
+
 	refreshFromLocalStore := func() {
 		next, ok := localStoreSettings()
 		if !ok {
@@ -138,22 +181,37 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 			return
 		}
 		shouldApply := false
+		keepStatus := false
 		mu.Lock()
 		if !dirty && !saving {
 			fromStore = next
 			// The store has no HAM flag, so keep the one last loaded or saved.
-			if baseline.NodeID == next.NodeID {
+			switch {
+			case !loaded:
+				next.HamLicensedUnknown = true
+			case baseline.NodeID == next.NodeID:
 				next.HamLicensed = baseline.HamLicensed
+			default:
+				// The same node with a new number, of which the store may know
+				// little yet.
+				kept := baseline
+				kept.NodeID = next.NodeID
+				kept.LongName = cmp.Or(next.LongName, kept.LongName)
+				kept.ShortName = cmp.Or(next.ShortName, kept.ShortName)
+				next = kept
 			}
 			baseline = next
 			current = next
 			shouldApply = true
+			keepStatus = warned
 		}
 		mu.Unlock()
 		if shouldApply {
 			applyForm(next)
 			nodeSettingsTabLogger.Debug("loaded node user settings from local store", "node_id", next.NodeID)
-			controls.SetStatus("Loaded local node user settings.", 1, 1)
+			if !keepStatus {
+				controls.SetStatus(strings.TrimSpace("Loaded local node user settings. "+licenseNote()), 1, 1)
+			}
 		}
 		updateButtons()
 	}
@@ -165,6 +223,7 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		mu.Lock()
 		current = currentFromForm()
 		dirty = current != baseline
+		warned = false
 		mu.Unlock()
 		updateButtons()
 	}
@@ -181,11 +240,15 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		settings = baseline
 		current = settings
 		dirty = false
+		warned = false
 		mu.Unlock()
 		applyForm(settings)
 		controls.SetStatus("Local edits reverted.", 1, 1)
 		updateButtons()
 	}
+
+	// loadIfNeeded is set below, once there is something to load with.
+	var loadIfNeeded func(quiet bool)
 
 	saveButton.OnTapped = func() {
 		nodeSettingsTabLogger.Info("node user settings save requested", "page_id", pageID)
@@ -219,6 +282,7 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 
 		mu.Lock()
 		saving = true
+		warned = false
 		current = currentFromForm()
 		next := current
 		mu.Unlock()
@@ -227,7 +291,7 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		updateButtons()
 
 		go func(settings app.NodeUserSettings) {
-			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
+			ctx, cancel, report := newNodeSettingsSaveContext(nodeSettingsSaveTimeout)
 			defer cancel()
 			err := dep.Actions.NodeSettings.SaveUserSettings(ctx, target, settings)
 			fyne.Do(func() {
@@ -238,21 +302,38 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 				}
 				if err != nil {
 					nodeSettingsTabLogger.Warn("saving node user settings failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
-					controls.SetStatus("Save failed: "+err.Error(), 0, 3)
+					warned = len(report.Warnings()) > 0
+					controls.SetStatus(withSaveWarnings("Save failed: "+err.Error(), report), 0, 3)
 				} else {
 					nodeSettingsTabLogger.Info("saved node user settings", "page_id", pageID, "node_id", target.NodeID)
 					baseline = settings
 					current = settings
+					if !loaded {
+						// The connection which the flag came from is gone.
+						baseline.HamLicensed, baseline.HamLicensedUnknown = false, true
+						current = baseline
+					}
 					dirty = false
-					controls.SetStatus("Saved user settings.", 3, 3)
+					warned = len(report.Warnings()) > 0
+					controls.SetStatus(withSaveWarnings("Saved user settings.", report), 3, 3)
 				}
 				mu.Unlock()
 				updateButtons()
+				// A tab opened during the save has not loaded anything yet.
+				loadIfNeeded(true)
 			})
 		}(next)
 	}
 
-	reloadButton.OnTapped = func() {
+	// reload reads the settings from the node. auto is for the load which the
+	// user hasn't asked for: it keeps unsaved edits. quiet leaves the status
+	// alone.
+	reload := func(auto, quiet bool) {
+		setStatus := func(text string, completed, total int) {
+			if !quiet {
+				controls.SetStatus(text, completed, total)
+			}
+		}
 		nodeSettingsTabLogger.Info("node user settings reload requested", "page_id", pageID)
 		target, ok := localTarget()
 		if !ok {
@@ -267,7 +348,7 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 
 			return
 		}
-		if !isConnected() {
+		if !auto && !isConnected() {
 			nodeSettingsTabLogger.Info("node user settings reload blocked: device is disconnected", "page_id", pageID, "node_id", target.NodeID)
 			controls.SetStatus("Reload from device is unavailable while disconnected.", 0, 2)
 
@@ -275,32 +356,102 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		}
 
 		nodeSettingsTabLogger.Info("reloading node user settings from device", "page_id", pageID, "node_id", target.NodeID)
-		controls.SetStatus("Reloading user settings from device…", 1, 2)
+		mu.Lock()
+		if loading || saving {
+			mu.Unlock()
+
+			return
+		}
+		loading = true
+		// A warning of the last save stays until the user does something.
+		quiet = quiet || auto && warned
+		warned = warned && quiet
+		loadQuiet, loadFailed = quiet, false
+		startedOn := connection
+		mu.Unlock()
+		setStatus("Reloading user settings from device…", 1, 2)
+		updateButtons()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
 			defer cancel()
-			loaded, err := dep.Actions.NodeSettings.LoadUserSettings(ctx, target)
+			fromNode, err := dep.Actions.NodeSettings.LoadUserSettings(ctx, target)
 			fyne.Do(func() {
+				mu.Lock()
+				if connection != startedOn {
+					// It may be about another node than the one connected now.
+					mu.Unlock()
+
+					return
+				}
+				loading = false
+				loadFailed = err != nil
+				mu.Unlock()
 				if err != nil {
 					nodeSettingsTabLogger.Warn("reloading node user settings from device failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
-					controls.SetStatus("Reload failed: "+err.Error(), 0, 2)
+					text := "Reload failed: " + err.Error()
+					if note := licenseNote(); note != "" {
+						text += ". " + note
+					}
+					setStatus(text, 0, 2)
 					updateButtons()
 
 					return
 				}
 				var settings app.NodeUserSettings
 				mu.Lock()
-				baseline = loaded
-				current = loaded
-				dirty = false
-				settings = current
+				loaded = true
+				baseline = fromNode
+				if auto && dirty {
+					settings = currentFromForm()
+					settings.HamLicensed = fromNode.HamLicensed
+				} else {
+					settings = fromNode
+				}
+				current = settings
+				dirty = current != baseline
 				mu.Unlock()
 				applyForm(settings)
 				nodeSettingsTabLogger.Info("reloaded node user settings from device", "page_id", pageID, "node_id", target.NodeID)
-				controls.SetStatus("Reloaded user settings from device.", 2, 2)
+				setStatus("Reloaded user settings from device.", 2, 2)
 				updateButtons()
 			})
 		}()
+	}
+	reloadButton.OnTapped = func() { reload(false, false) }
+
+	// canLoad tells whether the node would answer a load now. Firmware 2.8 answers
+	// only after the whole download. Where its state is known, it also tells that
+	// the node is connected, which the stored connection status may not yet.
+	canLoad := func() bool {
+		if dep.Data.CurrentDownloadStatus == nil {
+			return isConnected()
+		}
+
+		return dep.Data.CurrentDownloadStatus().ChannelsReady
+	}
+
+	// loadIfNeeded loads the node's settings for a tab which has been shown and
+	// doesn't have them.
+	loadIfNeeded = func(quiet bool) {
+		mu.Lock()
+		needed := opened && !loaded && !loading && !saving
+		keepStatus := quiet || warned
+		mu.Unlock()
+		if !needed || dep.Actions.NodeSettings == nil {
+			return
+		}
+		if !canLoad() {
+			if !keepStatus && waitingForDownload() {
+				controls.SetStatus(licenseNote(), 0, 2)
+			}
+
+			return
+		}
+		if _, ok := localTarget(); !ok {
+			return
+		}
+		nodeSettingsTabLogger.Debug("loading node user settings for the opened tab", "page_id", pageID)
+		reload(true, quiet)
 	}
 
 	// The page lives as long as the app, so the listener is never stopped.
@@ -323,13 +474,37 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		nodeSettingsTabLogger.Debug("starting node settings page listener for connection status updates", "page_id", pageID)
 		connSub := dep.Data.Bus.Subscribe(bus.TopicConnStatus)
 		go func() {
-			for range connSub {
+			for raw := range connSub {
+				// The event, not the current status: the connection may be back.
+				status, ok := raw.(busmsg.ConnectionStatus)
+				lost := ok && status.State != busmsg.ConnectionStateConnected
 				fyne.Do(func() {
 					nodeSettingsTabLogger.Debug("received connection status update for node settings page", "page_id", pageID)
+					if lost {
+						// The next connection may be to another node.
+						mu.Lock()
+						interrupted := loading && !loadQuiet
+						loadFailed = false
+						connection++
+						loading = false
+						loaded = false
+						baseline.HamLicensed, baseline.HamLicensedUnknown = false, true
+						current.HamLicensed, current.HamLicensedUnknown = false, true
+						dirty = current != baseline
+						mu.Unlock()
+						applyingForm.Store(true)
+						hamLicensedBox.SetChecked(false)
+						applyingForm.Store(false)
+						if interrupted {
+							controls.SetStatus("Reload failed: the connection was lost.", 0, 2)
+						}
+					}
 					updateButtons()
 				})
 			}
 		}()
+		// Every new connection downloads anew, and the node can be asked after it.
+		listenChangesOn(dep.Data.Bus, bus.TopicDownloadStatus, scheduleOnUI, func() { loadIfNeeded(false) })
 	}
 	updateButtons()
 
@@ -338,5 +513,12 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		form,
 	)
 
-	return wrapNodeSettingsPage(content, controls)
+	onTabOpened := func() {
+		mu.Lock()
+		opened = true
+		mu.Unlock()
+		loadIfNeeded(false)
+	}
+
+	return wrapNodeSettingsPage(content, controls), onTabOpened
 }

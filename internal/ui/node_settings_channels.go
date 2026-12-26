@@ -475,7 +475,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		)
 
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout*nodeChannelsEditTimeoutScale)
+			ctx, cancel, report := newNodeSettingsSaveContext(nodeSettingsOpTimeout * nodeChannelsEditTimeoutScale)
 			defer cancel()
 			err := dep.Actions.NodeSettings.SaveChannelSettings(ctx, target, payload)
 			fyne.Do(func() {
@@ -486,7 +486,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 				}
 				if err != nil {
 					mu.Unlock()
-					controls.SetStatus("Save failed: "+err.Error(), 0, 3)
+					controls.SetStatus(withSaveWarnings("Save failed: "+err.Error(), report), 0, 3)
 					showErrorModal(dep, fmt.Errorf("channel upload failed: %w", err))
 					reloadFromDevice(false, true)
 					updateButtonsForNodeChannels(
@@ -513,7 +513,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 				nextDraft := cloneNodeChannelSettings(draft)
 				mu.Unlock()
 				applyForm(nextDraft)
-				controls.SetStatus("Saved channel settings.", 3, 3)
+				controls.SetStatus(withSaveWarnings("Saved channel settings.", report), 3, 3)
 				updateButtonsForNodeChannels(
 					dep,
 					saveGate,
@@ -832,6 +832,7 @@ func showNodeChannelEditDialog(
 			return
 		}
 		next.ID = initial.ID
+		next = next.WithHiddenFieldsOf(initial)
 		errorLabel.SetText("")
 		if modal != nil {
 			modal.Hide()
@@ -1008,26 +1009,7 @@ func nodeChannelSettingsListEqual(left []app.NodeChannelSettings, right []app.No
 }
 
 func nodeChannelSettingsEqual(left app.NodeChannelSettings, right app.NodeChannelSettings) bool {
-	if strings.TrimSpace(left.Name) != strings.TrimSpace(right.Name) {
-		return false
-	}
-	if left.ID != right.ID ||
-		left.UplinkEnabled != right.UplinkEnabled ||
-		left.DownlinkEnabled != right.DownlinkEnabled ||
-		left.PositionPrecision != right.PositionPrecision ||
-		left.Muted != right.Muted {
-		return false
-	}
-	if len(left.PSK) != len(right.PSK) {
-		return false
-	}
-	for index := range left.PSK {
-		if left.PSK[index] != right.PSK[index] {
-			return false
-		}
-	}
-
-	return true
+	return left.Equal(right)
 }
 
 func cloneNodeChannelSettings(values []app.NodeChannelSettings) []app.NodeChannelSettings {
@@ -1043,15 +1025,12 @@ func cloneNodeChannelSettings(values []app.NodeChannelSettings) []app.NodeChanne
 }
 
 func cloneNodeChannelSettingsEntry(value app.NodeChannelSettings) app.NodeChannelSettings {
-	return app.NodeChannelSettings{
-		Name:              strings.TrimSpace(value.Name),
-		PSK:               cloneNodeSettingsKeyBytes(value.PSK),
-		ID:                value.ID,
-		UplinkEnabled:     value.UplinkEnabled,
-		DownlinkEnabled:   value.DownlinkEnabled,
-		PositionPrecision: value.PositionPrecision,
-		Muted:             value.Muted,
-	}
+	// A copy of the struct keeps what has no exported field.
+	out := value
+	out.Name = strings.TrimSpace(value.Name)
+	out.PSK = cloneNodeSettingsKeyBytes(value.PSK)
+
+	return out
 }
 
 func defaultNodeChannelSettings() app.NodeChannelSettings {

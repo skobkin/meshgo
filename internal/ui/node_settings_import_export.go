@@ -149,19 +149,19 @@ func newNodeImportExportPage(dep RuntimeDependencies) fyne.CanvasObject {
 								return
 							}
 							go func() {
-								ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+								ctx, cancel, report := newNodeSettingsSaveContext(45 * time.Second)
 								defer cancel()
 								importErr := dep.Actions.NodeSettings.ImportProfile(ctx, target, profile, app.NodeProfileImportOptions{
 									KeepExistingChannels: keepChannels,
 								})
 								fyne.Do(func() {
 									if importErr != nil {
-										status.SetText(fmt.Sprintf("Import failed: %v", importErr))
+										status.SetText(withSaveWarnings(fmt.Sprintf("Import failed: %v", importErr), report))
 										showErrorModal(dep, importErr)
 
 										return
 									}
-									status.SetText(fmt.Sprintf("Imported profile from %s.", reader.URI().Name()))
+									status.SetText(withSaveWarnings(fmt.Sprintf("Imported profile from %s.", reader.URI().Name()), report))
 								})
 							}()
 						},

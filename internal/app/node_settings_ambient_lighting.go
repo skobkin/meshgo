@@ -29,15 +29,12 @@ func (s *NodeSettingsService) LoadAmbientLightingSettings(ctx context.Context, t
 }
 
 func (s *NodeSettingsService) SaveAmbientLightingSettings(ctx context.Context, target NodeSettingsTarget, settings NodeAmbientLightingSettings) error {
-	return s.saveModuleConfig(ctx, target, "set_module_config.ambient_lighting", &generated.ModuleConfig{
-		PayloadVariant: &generated.ModuleConfig_AmbientLighting{
-			AmbientLighting: &generated.ModuleConfig_AmbientLightingConfig{
-				LedState: settings.LEDState,
-				Current:  settings.Current,
-				Red:      settings.Red,
-				Green:    settings.Green,
-				Blue:     settings.Blue,
-			},
-		},
-	})
+	return updateModuleConfig(ctx, s, target, "set_module_config.ambient_lighting", generated.AdminMessage_AMBIENTLIGHTING_CONFIG,
+		(*generated.ModuleConfig).GetAmbientLighting, func(lighting *generated.ModuleConfig_AmbientLightingConfig) {
+			lighting.LedState = settings.LEDState
+			lighting.Current = settings.Current
+			lighting.Red = settings.Red
+			lighting.Green = settings.Green
+			lighting.Blue = settings.Blue
+		})
 }

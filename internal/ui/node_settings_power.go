@@ -371,7 +371,7 @@ func newNodePowerSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSav
 		updateButtons()
 
 		go func(settings app.NodePowerSettings) {
-			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
+			ctx, cancel, report := newNodeSettingsSaveContext(nodeSettingsSaveTimeout)
 			defer cancel()
 			err := dep.Actions.NodeSettings.SavePowerSettings(ctx, target, settings)
 			fyne.Do(func() {
@@ -382,7 +382,7 @@ func newNodePowerSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSav
 				}
 				if err != nil {
 					nodeSettingsTabLogger.Warn("saving node power settings failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
-					controls.SetStatus("Save failed: "+err.Error(), 0, 3)
+					controls.SetStatus(withSaveWarnings("Save failed: "+err.Error(), report), 0, 3)
 					mu.Unlock()
 					updateButtons()
 
@@ -396,7 +396,7 @@ func newNodePowerSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSav
 
 				applyForm(applied)
 				nodeSettingsTabLogger.Info("saved node power settings", "page_id", pageID, "node_id", target.NodeID)
-				controls.SetStatus("Saved power settings.", 3, 3)
+				controls.SetStatus(withSaveWarnings("Saved power settings.", report), 3, 3)
 				updateButtons()
 			})
 		}(next)

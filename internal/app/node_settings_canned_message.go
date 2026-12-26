@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -19,8 +20,10 @@ func (s *NodeSettingsService) LoadCannedMessageSettings(ctx context.Context, tar
 	}
 	enabled := canned.GetEnabled()                   //nolint:staticcheck // device protocol still exposes deprecated fields
 	allowInputSource := canned.GetAllowInputSource() //nolint:staticcheck // device protocol still exposes deprecated fields
+	// Firmware for a device without a screen leaves the messages out.
 	messages, err := s.LoadCannedMessages(ctx, target)
-	if err != nil {
+	messagesUnsupported := errors.Is(err, errAdminUnanswered)
+	if err != nil && !messagesUnsupported {
 		return NodeCannedMessageSettings{}, err
 	}
 
@@ -38,41 +41,47 @@ func (s *NodeSettingsService) LoadCannedMessageSettings(ctx context.Context, tar
 		AllowInputSource:      allowInputSource,
 		SendBell:              canned.GetSendBell(),
 		Messages:              messages,
+		MessagesUnsupported:   messagesUnsupported,
 	}, nil
 }
 
 func (s *NodeSettingsService) SaveCannedMessageSettings(ctx context.Context, target NodeSettingsTarget, settings NodeCannedMessageSettings) error {
-	return s.runEditSettingsWrite(ctx, target, "set_module_config.canned_message", func(saveCtx context.Context, nodeNum uint32) error {
-		if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_module_config.canned_message", &generated.AdminMessage{
-			PayloadVariant: &generated.AdminMessage_SetModuleConfig{
-				SetModuleConfig: &generated.ModuleConfig{
-					PayloadVariant: &generated.ModuleConfig_CannedMessage{
-						CannedMessage: &generated.ModuleConfig_CannedMessageConfig{
-							Rotary1Enabled:        settings.Rotary1Enabled,
-							InputbrokerPinA:       settings.InputBrokerPinA,
-							InputbrokerPinB:       settings.InputBrokerPinB,
-							InputbrokerPinPress:   settings.InputBrokerPinPress,
-							InputbrokerEventCw:    generated.ModuleConfig_CannedMessageConfig_InputEventChar(settings.InputBrokerEventCW),
-							InputbrokerEventCcw:   generated.ModuleConfig_CannedMessageConfig_InputEventChar(settings.InputBrokerEventCCW),
-							InputbrokerEventPress: generated.ModuleConfig_CannedMessageConfig_InputEventChar(settings.InputBrokerEventPress),
-							Updown1Enabled:        settings.UpDown1Enabled,
-							Enabled:               settings.Enabled,          //nolint:staticcheck // device protocol still exposes deprecated fields
-							AllowInputSource:      settings.AllowInputSource, //nolint:staticcheck // device protocol still exposes deprecated fields
-							SendBell:              settings.SendBell,
-						},
-					},
-				},
-			},
-		}); err != nil {
-			return fmt.Errorf("set canned message module config: %w", err)
-		}
+	var config *generated.AdminMessage
 
-		if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_canned_message_module_messages", &generated.AdminMessage{
-			PayloadVariant: &generated.AdminMessage_SetCannedMessageModuleMessages{SetCannedMessageModuleMessages: settings.Messages},
-		}); err != nil {
-			return fmt.Errorf("set canned messages: %w", err)
-		}
+	return s.editSettings(ctx, target, "set_module_config.canned_message", nodeSettingsOpTimeout,
+		func(readCtx context.Context, node *nodeLink) (err error) {
+			config, err = moduleConfigUpdate(readCtx, s, node, "set_module_config.canned_message", generated.AdminMessage_CANNEDMSG_CONFIG,
+				(*generated.ModuleConfig).GetCannedMessage, func(canned *generated.ModuleConfig_CannedMessageConfig) {
+					canned.Rotary1Enabled = settings.Rotary1Enabled
+					canned.InputbrokerPinA = settings.InputBrokerPinA
+					canned.InputbrokerPinB = settings.InputBrokerPinB
+					canned.InputbrokerPinPress = settings.InputBrokerPinPress
+					canned.InputbrokerEventCw = generated.ModuleConfig_CannedMessageConfig_InputEventChar(settings.InputBrokerEventCW)
+					canned.InputbrokerEventCcw = generated.ModuleConfig_CannedMessageConfig_InputEventChar(settings.InputBrokerEventCCW)
+					canned.InputbrokerEventPress = generated.ModuleConfig_CannedMessageConfig_InputEventChar(settings.InputBrokerEventPress)
+					canned.Updown1Enabled = settings.UpDown1Enabled
+					canned.Enabled = settings.Enabled                   //nolint:staticcheck // device protocol still exposes deprecated fields
+					canned.AllowInputSource = settings.AllowInputSource //nolint:staticcheck // device protocol still exposes deprecated fields
+					canned.SendBell = settings.SendBell
+				})
 
-		return nil
-	})
+			return err
+		},
+		func(saveCtx context.Context, node *nodeLink) error {
+			if err := s.sendAdminAndWaitStatus(saveCtx, node, "set_module_config.canned_message", config); err != nil {
+				return fmt.Errorf("set canned message module config: %w", err)
+			}
+
+			if settings.MessagesUnsupported {
+				return nil
+			}
+			if err := s.sendAdminAndWaitStatus(saveCtx, node, "set_canned_message_module_messages", &generated.AdminMessage{
+				PayloadVariant: &generated.AdminMessage_SetCannedMessageModuleMessages{SetCannedMessageModuleMessages: settings.Messages},
+			}); err != nil {
+				return fmt.Errorf("set canned messages: %w", err)
+			}
+
+			return nil
+		},
+	)
 }

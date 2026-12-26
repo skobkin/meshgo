@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -14,7 +15,11 @@ import (
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
 
-const nodeSettingsOpTimeout = 12 * time.Second
+const (
+	nodeSettingsOpTimeout = 12 * time.Second
+	// A save reads the node's settings before it writes them.
+	nodeSettingsSaveTimeout = 2 * nodeSettingsOpTimeout
+)
 
 var nodeSettingsTabLogger = slog.With("component", "ui.node_settings_tab")
 
@@ -128,4 +133,24 @@ func orUnknown(v string) string {
 	}
 
 	return v
+}
+
+// newNodeSettingsSaveContext returns the context of a save and the report of what
+// the node says about it.
+func newNodeSettingsSaveContext(timeout time.Duration) (context.Context, context.CancelFunc, *app.SaveReport) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, report := app.WithSaveReport(ctx)
+
+	return ctx, cancel, report
+}
+
+// withSaveWarnings adds the node's warnings to the status of a save: the node may
+// have rejected a change which it has acknowledged.
+func withSaveWarnings(status string, report *app.SaveReport) string {
+	warnings := report.Warnings()
+	if len(warnings) == 0 {
+		return status
+	}
+
+	return status + " Node warning: " + strings.Join(warnings, "; ")
 }

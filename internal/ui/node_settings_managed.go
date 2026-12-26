@@ -365,7 +365,7 @@ func newManagedNodeSettingsPage[T any](
 		controls.SetStatus("Saving settings…", 0, 1)
 
 		go func(payload T) {
-			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
+			ctx, cancel, report := newNodeSettingsSaveContext(nodeSettingsSaveTimeout)
 			defer cancel()
 
 			err := save(ctx, target, payload)
@@ -377,14 +377,14 @@ func newManagedNodeSettingsPage[T any](
 					saveGate.Release(pageID)
 				}
 				if err != nil {
-					controls.SetStatus(fmt.Sprintf("Save failed: %v", err), 0, 1)
+					controls.SetStatus(withSaveWarnings(fmt.Sprintf("Save failed: %v", err), report), 0, 1)
 					updateButtons()
 					showErrorModal(dep, err)
 
 					return
 				}
 				applyLoadedSettings(payload)
-				controls.SetStatus("Settings saved.", 1, 1)
+				controls.SetStatus(withSaveWarnings("Settings saved.", report), 1, 1)
 			})
 		}(next)
 	}

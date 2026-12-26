@@ -151,6 +151,7 @@ func cloneChannelSettingsForShare(settings NodeChannelSettings) *generated.Chann
 		Id:              settings.ID,
 		UplinkEnabled:   settings.UplinkEnabled,
 		DownlinkEnabled: settings.DownlinkEnabled,
+		UseAead:         settings.source.GetUseAead(),
 	}
 
 	if settings.PositionPrecision == 0 && !settings.Muted {

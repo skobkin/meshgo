@@ -481,7 +481,7 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		updateButtons()
 
 		go func(settings app.NodeMQTTSettings) {
-			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
+			ctx, cancel, report := newNodeSettingsSaveContext(nodeSettingsSaveTimeout)
 			defer cancel()
 			err := dep.Actions.NodeSettings.SaveMQTTSettings(ctx, target, settings)
 			fyne.Do(func() {
@@ -492,7 +492,7 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 				}
 				if err != nil {
 					nodeSettingsTabLogger.Warn("saving node MQTT settings failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
-					controls.SetStatus("Save failed: "+err.Error(), 0, 3)
+					controls.SetStatus(withSaveWarnings("Save failed: "+err.Error(), report), 0, 3)
 					mu.Unlock()
 					updateButtons()
 
@@ -505,7 +505,7 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 
 				applyBaseline(applied)
 				nodeSettingsTabLogger.Info("saved node MQTT settings", "page_id", pageID, "node_id", target.NodeID)
-				controls.SetStatus("Saved MQTT settings.", 3, 3)
+				controls.SetStatus(withSaveWarnings("Saved MQTT settings.", report), 3, 3)
 			})
 		}(next)
 	}

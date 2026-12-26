@@ -26,6 +26,8 @@ func newNodeTabWithOnShow(dep RuntimeDependencies) fyne.CanvasObject {
 	channelsTab := container.NewTabItem("Channels", channelsPage)
 	securityPage, onSecurityTabOpened := newNodeSecuritySettingsPage(dep, saveGate)
 	securityTab := container.NewTabItem("Security", securityPage)
+	userPage, onUserTabOpened := newNodeUserSettingsPage(dep, saveGate)
+	userTab := container.NewTabItem("User", userPage)
 	devicePage, onDeviceTabOpened := newNodeDeviceSettingsPage(dep, saveGate)
 	deviceTab := container.NewTabItem("Device", devicePage)
 	positionPage, onPositionTabOpened := newNodePositionSettingsPage(dep, saveGate)
@@ -92,7 +94,7 @@ func newNodeTabWithOnShow(dep RuntimeDependencies) fyne.CanvasObject {
 	radioTabs.OnSelected = func(_ *container.TabItem) { openSelectedRadioTab() }
 
 	deviceTabs := container.NewAppTabs(
-		container.NewTabItem("User", newNodeUserSettingsPage(dep, saveGate)),
+		userTab,
 		deviceTab,
 		positionTab,
 		powerTab,
@@ -103,6 +105,10 @@ func newNodeTabWithOnShow(dep RuntimeDependencies) fyne.CanvasObject {
 	deviceTabs.SetTabLocation(container.TabLocationTop)
 	openSelectedDeviceTab := func() {
 		switch deviceTabs.Selected() {
+		case userTab:
+			if onUserTabOpened != nil {
+				onUserTabOpened()
+			}
 		case deviceTab:
 			if onDeviceTabOpened != nil {
 				onDeviceTabOpened()

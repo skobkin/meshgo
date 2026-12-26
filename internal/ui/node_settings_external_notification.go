@@ -56,6 +56,7 @@ func buildNodeExternalNotificationSettingsForm(onChanged func()) nodeManagedSett
 	ringtone.SetMinRowsVisible(4)
 	ringtone.OnChanged = func(string) { onChanged() }
 	useI2S := newSettingsCheck(onChanged)
+	ringtoneLacked := false
 
 	configForm := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeID),
@@ -137,6 +138,7 @@ func buildNodeExternalNotificationSettingsForm(onChanged func()) nodeManagedSett
 			usePWMBuzzer.SetChecked(v.UsePWMBuzzer)
 			nodeSettingsSetUint32Select(nagTimeout, nodeSettingsNagTimeoutOptions, v.NagTimeoutSecs, nodeSettingsCustomSecondsLabel)
 			ringtone.SetText(v.Ringtone)
+			ringtoneLacked = firmwareLackedEntry(ringtone, v.RingtoneUnsupported)
 			useI2S.SetChecked(v.UseI2SAsBuzzer)
 			updateAdvancedVisibility()
 		},
@@ -177,6 +179,9 @@ func buildNodeExternalNotificationSettingsForm(onChanged func()) nodeManagedSett
 
 			return base, nil
 		},
-		setSaving: disableWidgets(enabled, outputMS, outputGPIO, outputVibraGPIO, outputBuzzerGPIO, outputActiveHigh, alertMessageLED, alertMessageVibra, alertMessageBuzzer, alertBellLED, alertBellVibra, alertBellBuzzer, usePWMBuzzer, nagTimeout, ringtone, useI2S),
+		setSaving: func(saving bool) {
+			disableWidgets(enabled, outputMS, outputGPIO, outputVibraGPIO, outputBuzzerGPIO, outputActiveHigh, alertMessageLED, alertMessageVibra, alertMessageBuzzer, alertBellLED, alertBellVibra, alertBellBuzzer, usePWMBuzzer, nagTimeout, useI2S)(saving)
+			disableWidgets(ringtone)(saving || ringtoneLacked)
+		},
 	}
 }

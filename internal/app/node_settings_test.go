@@ -192,7 +192,7 @@ func TestNodeSettingsServiceSaveSecuritySettings_ImmediateStatusEvents(t *testin
 	}
 	service := NewNodeSettingsService(
 		messageBus,
-		sender,
+		answeringReads(&messageBus, sender),
 		func() (busmsg.ConnectionStatus, bool) {
 			return busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}, true
 		},
@@ -397,7 +397,7 @@ func TestNodeSettingsServiceSaveDeviceSettings_ImmediateStatusEvents(t *testing.
 	}
 	service := NewNodeSettingsService(
 		messageBus,
-		sender,
+		answeringReads(&messageBus, sender),
 		func() (busmsg.ConnectionStatus, bool) {
 			return busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}, true
 		},
@@ -598,7 +598,7 @@ func TestNodeSettingsServiceSavePowerSettings_ImmediateStatusEvents(t *testing.T
 	}
 	service := NewNodeSettingsService(
 		messageBus,
-		sender,
+		answeringReads(&messageBus, sender),
 		func() (busmsg.ConnectionStatus, bool) {
 			return busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}, true
 		},
@@ -815,7 +815,7 @@ func TestNodeSettingsServiceSaveDisplaySettings_ImmediateStatusEvents(t *testing
 	}
 	service := NewNodeSettingsService(
 		messageBus,
-		sender,
+		answeringReads(&messageBus, sender),
 		func() (busmsg.ConnectionStatus, bool) {
 			return busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}, true
 		},
@@ -1094,7 +1094,7 @@ func TestNodeSettingsServiceSaveLoRaSettings_ImmediateStatusEvents(t *testing.T)
 	}
 	service := NewNodeSettingsService(
 		messageBus,
-		sender,
+		answeringReads(&messageBus, sender),
 		func() (busmsg.ConnectionStatus, bool) {
 			return busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}, true
 		},
@@ -1339,7 +1339,7 @@ func TestNodeSettingsServiceSaveMQTTSettings_ImmediateStatusEvents(t *testing.T)
 	}
 	service := NewNodeSettingsService(
 		messageBus,
-		sender,
+		answeringReads(&messageBus, sender),
 		func() (busmsg.ConnectionStatus, bool) {
 			return busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}, true
 		},
@@ -1508,7 +1508,7 @@ func TestNodeSettingsServiceSaveRangeTestSettings_ImmediateStatusEvents(t *testi
 	}
 	service := NewNodeSettingsService(
 		messageBus,
-		sender,
+		answeringReads(&messageBus, sender),
 		func() (busmsg.ConnectionStatus, bool) {
 			return busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}, true
 		},
@@ -1661,7 +1661,7 @@ func TestNodeSettingsServiceSaveBluetoothSettings_ImmediateStatusEvents(t *testi
 	}
 	service := NewNodeSettingsService(
 		messageBus,
-		sender,
+		answeringReads(&messageBus, sender),
 		func() (busmsg.ConnectionStatus, bool) {
 			return busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}, true
 		},

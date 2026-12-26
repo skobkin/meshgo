@@ -41,25 +41,26 @@ func (s *NodeSettingsService) LoadNetworkSettings(ctx context.Context, target No
 }
 
 func (s *NodeSettingsService) SaveNetworkSettings(ctx context.Context, target NodeSettingsTarget, settings NodeNetworkSettings) error {
-	return s.saveConfig(ctx, target, "set_config.network", &generated.Config{
-		PayloadVariant: &generated.Config_Network{
-			Network: &generated.Config_NetworkConfig{
-				WifiEnabled:      settings.WifiEnabled,
-				WifiSsid:         settings.WifiSSID,
-				WifiPsk:          settings.WifiPSK,
-				NtpServer:        strings.TrimSpace(settings.NTPServer),
-				EthEnabled:       settings.EthernetEnabled,
-				AddressMode:      generated.Config_NetworkConfig_AddressMode(settings.AddressMode),
-				RsyslogServer:    strings.TrimSpace(settings.RsyslogServer),
-				EnabledProtocols: settings.EnabledProtocols,
-				Ipv6Enabled:      settings.IPv6Enabled,
-				Ipv4Config: &generated.Config_NetworkConfig_IpV4Config{
-					Ip:      settings.IPv4Address,
-					Gateway: settings.IPv4Gateway,
-					Subnet:  settings.IPv4Subnet,
-					Dns:     settings.IPv4DNS,
-				},
-			},
-		},
-	})
+	return updateConfig(ctx, s, target, "set_config.network", generated.AdminMessage_NETWORK_CONFIG,
+		(*generated.Config).GetNetwork, func(network *generated.Config_NetworkConfig) {
+			network.WifiEnabled = settings.WifiEnabled
+			network.WifiSsid = settings.WifiSSID
+			network.WifiPsk = settings.WifiPSK
+			network.NtpServer = strings.TrimSpace(settings.NTPServer)
+			network.EthEnabled = settings.EthernetEnabled
+			network.AddressMode = generated.Config_NetworkConfig_AddressMode(settings.AddressMode)
+			network.RsyslogServer = strings.TrimSpace(settings.RsyslogServer)
+			network.EnabledProtocols = settings.EnabledProtocols
+			network.Ipv6Enabled = settings.IPv6Enabled
+			// A node without static addresses has no ipv4_config at all.
+			if network.Ipv4Config == nil && settings.IPv4Address|settings.IPv4Gateway|settings.IPv4Subnet|settings.IPv4DNS != 0 {
+				network.Ipv4Config = &generated.Config_NetworkConfig_IpV4Config{}
+			}
+			if ipv4 := network.Ipv4Config; ipv4 != nil {
+				ipv4.Ip = settings.IPv4Address
+				ipv4.Gateway = settings.IPv4Gateway
+				ipv4.Subnet = settings.IPv4Subnet
+				ipv4.Dns = settings.IPv4DNS
+			}
+		})
 }

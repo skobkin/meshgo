@@ -32,18 +32,15 @@ func (s *NodeSettingsService) LoadDetectionSensorSettings(ctx context.Context, t
 }
 
 func (s *NodeSettingsService) SaveDetectionSensorSettings(ctx context.Context, target NodeSettingsTarget, settings NodeDetectionSensorSettings) error {
-	return s.saveModuleConfig(ctx, target, "set_module_config.detection_sensor", &generated.ModuleConfig{
-		PayloadVariant: &generated.ModuleConfig_DetectionSensor{
-			DetectionSensor: &generated.ModuleConfig_DetectionSensorConfig{
-				Enabled:              settings.Enabled,
-				MinimumBroadcastSecs: settings.MinimumBroadcastSecs,
-				StateBroadcastSecs:   settings.StateBroadcastSecs,
-				SendBell:             settings.SendBell,
-				Name:                 settings.Name,
-				MonitorPin:           settings.MonitorPin,
-				DetectionTriggerType: generated.ModuleConfig_DetectionSensorConfig_TriggerType(settings.DetectionTriggerType),
-				UsePullup:            settings.UsePullup,
-			},
-		},
-	})
+	return updateModuleConfig(ctx, s, target, "set_module_config.detection_sensor", generated.AdminMessage_DETECTIONSENSOR_CONFIG,
+		(*generated.ModuleConfig).GetDetectionSensor, func(detection *generated.ModuleConfig_DetectionSensorConfig) {
+			detection.Enabled = settings.Enabled
+			detection.MinimumBroadcastSecs = settings.MinimumBroadcastSecs
+			detection.StateBroadcastSecs = settings.StateBroadcastSecs
+			detection.SendBell = settings.SendBell
+			detection.Name = settings.Name
+			detection.MonitorPin = settings.MonitorPin
+			detection.DetectionTriggerType = generated.ModuleConfig_DetectionSensorConfig_TriggerType(settings.DetectionTriggerType)
+			detection.UsePullup = settings.UsePullup
+		})
 }

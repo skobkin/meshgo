@@ -47,7 +47,10 @@ func (s *NodeSettingsService) sendAdminAction(ctx context.Context, target NodeSe
 	actionCtx, cancel := context.WithTimeout(ctx, nodeSettingsOpTimeout)
 	defer cancel()
 
-	if err := s.sendAdminAndWaitStatus(actionCtx, nodeNum, action, message); err != nil {
+	node := s.openLink(actionCtx, target, nodeNum)
+	defer node.close()
+
+	if err := s.sendAdminAndWaitStatus(actionCtx, node, action, message); err != nil {
 		return fmt.Errorf("%s: %w", action, err)
 	}
 

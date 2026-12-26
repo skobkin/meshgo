@@ -264,7 +264,7 @@ func newNodeRangeTestSettingsPage(dep RuntimeDependencies, saveGate *nodeSetting
 		updateButtons()
 
 		go func(settings app.NodeRangeTestSettings) {
-			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
+			ctx, cancel, report := newNodeSettingsSaveContext(nodeSettingsSaveTimeout)
 			defer cancel()
 			err := dep.Actions.NodeSettings.SaveRangeTestSettings(ctx, target, settings)
 			fyne.Do(func() {
@@ -275,7 +275,7 @@ func newNodeRangeTestSettingsPage(dep RuntimeDependencies, saveGate *nodeSetting
 				}
 				if err != nil {
 					nodeSettingsTabLogger.Warn("saving node range test settings failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
-					controls.SetStatus("Save failed: "+err.Error(), 0, 3)
+					controls.SetStatus(withSaveWarnings("Save failed: "+err.Error(), report), 0, 3)
 					mu.Unlock()
 					updateButtons()
 
@@ -289,7 +289,7 @@ func newNodeRangeTestSettingsPage(dep RuntimeDependencies, saveGate *nodeSetting
 
 				applyForm(applied)
 				nodeSettingsTabLogger.Info("saved node range test settings", "page_id", pageID, "node_id", target.NodeID)
-				controls.SetStatus("Saved range test settings.", 3, 3)
+				controls.SetStatus(withSaveWarnings("Saved range test settings.", report), 3, 3)
 				updateButtons()
 			})
 		}(next)

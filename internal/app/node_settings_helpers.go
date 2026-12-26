@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -23,7 +24,19 @@ func (s *NodeSettingsService) loadConfig(
 	if parseErr != nil {
 		return nil, parseErr
 	}
-	s.logger.Info("requesting node config", "action", action, "node_id", strings.TrimSpace(target.NodeID), "node_num", nodeNum)
+	node := s.openLink(ctx, target, nodeNum)
+	defer node.close()
+
+	return s.readConfig(ctx, node, configType, action)
+}
+
+func (s *NodeSettingsService) readConfig(
+	ctx context.Context,
+	node *nodeLink,
+	configType generated.AdminMessage_ConfigType,
+	action string,
+) (*generated.Config, error) {
+	s.logger.Info("requesting node config", "action", action, "node_num", node.num)
 
 	loadCtx, cancel := context.WithTimeout(ctx, nodeSettingsOpTimeout)
 	defer cancel()
@@ -33,7 +46,7 @@ func (s *NodeSettingsService) loadConfig(
 		err  error
 	)
 	for attempt := 0; attempt <= nodeSettingsReadRetry; attempt++ {
-		resp, err = s.sendAdminAndWaitResponse(loadCtx, nodeNum, action, &generated.AdminMessage{
+		resp, err = s.sendAdminAndWaitResponse(loadCtx, node, action, &generated.AdminMessage{
 			PayloadVariant: &generated.AdminMessage_GetConfigRequest{GetConfigRequest: configType},
 		})
 		if err == nil {
@@ -65,7 +78,19 @@ func (s *NodeSettingsService) loadModuleConfig(
 	if parseErr != nil {
 		return nil, parseErr
 	}
-	s.logger.Info("requesting node module config", "action", action, "node_id", strings.TrimSpace(target.NodeID), "node_num", nodeNum)
+	node := s.openLink(ctx, target, nodeNum)
+	defer node.close()
+
+	return s.readModuleConfig(ctx, node, configType, action)
+}
+
+func (s *NodeSettingsService) readModuleConfig(
+	ctx context.Context,
+	node *nodeLink,
+	configType generated.AdminMessage_ModuleConfigType,
+	action string,
+) (*generated.ModuleConfig, error) {
+	s.logger.Info("requesting node module config", "action", action, "node_num", node.num)
 
 	loadCtx, cancel := context.WithTimeout(ctx, nodeSettingsOpTimeout)
 	defer cancel()
@@ -75,7 +100,7 @@ func (s *NodeSettingsService) loadModuleConfig(
 		err  error
 	)
 	for attempt := 0; attempt <= nodeSettingsReadRetry; attempt++ {
-		resp, err = s.sendAdminAndWaitResponse(loadCtx, nodeNum, action, &generated.AdminMessage{
+		resp, err = s.sendAdminAndWaitResponse(loadCtx, node, action, &generated.AdminMessage{
 			PayloadVariant: &generated.AdminMessage_GetModuleConfigRequest{
 				GetModuleConfigRequest: configType,
 			},
@@ -96,55 +121,126 @@ func (s *NodeSettingsService) loadModuleConfig(
 	return cfg, nil
 }
 
-func (s *NodeSettingsService) saveConfig(
+// Firmware stores a section as it is sent, so a save starts from what the node
+// has and changes only what MeshGo knows. Anything else, like the fields of a
+// newer firmware, would be reset. A nil message means that the node didn't send
+// the section.
+
+func configUpdate[S comparable](
 	ctx context.Context,
+	s *NodeSettingsService,
+	node *nodeLink,
+	action string,
+	configType generated.AdminMessage_ConfigType,
+	section func(*generated.Config) S,
+	apply func(S),
+) (*generated.AdminMessage, error) {
+	current, err := s.readConfig(ctx, node, configType, "get_config before "+action)
+	if err != nil {
+		return nil, fmt.Errorf("read current settings: %w", err)
+	}
+	config := cloneProtoMessage(current)
+	var missing S
+	if section(config) == missing {
+		return nil, fmt.Errorf("%s: the node didn't send the current settings", action)
+	}
+	apply(section(config))
+
+	return &generated.AdminMessage{PayloadVariant: &generated.AdminMessage_SetConfig{SetConfig: config}}, nil
+}
+
+func moduleConfigUpdate[S comparable](
+	ctx context.Context,
+	s *NodeSettingsService,
+	node *nodeLink,
+	action string,
+	configType generated.AdminMessage_ModuleConfigType,
+	section func(*generated.ModuleConfig) S,
+	apply func(S),
+) (*generated.AdminMessage, error) {
+	current, err := s.readModuleConfig(ctx, node, configType, "get_module_config before "+action)
+	if err != nil {
+		return nil, fmt.Errorf("read current settings: %w", err)
+	}
+	config := cloneProtoMessage(current)
+	var missing S
+	if section(config) == missing {
+		return nil, fmt.Errorf("%s: the node didn't send the current settings", action)
+	}
+	apply(section(config))
+
+	return &generated.AdminMessage{PayloadVariant: &generated.AdminMessage_SetModuleConfig{SetModuleConfig: config}}, nil
+}
+
+// updateConfig saves one section, with the fields which MeshGo knows set by apply.
+func updateConfig[S comparable](
+	ctx context.Context,
+	s *NodeSettingsService,
 	target NodeSettingsTarget,
 	action string,
-	config *generated.Config,
+	configType generated.AdminMessage_ConfigType,
+	section func(*generated.Config) S,
+	apply func(S),
 ) error {
-	if config == nil {
-		return fmt.Errorf("%s config payload is empty", action)
-	}
-
-	return s.runEditSettingsWrite(ctx, target, action, func(saveCtx context.Context, nodeNum uint32) error {
-		return s.sendAdminAndWaitStatus(saveCtx, nodeNum, action, &generated.AdminMessage{
-			PayloadVariant: &generated.AdminMessage_SetConfig{SetConfig: config},
-		})
+	return s.saveRead(ctx, target, action, func(readCtx context.Context, node *nodeLink) (*generated.AdminMessage, error) {
+		return configUpdate(readCtx, s, node, action, configType, section, apply)
 	})
 }
 
-func (s *NodeSettingsService) saveModuleConfig(
+func updateModuleConfig[S comparable](
+	ctx context.Context,
+	s *NodeSettingsService,
+	target NodeSettingsTarget,
+	action string,
+	configType generated.AdminMessage_ModuleConfigType,
+	section func(*generated.ModuleConfig) S,
+	apply func(S),
+) error {
+	return s.saveRead(ctx, target, action, func(readCtx context.Context, node *nodeLink) (*generated.AdminMessage, error) {
+		return moduleConfigUpdate(readCtx, s, node, action, configType, section, apply)
+	})
+}
+
+// saveRead writes the one message which read makes.
+func (s *NodeSettingsService) saveRead(
 	ctx context.Context,
 	target NodeSettingsTarget,
 	action string,
-	config *generated.ModuleConfig,
+	read func(context.Context, *nodeLink) (*generated.AdminMessage, error),
 ) error {
-	if config == nil {
-		return fmt.Errorf("%s module config payload is empty", action)
-	}
+	var message *generated.AdminMessage
 
-	return s.runEditSettingsWrite(ctx, target, action, func(saveCtx context.Context, nodeNum uint32) error {
-		return s.sendAdminAndWaitStatus(saveCtx, nodeNum, action, &generated.AdminMessage{
-			PayloadVariant: &generated.AdminMessage_SetModuleConfig{SetModuleConfig: config},
-		})
-	})
+	return s.editSettings(ctx, target, action, nodeSettingsOpTimeout,
+		func(readCtx context.Context, node *nodeLink) (err error) {
+			message, err = read(readCtx, node)
+
+			return err
+		},
+		func(saveCtx context.Context, node *nodeLink) error {
+			return s.sendAdminAndWaitStatus(saveCtx, node, action, message)
+		},
+	)
 }
 
 func (s *NodeSettingsService) runEditSettingsWrite(
 	ctx context.Context,
 	target NodeSettingsTarget,
 	action string,
-	write func(context.Context, uint32) error,
+	write func(context.Context, *nodeLink) error,
 ) error {
-	return s.runEditSettingsWriteWithTimeout(ctx, target, action, nodeSettingsOpTimeout, write)
+	return s.editSettings(ctx, target, action, nodeSettingsOpTimeout, nil, write)
 }
 
-func (s *NodeSettingsService) runEditSettingsWriteWithTimeout(
+// editSettings runs an edit transaction. read, if there is one, gets what write
+// needs from the node; it runs before the transaction is opened, so that nothing
+// is left open if it fails. The timeout is for the transaction alone.
+func (s *NodeSettingsService) editSettings(
 	ctx context.Context,
 	target NodeSettingsTarget,
 	action string,
 	timeout time.Duration,
-	write func(context.Context, uint32) error,
+	read func(context.Context, *nodeLink) error,
+	write func(context.Context, *nodeLink) error,
 ) error {
 	if s == nil || s.bus == nil || s.radio == nil {
 		return fmt.Errorf("node settings service is not initialized")
@@ -171,26 +267,44 @@ func (s *NodeSettingsService) runEditSettingsWriteWithTimeout(
 	}
 	defer release()
 
+	node := s.openLink(ctx, target, nodeNum)
+	defer s.closeSaveLink(node)
+
+	if read != nil {
+		if err := read(ctx, node); err != nil {
+			return err
+		}
+	}
+
 	saveCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "begin_edit_settings", &generated.AdminMessage{
+	if err := s.sendAdminAndWaitStatus(saveCtx, node, "begin_edit_settings", &generated.AdminMessage{
 		PayloadVariant: &generated.AdminMessage_BeginEditSettings{BeginEditSettings: true},
 	}); err != nil {
 		return fmt.Errorf("begin edit settings: %w", err)
 	}
 
-	if err := write(saveCtx, nodeNum); err != nil {
+	if err := write(saveCtx, node); err != nil {
 		return err
 	}
 
-	if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "commit_edit_settings", &generated.AdminMessage{
+	if err := s.sendAdminAndWaitStatus(saveCtx, node, "commit_edit_settings", &generated.AdminMessage{
 		PayloadVariant: &generated.AdminMessage_CommitEditSettings{CommitEditSettings: true},
 	}); err != nil {
 		return fmt.Errorf("commit edit settings: %w", err)
 	}
 
 	return nil
+}
+
+// closeSaveLink ends the link of a save, and asks for the channels if the save
+// has made that necessary.
+func (s *NodeSettingsService) closeSaveLink(node *nodeLink) {
+	node.close()
+	if node.reload {
+		s.reloadChannels()
+	}
 }
 
 func (s *NodeSettingsService) loadAdminString(
@@ -208,15 +322,31 @@ func (s *NodeSettingsService) loadAdminString(
 		return "", parseErr
 	}
 
+	node := s.openLink(ctx, target, nodeNum)
+	defer node.close()
+
 	loadCtx, cancel := context.WithTimeout(ctx, nodeSettingsOpTimeout)
 	defer cancel()
 
-	resp, err := s.sendAdminAndWaitResponse(loadCtx, nodeNum, action, request)
+	resp, err := s.sendAdminAndWaitResponse(loadCtx, node, action, request)
 	if err != nil {
 		return "", err
 	}
 
 	return strings.TrimSpace(extract(resp)), nil
+}
+
+// optionalAdminString turns the result of loadAdminString into a profile field,
+// which is left out if the firmware doesn't have the value.
+func optionalAdminString(value string, err error) (*string, error) {
+	if errors.Is(err, errAdminUnanswered) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return &value, nil
 }
 
 func (s *NodeSettingsService) saveAdminString(
@@ -226,8 +356,8 @@ func (s *NodeSettingsService) saveAdminString(
 	writeMessage func(string) *generated.AdminMessage,
 	value string,
 ) error {
-	return s.runEditSettingsWrite(ctx, target, action, func(saveCtx context.Context, nodeNum uint32) error {
-		return s.sendAdminAndWaitStatus(saveCtx, nodeNum, action, writeMessage(value))
+	return s.runEditSettingsWrite(ctx, target, action, func(saveCtx context.Context, node *nodeLink) error {
+		return s.sendAdminAndWaitStatus(saveCtx, node, action, writeMessage(value))
 	})
 }
 
@@ -239,7 +369,14 @@ func (s *NodeSettingsService) loadOwner(ctx context.Context, target NodeSettings
 	if parseErr != nil {
 		return nil, parseErr
 	}
-	s.logger.Info("requesting node owner settings", "action", "get_owner", "node_id", strings.TrimSpace(target.NodeID), "node_num", nodeNum)
+	node := s.openLink(ctx, target, nodeNum)
+	defer node.close()
+
+	return s.readOwner(ctx, node)
+}
+
+func (s *NodeSettingsService) readOwner(ctx context.Context, node *nodeLink) (*generated.User, error) {
+	s.logger.Info("requesting node owner settings", "action", "get_owner", "node_num", node.num)
 
 	loadCtx, cancel := context.WithTimeout(ctx, nodeSettingsOpTimeout)
 	defer cancel()
@@ -249,7 +386,7 @@ func (s *NodeSettingsService) loadOwner(ctx context.Context, target NodeSettings
 		err  error
 	)
 	for attempt := 0; attempt <= nodeSettingsReadRetry; attempt++ {
-		resp, err = s.sendAdminAndWaitResponse(loadCtx, nodeNum, "get_owner", &generated.AdminMessage{
+		resp, err = s.sendAdminAndWaitResponse(loadCtx, node, "get_owner", &generated.AdminMessage{
 			PayloadVariant: &generated.AdminMessage_GetOwnerRequest{GetOwnerRequest: true},
 		})
 		if err == nil {
@@ -266,18 +403,6 @@ func (s *NodeSettingsService) loadOwner(ctx context.Context, target NodeSettings
 	}
 
 	return owner, nil
-}
-
-func (s *NodeSettingsService) saveOwner(ctx context.Context, target NodeSettingsTarget, owner *generated.User) error {
-	if owner == nil {
-		return fmt.Errorf("set_owner owner payload is empty")
-	}
-
-	return s.runEditSettingsWrite(ctx, target, "set_owner", func(saveCtx context.Context, nodeNum uint32) error {
-		return s.sendAdminAndWaitStatus(saveCtx, nodeNum, "set_owner", &generated.AdminMessage{
-			PayloadVariant: &generated.AdminMessage_SetOwner{SetOwner: owner},
-		})
-	})
 }
 
 func cloneProtoMessage[T proto.Message](in T) T {

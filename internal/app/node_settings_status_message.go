@@ -25,11 +25,8 @@ func (s *NodeSettingsService) LoadStatusMessageSettings(ctx context.Context, tar
 }
 
 func (s *NodeSettingsService) SaveStatusMessageSettings(ctx context.Context, target NodeSettingsTarget, settings NodeStatusMessageSettings) error {
-	return s.saveModuleConfig(ctx, target, "set_module_config.status_message", &generated.ModuleConfig{
-		PayloadVariant: &generated.ModuleConfig_Statusmessage{
-			Statusmessage: &generated.ModuleConfig_StatusMessageConfig{
-				NodeStatus: settings.NodeStatus,
-			},
-		},
-	})
+	return updateModuleConfig(ctx, s, target, "set_module_config.status_message", generated.AdminMessage_STATUSMESSAGE_CONFIG,
+		(*generated.ModuleConfig).GetStatusmessage, func(status *generated.ModuleConfig_StatusMessageConfig) {
+			status.NodeStatus = settings.NodeStatus
+		})
 }

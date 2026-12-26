@@ -31,17 +31,14 @@ func (s *NodeSettingsService) LoadAudioSettings(ctx context.Context, target Node
 }
 
 func (s *NodeSettingsService) SaveAudioSettings(ctx context.Context, target NodeSettingsTarget, settings NodeAudioSettings) error {
-	return s.saveModuleConfig(ctx, target, "set_module_config.audio", &generated.ModuleConfig{
-		PayloadVariant: &generated.ModuleConfig_Audio{
-			Audio: &generated.ModuleConfig_AudioConfig{
-				Codec2Enabled: settings.Codec2Enabled,
-				PttPin:        settings.PTTPin,
-				Bitrate:       generated.ModuleConfig_AudioConfig_Audio_Baud(settings.Bitrate),
-				I2SWs:         settings.I2SWordSelect,
-				I2SSd:         settings.I2SDataIn,
-				I2SDin:        settings.I2SDataOut,
-				I2SSck:        settings.I2SClock,
-			},
-		},
-	})
+	return updateModuleConfig(ctx, s, target, "set_module_config.audio", generated.AdminMessage_AUDIO_CONFIG,
+		(*generated.ModuleConfig).GetAudio, func(audio *generated.ModuleConfig_AudioConfig) {
+			audio.Codec2Enabled = settings.Codec2Enabled
+			audio.PttPin = settings.PTTPin
+			audio.Bitrate = generated.ModuleConfig_AudioConfig_Audio_Baud(settings.Bitrate)
+			audio.I2SWs = settings.I2SWordSelect
+			audio.I2SSd = settings.I2SDataIn
+			audio.I2SDin = settings.I2SDataOut
+			audio.I2SSck = settings.I2SClock
+		})
 }

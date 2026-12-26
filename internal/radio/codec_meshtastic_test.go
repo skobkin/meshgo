@@ -1387,3 +1387,35 @@ func TestMeshtasticCodec_TellsHowADownloadProgresses(t *testing.T) {
 		}
 	}
 }
+
+func TestMeshtasticCodecDecodesNodeNumberAndClientNotification(t *testing.T) {
+	codec := mustNewMeshtasticCodec(t)
+	decode := func(wire *generated.FromRadio) DecodedFrame {
+		t.Helper()
+		payload, err := proto.Marshal(wire)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		frame, err := codec.DecodeFromRadio(payload)
+		if err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+
+		return frame
+	}
+
+	frame := decode(&generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{MyInfo: &generated.MyNodeInfo{MyNodeNum: 7}}})
+	if frame.LocalNode == nil || frame.LocalNode.NodeNum != 7 {
+		t.Fatalf("local node: %+v", frame.LocalNode)
+	}
+
+	frame = decode(&generated.FromRadio{PayloadVariant: &generated.FromRadio_ClientNotification{ClientNotification: &generated.ClientNotification{
+		Level: generated.LogRecord_WARNING, Message: "rejected", ReplyId: proto.Uint32(42),
+	}}})
+	if got := frame.ClientNotification; got == nil || got.Level != generated.LogRecord_WARNING || got.Message != "rejected" || got.ReplyID != 42 {
+		t.Fatalf("notification: %+v", got)
+	}
+	if frame.DownloadFrame {
+		t.Fatal("a notification is not a part of a download")
+	}
+}

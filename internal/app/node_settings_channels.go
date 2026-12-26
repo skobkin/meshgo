@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"math"
@@ -9,6 +8,7 @@ import (
 	"time"
 
 	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -29,7 +29,18 @@ func (s *NodeSettingsService) LoadChannelSettings(ctx context.Context, target No
 	if parseErr != nil {
 		return NodeChannelSettingsList{}, parseErr
 	}
-	s.logger.Info("requesting node channel settings", "node_id", strings.TrimSpace(target.NodeID), "node_num", nodeNum)
+	node := s.openLink(ctx, target, nodeNum)
+	defer node.close()
+
+	return s.readChannelSettings(ctx, target, node)
+}
+
+func (s *NodeSettingsService) readChannelSettings(
+	ctx context.Context,
+	target NodeSettingsTarget,
+	node *nodeLink,
+) (NodeChannelSettingsList, error) {
+	s.logger.Info("requesting node channel settings", "node_id", strings.TrimSpace(target.NodeID), "node_num", node.num)
 
 	loadCtx, cancel := context.WithTimeout(ctx, nodeSettingsChannelsReadTimeout)
 	defer cancel()
@@ -43,7 +54,7 @@ func (s *NodeSettingsService) LoadChannelSettings(ctx context.Context, target No
 			err  error
 		)
 		for attempt := 0; attempt <= nodeSettingsReadRetry; attempt++ {
-			resp, err = s.sendAdminAndWaitResponse(loadCtx, nodeNum, action, &generated.AdminMessage{
+			resp, err = s.sendAdminAndWaitResponse(loadCtx, node, action, &generated.AdminMessage{
 				PayloadVariant: &generated.AdminMessage_GetChannelRequest{GetChannelRequest: requestIndex},
 			})
 			if err == nil {
@@ -97,7 +108,7 @@ func (s *NodeSettingsService) LoadChannelSettings(ctx context.Context, target No
 			continue
 		}
 
-		settings := nodeChannelSettingsFromProto(channel.GetSettings())
+		settings := NodeChannelSettingsFromProto(channel.GetSettings())
 		slots[index] = &settings
 	}
 
@@ -146,7 +157,10 @@ func (s *NodeSettingsService) SaveChannelSettings(ctx context.Context, target No
 	saveCtx, cancel := context.WithTimeout(ctx, nodeSettingsChannelsSaveTimeout)
 	defer cancel()
 
-	current, err := s.LoadChannelSettings(saveCtx, target)
+	node := s.openLink(saveCtx, target, nodeNum)
+	defer s.closeSaveLink(node)
+
+	current, err := s.readChannelSettings(saveCtx, target, node)
 	if err != nil {
 		s.logger.Warn("loading current channel settings before save failed", "node_id", strings.TrimSpace(target.NodeID), "error", err)
 
@@ -168,7 +182,7 @@ func (s *NodeSettingsService) SaveChannelSettings(ctx context.Context, target No
 		return nil
 	}
 
-	if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "begin_edit_settings", &generated.AdminMessage{
+	if err := s.sendAdminAndWaitStatus(saveCtx, node, "begin_edit_settings", &generated.AdminMessage{
 		PayloadVariant: &generated.AdminMessage_BeginEditSettings{BeginEditSettings: true},
 	}); err != nil {
 		s.logger.Warn("begin edit settings failed", "node_id", strings.TrimSpace(target.NodeID), "error", err)
@@ -177,10 +191,10 @@ func (s *NodeSettingsService) SaveChannelSettings(ctx context.Context, target No
 	}
 
 	// Also after a failure: the channels sent until then may have changed.
-	defer s.reloadChannels()
+	node.reload = true
 	for index, change := range changes {
 		action := fmt.Sprintf("set_channel.%d", change.GetIndex())
-		if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, action, &generated.AdminMessage{
+		if err := s.sendAdminAndWaitStatus(saveCtx, node, action, &generated.AdminMessage{
 			PayloadVariant: &generated.AdminMessage_SetChannel{SetChannel: change},
 		}); err != nil {
 			s.logger.Warn(
@@ -202,7 +216,7 @@ func (s *NodeSettingsService) SaveChannelSettings(ctx context.Context, target No
 		}
 	}
 
-	if err := s.sendAdminAndWaitStatus(saveCtx, nodeNum, "commit_edit_settings", &generated.AdminMessage{
+	if err := s.sendAdminAndWaitStatus(saveCtx, node, "commit_edit_settings", &generated.AdminMessage{
 		PayloadVariant: &generated.AdminMessage_CommitEditSettings{CommitEditSettings: true},
 	}); err != nil {
 		s.logger.Warn("commit edit settings failed", "node_id", strings.TrimSpace(target.NodeID), "error", err)
@@ -236,7 +250,7 @@ func diffNodeChannels(current []NodeChannelSettings, desired []NodeChannelSettin
 		slot := int(index)
 		currentSettings, hasCurrent := nodeChannelAt(current, slot)
 		desiredSettings, hasDesired := nodeChannelAt(desired, slot)
-		if hasCurrent == hasDesired && (!hasCurrent || nodeChannelSettingsEqual(currentSettings, desiredSettings)) {
+		if hasCurrent == hasDesired && (!hasCurrent || currentSettings.Equal(desiredSettings)) {
 			continue
 		}
 
@@ -247,7 +261,7 @@ func diffNodeChannels(current []NodeChannelSettings, desired []NodeChannelSettin
 			} else {
 				channel.Role = generated.Channel_SECONDARY
 			}
-			channel.Settings = nodeChannelSettingsToProto(desiredSettings)
+			channel.Settings = desiredSettings.Proto()
 		} else {
 			channel.Role = generated.Channel_DISABLED
 			channel.Settings = &generated.ChannelSettings{}
@@ -266,7 +280,8 @@ func nodeChannelAt(channels []NodeChannelSettings, index int) (NodeChannelSettin
 	return cloneNodeChannelSettings(channels[index]), true
 }
 
-func nodeChannelSettingsFromProto(settings *generated.ChannelSettings) NodeChannelSettings {
+// NodeChannelSettingsFromProto reads a channel as the node has it.
+func NodeChannelSettingsFromProto(settings *generated.ChannelSettings) NodeChannelSettings {
 	if settings == nil {
 		return NodeChannelSettings{}
 	}
@@ -281,45 +296,50 @@ func nodeChannelSettingsFromProto(settings *generated.ChannelSettings) NodeChann
 		DownlinkEnabled:   settings.GetDownlinkEnabled(),
 		PositionPrecision: module.GetPositionPrecision(),
 		Muted:             module.GetIsMuted(),
+		source:            cloneProtoMessage(settings),
 	}
 }
 
-func nodeChannelSettingsToProto(settings NodeChannelSettings) *generated.ChannelSettings {
-	module := &generated.ModuleSettings{
-		PositionPrecision: settings.PositionPrecision,
-		IsMuted:           settings.Muted,
-	}
+// WithHiddenFieldsOf returns s as an edit of the channel which other describes:
+// it keeps what the node holds for that one and MeshGo doesn't show.
+func (s NodeChannelSettings) WithHiddenFieldsOf(other NodeChannelSettings) NodeChannelSettings {
+	s.source = other.source
 
-	return &generated.ChannelSettings{
-		Psk:             cloneBytes(settings.PSK),
-		Name:            strings.TrimSpace(settings.Name),
-		Id:              settings.ID,
-		UplinkEnabled:   settings.UplinkEnabled,
-		DownlinkEnabled: settings.DownlinkEnabled,
-		ModuleSettings:  module,
-	}
+	return s
 }
 
-func nodeChannelSettingsEqual(left, right NodeChannelSettings) bool {
-	return strings.TrimSpace(left.Name) == strings.TrimSpace(right.Name) &&
-		left.ID == right.ID &&
-		left.UplinkEnabled == right.UplinkEnabled &&
-		left.DownlinkEnabled == right.DownlinkEnabled &&
-		left.PositionPrecision == right.PositionPrecision &&
-		left.Muted == right.Muted &&
-		bytes.Equal(left.PSK, right.PSK)
+// Proto returns the channel as it is sent to a node.
+func (s NodeChannelSettings) Proto() *generated.ChannelSettings {
+	out := &generated.ChannelSettings{}
+	if s.source != nil {
+		out = cloneProtoMessage(s.source)
+	}
+	out.Psk = cloneBytes(s.PSK)
+	out.Name = strings.TrimSpace(s.Name)
+	out.Id = s.ID
+	out.UplinkEnabled = s.UplinkEnabled
+	out.DownlinkEnabled = s.DownlinkEnabled
+	if out.ModuleSettings == nil {
+		out.ModuleSettings = &generated.ModuleSettings{}
+	}
+	out.ModuleSettings.PositionPrecision = s.PositionPrecision
+	out.ModuleSettings.IsMuted = s.Muted
+
+	return out
+}
+
+// Equal reports whether both channels would be sent to a node alike.
+func (s NodeChannelSettings) Equal(other NodeChannelSettings) bool {
+	return proto.Equal(s.Proto(), other.Proto())
 }
 
 func cloneNodeChannelSettings(value NodeChannelSettings) NodeChannelSettings {
-	return NodeChannelSettings{
-		Name:              strings.TrimSpace(value.Name),
-		PSK:               cloneBytes(value.PSK),
-		ID:                value.ID,
-		UplinkEnabled:     value.UplinkEnabled,
-		DownlinkEnabled:   value.DownlinkEnabled,
-		PositionPrecision: value.PositionPrecision,
-		Muted:             value.Muted,
-	}
+	// The message from the node is never changed, so the copies can share it.
+	out := value
+	out.Name = strings.TrimSpace(value.Name)
+	out.PSK = cloneBytes(value.PSK)
+
+	return out
 }
 
 func safeIntToInt32(value int) (int32, bool) {

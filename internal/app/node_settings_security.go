@@ -31,17 +31,14 @@ func (s *NodeSettingsService) LoadSecuritySettings(ctx context.Context, target N
 }
 
 func (s *NodeSettingsService) SaveSecuritySettings(ctx context.Context, target NodeSettingsTarget, settings NodeSecuritySettings) error {
-	return s.saveConfig(ctx, target, "set_config.security", &generated.Config{
-		PayloadVariant: &generated.Config_Security{
-			Security: &generated.Config_SecurityConfig{
-				PublicKey:           cloneBytes(settings.PublicKey),
-				PrivateKey:          cloneBytes(settings.PrivateKey),
-				AdminKey:            cloneBytesList(settings.AdminKeys),
-				IsManaged:           settings.IsManaged,
-				SerialEnabled:       settings.SerialEnabled,
-				DebugLogApiEnabled:  settings.DebugLogAPIEnabled,
-				AdminChannelEnabled: settings.AdminChannelEnabled,
-			},
-		},
-	})
+	return updateConfig(ctx, s, target, "set_config.security", generated.AdminMessage_SECURITY_CONFIG,
+		(*generated.Config).GetSecurity, func(security *generated.Config_SecurityConfig) {
+			security.PublicKey = cloneBytes(settings.PublicKey)
+			security.PrivateKey = cloneBytes(settings.PrivateKey)
+			security.AdminKey = cloneBytesList(settings.AdminKeys)
+			security.IsManaged = settings.IsManaged
+			security.SerialEnabled = settings.SerialEnabled
+			security.DebugLogApiEnabled = settings.DebugLogAPIEnabled
+			security.AdminChannelEnabled = settings.AdminChannelEnabled
+		})
 }

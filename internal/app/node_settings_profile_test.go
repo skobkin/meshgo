@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/skobkin/meshgo/internal/bus"
+	"github.com/skobkin/meshgo/internal/domain"
 	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
@@ -74,6 +75,20 @@ func TestEncodeDecodeDeviceProfile_RoundTrip(t *testing.T) {
 func TestNodeSettingsServiceExportProfileLoadsLoRaOnce(t *testing.T) {
 	t.Parallel()
 
+	checkExportProfile(t, true)
+}
+
+// Firmware built without the ringtone and the canned messages acknowledges the
+// requests for them and nothing more.
+func TestNodeSettingsServiceExportProfileWithoutRingtoneAndMessages(t *testing.T) {
+	t.Parallel()
+
+	checkExportProfile(t, false)
+}
+
+func checkExportProfile(t *testing.T, hasStrings bool) {
+	t.Helper()
+
 	var messageBus bus.MessageBus
 	packetID := uint32(50)
 	loraRequests := 0
@@ -138,7 +153,14 @@ func TestNodeSettingsServiceExportProfileLoadsLoRaOnce(t *testing.T) {
 				t.Fatalf("unexpected profile export request: %T", request)
 			}
 
-			publishAdminReply(messageBus, to, packetID, response)
+			if !hasStrings && (payload.GetGetRingtoneRequest() || payload.GetGetCannedMessageModuleMessagesRequest()) {
+				messageBus.Publish(bus.TopicMessageStatus, domain.MessageStatusUpdate{
+					DeviceMessageID: stringFromUint32(packetID),
+					Status:          domain.MessageStatusAcked,
+				})
+			} else {
+				publishAdminReply(messageBus, to, packetID, response)
+			}
 			result := stringFromUint32(packetID)
 			packetID++
 
@@ -167,6 +189,9 @@ func TestNodeSettingsServiceExportProfileLoadsLoRaOnce(t *testing.T) {
 	}
 	if channelSet.GetLoraConfig().GetHopLimit() != loraConfig.GetHopLimit() {
 		t.Fatalf("unexpected channel URL LoRa config: %+v", channelSet.GetLoraConfig())
+	}
+	if (profile.Ringtone != nil) != hasStrings || (profile.CannedMessages != nil) != hasStrings {
+		t.Fatalf("ringtone %v, canned messages %v", profile.Ringtone, profile.CannedMessages)
 	}
 }
 
@@ -385,7 +410,7 @@ func TestNodeSettingsServiceImportProfile_AppliesChannelsLast(t *testing.T) {
 			return result, nil
 		},
 	}
-	service, busRef := newTestNodeSettingsService(t, sender, true)
+	service, busRef := newTestNodeSettingsService(t, answeringReads(&messageBus, sender), true)
 	messageBus = busRef
 
 	ctx, cancel := contextWithTimeout(t)
@@ -466,12 +491,13 @@ func TestNodeSettingsServiceImportProfile_UsesLongAggregateTimeout(t *testing.T)
 	ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsProfileImportTimeout)
 	defer cancel()
 
-	err := service.runEditSettingsWriteWithTimeout(
+	err := service.editSettings(
 		ctx,
 		mustLocalNodeTarget(),
 		"install_profile",
 		nodeSettingsProfileImportTimeout,
-		func(saveCtx context.Context, _ uint32) error {
+		nil,
+		func(saveCtx context.Context, _ *nodeLink) error {
 			deadline, ok := saveCtx.Deadline()
 			if !ok {
 				t.Fatal("expected profile import context deadline")

@@ -177,7 +177,7 @@ func TestNodeStoreChangeReachesEveryScreen(t *testing.T) {
 	nodesTab := newNodesTabWithActions(store, messageBus, nil, NodesTabActions{})
 	mapTab := newMapTab(store, messageBus, nil, meshapp.Paths{}, config.MapViewportConfig{}, config.MapDisplayConfig{}, theme.VariantDark, nil).(*mapTabWidget)
 	chatsTab := newChatsTab(nil, chatStore, nil, resolveNodeDisplayName(store), nil, nil, messageBus, "", 0, nil, nil, nil, nil, nil, nil)
-	userPage := newNodeUserSettingsPage(dep, nil)
+	userPage, _ := newNodeUserSettingsPage(dep, nil)
 	overview, stop := newNodeOverviewContent(nodeOverviewOptions{NodeStore: store, Bus: messageBus, NodeID: func() string { return nodeID }})
 	defer stop()
 	for _, content := range []fyne.CanvasObject{nodesTab, chatsTab, userPage, overview} {
@@ -241,8 +241,12 @@ func TestNodeUserSettingsPageKeepsSavedSettingsOnNodeUpdates(t *testing.T) {
 	dep := newNodeSettingsRuntimeDeps(&nodeSettingsActionSpy{})
 	dep.Data.Bus = messageBus
 	dep.Data.NodeStore = store
-	page := newNodeUserSettingsPage(dep, nil)
+	page, open := newNodeUserSettingsPage(dep, nil)
 	_ = fynetest.NewTempWindow(t, page)
+	open()
+	ui.waitFor(t, func() bool { return hasLabelText(page, "Reloaded user settings from device.") })
+	// The loaded values come from the node; put back the store's name.
+	mustFindFormEntry(t, page, "Long Name").SetText("Alpha")
 
 	ham, ok := mustFindFormItem(t, page, "Licensed amateur radio (HAM)").Widget.(*widget.Check)
 	if !ok {

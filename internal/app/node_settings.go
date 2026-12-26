@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +31,13 @@ type adminSender interface {
 // again. The call must not wait.
 type fullConfigRequester interface {
 	RequestFullConfig()
+}
+
+// staleChannelRequester is an adminSender which knows that a node number change
+// has left the channels stale, and asks for them again if so. The call must not
+// wait.
+type staleChannelRequester interface {
+	RequestStaleChannels()
 }
 
 // NodeSettingsService exchanges admin messages with a connected node.
@@ -67,6 +75,47 @@ func (s *NodeSettingsService) TrackCapabilities(tracker *NodeCapabilitiesTracker
 	s.capabilities = tracker
 }
 
+// Start makes the service follow number changes which happen at any time, for
+// example by another client, until ctx ends.
+func (s *NodeSettingsService) Start(ctx context.Context) {
+	if _, ok := s.radio.(staleChannelRequester); !ok || s.bus == nil {
+		return
+	}
+	changes := s.bus.Subscribe(bus.TopicLocalNode)
+	go func() {
+		defer s.bus.Unsubscribe(changes, bus.TopicLocalNode)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case raw, ok := <-changes:
+				if !ok {
+					return
+				}
+				if node, ok := raw.(busmsg.LocalNodeInfo); ok && node.PreviousNum != 0 {
+					s.requestStaleChannels()
+				}
+			}
+		}
+	}()
+}
+
+// requestStaleChannels leaves the request to the end of a running save, as the
+// download would hold up its answers.
+func (s *NodeSettingsService) requestStaleChannels() {
+	s.saveInFlightMu.Lock()
+	defer s.saveInFlightMu.Unlock()
+	if !s.saveInFlight {
+		s.requestStaleChannelsLocked()
+	}
+}
+
+func (s *NodeSettingsService) requestStaleChannelsLocked() {
+	if requester, ok := s.radio.(staleChannelRequester); ok {
+		requester.RequestStaleChannels()
+	}
+}
+
 func (s *NodeSettingsService) beginSave() (func(), error) {
 	s.saveInFlightMu.Lock()
 	if s.saveInFlight {
@@ -80,6 +129,7 @@ func (s *NodeSettingsService) beginSave() (func(), error) {
 	return func() {
 		s.saveInFlightMu.Lock()
 		s.saveInFlight = false
+		s.requestStaleChannelsLocked()
 		s.saveInFlightMu.Unlock()
 	}, nil
 }
@@ -97,31 +147,17 @@ func (s *NodeSettingsService) reloadChannels() {
 // wantResponse=true and correlates the response to the sent request ID.
 func (s *NodeSettingsService) sendAdminAndWaitResponse(
 	ctx context.Context,
-	to uint32,
+	node *nodeLink,
 	action string,
 	message *generated.AdminMessage,
 ) (*generated.AdminMessage, error) {
-	adminSub := s.bus.Subscribe(bus.TopicAdminMessage)
-	defer s.bus.Unsubscribe(adminSub, bus.TopicAdminMessage)
-	statusSub := s.bus.Subscribe(bus.TopicMessageStatus)
-	defer s.bus.Unsubscribe(statusSub, bus.TopicMessageStatus)
-	connSub := s.bus.Subscribe(bus.TopicConnStatus)
-	defer s.bus.Unsubscribe(connSub, bus.TopicConnStatus)
-
-	requestID, err := s.sendAdmin(to, true, message)
-	if err != nil {
-		return nil, err
-	}
-	s.logger.Info("sent node settings admin request", "action", action, "request_id", requestID, "to", to)
-
-	event, err := s.waitAdminResponse(ctx, adminSub, statusSub, connSub, requestID)
+	event, err := s.exchange(ctx, node, action, true, message, nil)
 	if err != nil {
 		return nil, err
 	}
 	s.logger.Info(
 		"received node settings admin response",
 		"action", action,
-		"request_id", requestID,
 		"response_request_id", event.RequestID,
 		"response_reply_id", event.ReplyID,
 		"from", event.From,
@@ -135,24 +171,228 @@ func (s *NodeSettingsService) sendAdminAndWaitResponse(
 
 // sendAdminAndWaitStatus is used for write/update requests where delivery status
 // (sent/acked/failed) is sufficient and no admin response payload is expected.
-func (s *NodeSettingsService) sendAdminAndWaitStatus(ctx context.Context, to uint32, action string, message *generated.AdminMessage) error {
-	sub := s.bus.Subscribe(bus.TopicMessageStatus)
-	defer s.bus.Unsubscribe(sub, bus.TopicMessageStatus)
-	connSub := s.bus.Subscribe(bus.TopicConnStatus)
-	defer s.bus.Unsubscribe(connSub, bus.TopicConnStatus)
+func (s *NodeSettingsService) sendAdminAndWaitStatus(ctx context.Context, node *nodeLink, action string, message *generated.AdminMessage) error {
+	return s.sendAdminUnlessApplied(ctx, node, action, message, nil)
+}
 
-	requestID, err := s.sendAdmin(to, false, message)
-	if err != nil {
+// sendAdminUnlessApplied is sendAdminAndWaitStatus for a message which must not
+// be repeated blindly after a number change: applied tells whether the node has
+// already acted on it.
+func (s *NodeSettingsService) sendAdminUnlessApplied(
+	ctx context.Context,
+	node *nodeLink,
+	action string,
+	message *generated.AdminMessage,
+	applied func(context.Context) (bool, error),
+) error {
+	if _, err := s.exchange(ctx, node, action, false, message, applied); err != nil {
 		return err
 	}
-	s.logger.Info("sent node settings admin update", "action", action, "request_id", requestID, "to", to)
-
-	if err := s.waitStatus(ctx, sub, connSub, requestID); err != nil {
-		return err
-	}
-	s.logger.Info("received node settings delivery status", "action", action, "request_id", requestID)
+	s.logger.Info("received node settings delivery status", "action", action)
 
 	return nil
+}
+
+// exchange sends one message and waits for the answer: an admin payload if
+// wantResponse, a delivery status otherwise. A message which is still unanswered
+// when the node changes its number is sent again, unless applied says that it
+// has had its effect, and an answer to any copy counts.
+func (s *NodeSettingsService) exchange(
+	ctx context.Context,
+	node *nodeLink,
+	action string,
+	wantResponse bool,
+	message *generated.AdminMessage,
+	applied func(context.Context) (bool, error),
+) (*busmsg.AdminMessageEvent, error) {
+	var adminSub bus.Subscription
+	if wantResponse {
+		adminSub = s.bus.Subscribe(bus.TopicAdminMessage)
+		defer s.bus.Unsubscribe(adminSub, bus.TopicAdminMessage)
+	}
+	statusSub := s.bus.Subscribe(bus.TopicMessageStatus)
+	defer s.bus.Unsubscribe(statusSub, bus.TopicMessageStatus)
+
+	var (
+		requestIDs []uint32
+		sentTo     uint32
+		// noAnswer runs once a read of the local node is acknowledged.
+		noAnswer <-chan time.Time
+	)
+	// copyOf returns which of the copies a status is about, or -1.
+	copyOf := func(update domain.MessageStatusUpdate) int {
+		return slices.IndexFunc(requestIDs, func(id uint32) bool {
+			return strings.TrimSpace(update.DeviceMessageID) == strconv.FormatUint(uint64(id), 10)
+		})
+	}
+	delivered := func(update domain.MessageStatusUpdate) bool {
+		return !wantResponse && (update.Status == domain.MessageStatusAcked || update.Status == domain.MessageStatusSent)
+	}
+	response := func(raw any) (*busmsg.AdminMessageEvent, bool) {
+		event, ok := raw.(busmsg.AdminMessageEvent)
+		if !ok || !slices.ContainsFunc(requestIDs, func(id uint32) bool { return matchesAdminResponse(event, id) }) {
+			return nil, false
+		}
+
+		return &event, true
+	}
+	// answered takes what has arrived and looks for a good answer in it.
+	answered := func() (*busmsg.AdminMessageEvent, bool) {
+		for {
+			select {
+			case raw, ok := <-statusSub:
+				if !ok {
+					return nil, false
+				}
+				if update, ok := raw.(domain.MessageStatusUpdate); ok && copyOf(update) >= 0 && delivered(update) {
+					return nil, true
+				}
+			case raw, ok := <-adminSub:
+				if !ok {
+					return nil, false
+				}
+				if event, ok := response(raw); ok {
+					return event, true
+				}
+			default:
+				return nil, false
+			}
+		}
+	}
+	// failed ends the exchange, unless the answer is already there: a node may
+	// drop the connection right after it.
+	failed := func(err error) (*busmsg.AdminMessageEvent, bool, error) {
+		if event, ok := answered(); ok {
+			return event, true, nil
+		}
+
+		return nil, false, err
+	}
+	// sendIfNeeded sends the first copy, and another one after a number change.
+	// It reports true if there is nothing left to wait for.
+	sendIfNeeded := func() (*busmsg.AdminMessageEvent, bool, error) {
+		if err := node.update(); err != nil {
+			return failed(err)
+		}
+		if len(requestIDs) > 0 && node.num == sentTo {
+			return nil, false, nil
+		}
+		if len(requestIDs) > 0 && applied != nil {
+			if event, ok := answered(); ok {
+				return event, true, nil
+			}
+			done, err := applied(ctx)
+			if err != nil {
+				return failed(fmt.Errorf("check whether %s was applied: %w", action, err))
+			}
+			if done {
+				return nil, true, nil
+			}
+			if event, ok := answered(); ok {
+				return event, true, nil
+			}
+		}
+		requestID, err := s.sendAdmin(node.num, wantResponse, message)
+		if err != nil {
+			return failed(err)
+		}
+		noAnswer = nil
+		requestIDs = append(requestIDs, requestID)
+		node.requests = append(node.requests, requestID)
+		sentTo = node.num
+		s.logger.Info("sent node settings admin message", "action", action, "request_id", requestID, "to", sentTo)
+
+		return nil, false, nil
+	}
+
+	for {
+		if event, done, err := sendIfNeeded(); done || err != nil {
+			return event, err
+		}
+		var lost error
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for the answer to %s: %w", action, ctx.Err())
+		case raw, ok := <-statusSub:
+			if !ok {
+				return nil, fmt.Errorf("message status subscription closed")
+			}
+			update, ok := raw.(domain.MessageStatusUpdate)
+			if !ok {
+				continue
+			}
+			index := copyOf(update)
+			if index < 0 {
+				continue
+			}
+			if update.Status == domain.MessageStatusFailed {
+				// The old number fails once nothing answers to it.
+				if event, done, err := sendIfNeeded(); done || err != nil {
+					return event, err
+				}
+				if index < len(requestIDs)-1 {
+					continue
+				}
+
+				return nil, deliveryError(wantResponse, update.Reason)
+			}
+			if delivered(update) {
+				return nil, nil
+			}
+			// The local node sends one reply to a read: the response, or else a
+			// plain acknowledgement. Over the mesh the two can come apart.
+			if wantResponse && node.local != nil && update.Status == domain.MessageStatusAcked && index == len(requestIDs)-1 {
+				noAnswer = time.After(adminAnswerGrace)
+			}
+		case <-noAnswer:
+			event, _, err := failed(errAdminUnanswered)
+
+			return event, err
+		case raw, ok := <-adminSub:
+			if !ok {
+				return nil, fmt.Errorf("admin response subscription closed")
+			}
+			if event, ok := response(raw); ok {
+				return event, nil
+			}
+		case raw, ok := <-node.conn:
+			if ok {
+				lost = node.noteConn(raw)
+			}
+		case raw, ok := <-node.local:
+			if ok {
+				lost = node.takeLocal(raw)
+			}
+		case raw, ok := <-node.notices:
+			if ok {
+				node.noteNotice(raw)
+			}
+		}
+		if lost != nil {
+			event, _, err := failed(lost)
+
+			return event, err
+		}
+	}
+}
+
+// errAdminUnanswered means that the node has no code for the request, although no
+// excluded module announces it.
+var errAdminUnanswered = errors.New("the node acknowledged the request without answering: its firmware lacks this, or managed mode is on")
+
+// adminAnswerGrace is how long a response may still follow an acknowledgement.
+const adminAnswerGrace = time.Second
+
+func deliveryError(wantResponse bool, reason string) error {
+	text := "device reported settings failure"
+	if wantResponse {
+		text = "device rejected admin request"
+	}
+	if reason = strings.TrimSpace(reason); reason != "" {
+		return fmt.Errorf("%s: %s", text, reason)
+	}
+
+	return errors.New(text)
 }
 
 // sendAdmin is a low-level helper that sends one admin message and normalizes the
@@ -168,111 +408,6 @@ func (s *NodeSettingsService) sendAdmin(to uint32, wantResponse bool, message *g
 	}
 
 	return packetID, nil
-}
-
-// waitAdminResponse waits for the admin payload matching requestID while also
-// watching message-status failures and connection drops for early explicit errors.
-func (s *NodeSettingsService) waitAdminResponse(
-	ctx context.Context,
-	adminSub bus.Subscription,
-	statusSub bus.Subscription,
-	connSub bus.Subscription,
-	requestID uint32,
-) (*busmsg.AdminMessageEvent, error) {
-	requestDeviceMessageID := strconv.FormatUint(uint64(requestID), 10)
-
-	for {
-		select {
-		case <-ctx.Done():
-			return nil, fmt.Errorf("wait admin response %d: %w", requestID, ctx.Err())
-		case raw, ok := <-statusSub:
-			if !ok {
-				return nil, fmt.Errorf("message status subscription closed")
-			}
-			update, ok := raw.(domain.MessageStatusUpdate)
-			if !ok {
-				continue
-			}
-			if strings.TrimSpace(update.DeviceMessageID) != requestDeviceMessageID {
-				continue
-			}
-			if update.Status == domain.MessageStatusFailed {
-				if strings.TrimSpace(update.Reason) == "" {
-					return nil, fmt.Errorf("device rejected admin request")
-				}
-
-				return nil, fmt.Errorf("device rejected admin request: %s", strings.TrimSpace(update.Reason))
-			}
-		case raw, ok := <-adminSub:
-			if !ok {
-				return nil, fmt.Errorf("admin response subscription closed")
-			}
-			event, ok := raw.(busmsg.AdminMessageEvent)
-			if !ok {
-				continue
-			}
-			if !matchesAdminResponse(event, requestID) {
-				continue
-			}
-
-			return &event, nil
-		case raw, ok := <-connSub:
-			if !ok {
-				continue
-			}
-			status, ok := raw.(busmsg.ConnectionStatus)
-			if !ok {
-				continue
-			}
-			if status.State != busmsg.ConnectionStateConnected {
-				return nil, fmt.Errorf("connection changed to %s while waiting admin response", status.State)
-			}
-		}
-	}
-}
-
-// waitStatus waits for the status update matching requestID and treats failed
-// statuses or connection drops as terminal errors for write/update operations.
-func (s *NodeSettingsService) waitStatus(ctx context.Context, sub bus.Subscription, connSub bus.Subscription, requestID uint32) error {
-	requestDeviceMessageID := strconv.FormatUint(uint64(requestID), 10)
-	for {
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("wait status for %d: %w", requestID, ctx.Err())
-		case raw, ok := <-sub:
-			if !ok {
-				return fmt.Errorf("message status subscription closed")
-			}
-			update, ok := raw.(domain.MessageStatusUpdate)
-			if !ok {
-				continue
-			}
-			if strings.TrimSpace(update.DeviceMessageID) != requestDeviceMessageID {
-				continue
-			}
-			if update.Status == domain.MessageStatusFailed {
-				if strings.TrimSpace(update.Reason) == "" {
-					return fmt.Errorf("device reported settings failure")
-				}
-
-				return fmt.Errorf("device reported settings failure: %s", strings.TrimSpace(update.Reason))
-			}
-			if update.Status == domain.MessageStatusAcked || update.Status == domain.MessageStatusSent {
-				return nil
-			}
-		case raw, ok := <-connSub:
-			if !ok {
-				continue
-			}
-			status, ok := raw.(busmsg.ConnectionStatus)
-			if !ok {
-				continue
-			}
-			if status.State != busmsg.ConnectionStateConnected {
-				return fmt.Errorf("connection changed to %s while waiting message status", status.State)
-			}
-		}
-	}
 }
 
 func (s *NodeSettingsService) isConnected() bool {

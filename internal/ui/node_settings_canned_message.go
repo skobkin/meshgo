@@ -49,6 +49,7 @@ func buildNodeCannedMessageSettingsForm(onChanged func()) nodeManagedSettingsFor
 	sendBell := newSettingsCheck(onChanged)
 	messages := widget.NewMultiLineEntry()
 	messages.OnChanged = func(string) { onChanged() }
+	messagesLacked := false
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeID),
 		widget.NewFormItem("Rotary 1 enabled", rotary1Enabled),
@@ -81,6 +82,7 @@ func buildNodeCannedMessageSettingsForm(onChanged func()) nodeManagedSettingsFor
 			allowInputSource.SetText(v.AllowInputSource)
 			sendBell.SetChecked(v.SendBell)
 			messages.SetText(v.Messages)
+			messagesLacked = firmwareLackedEntry(messages, v.MessagesUnsupported)
 		},
 		read: func(base app.NodeCannedMessageSettings, target app.NodeSettingsTarget) (app.NodeCannedMessageSettings, error) {
 			base.NodeID = strings.TrimSpace(target.NodeID)
@@ -118,6 +120,9 @@ func buildNodeCannedMessageSettingsForm(onChanged func()) nodeManagedSettingsFor
 
 			return base, nil
 		},
-		setSaving: disableWidgets(rotary1Enabled, pinA, pinB, pinPress, eventCW, eventCCW, eventPress, upDown1Enabled, enabled, allowInputSource, sendBell, messages),
+		setSaving: func(saving bool) {
+			disableWidgets(rotary1Enabled, pinA, pinB, pinPress, eventCW, eventCCW, eventPress, upDown1Enabled, enabled, allowInputSource, sendBell)(saving)
+			disableWidgets(messages)(saving || messagesLacked)
+		},
 	}
 }
