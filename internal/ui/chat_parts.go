@@ -197,10 +197,13 @@ type chatNotice struct {
 	Retry bool
 }
 
-// chatNoticeView shows the notices above the composer.
+// chatNoticeView shows the notices above the composer. Without notices it takes
+// no height but stays visible: Fyne knows the canvas only of what it has seen
+// visible, and could not repaint a hidden view. So it goes into a box without
+// spacing.
 type chatNoticeView interface {
 	fyne.CanvasObject
-	// SetNotices replaces what is shown; none hides the view.
+	// SetNotices replaces what is shown.
 	SetNotices(notices []chatNotice)
 }
 
