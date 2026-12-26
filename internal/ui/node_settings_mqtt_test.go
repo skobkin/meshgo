@@ -12,15 +12,6 @@ import (
 	"github.com/skobkin/meshgo/internal/app"
 )
 
-func TestNodeMQTTSettingsLegacyJSONControlIsReadOnly(t *testing.T) {
-	page, _ := newNodeMQTTSettingsPage(RuntimeDependencies{}, nil)
-
-	jsonCheck, _ := gatedField[*widget.Check](t, page, "JSON output enabled (legacy, read-only)")
-	if !jsonCheck.Disabled() {
-		t.Fatal("legacy JSON control must be read-only")
-	}
-}
-
 type mqttSettingsSpy struct {
 	*nodeSettingsActionSpy
 	loaded app.NodeMQTTSettings
@@ -50,6 +41,84 @@ func loadNodeMQTTTestPage(t *testing.T, loaded app.NodeMQTTSettings) (fyne.Canva
 	loadNodeSettingsTestPage(t, page, onOpened)
 
 	return page, spy
+}
+
+const mqttJSONLabel = "JSON output enabled"
+
+func TestNodeMQTTSettingsPageGatesTheJSONFlagByFirmware(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		firmware string
+		held     bool
+		note     string
+	}{
+		{name: "unknown firmware, off"},
+		{name: "unknown firmware, on", held: true},
+		{name: "old firmware, off", firmware: "2.7.19"},
+		{name: "old firmware, on", firmware: "2.7.19", held: true},
+		{name: "2.8, off", firmware: "2.8.0", note: "Removed in firmware 2.8.0"},
+		{name: "2.8, on", firmware: "2.8.0", held: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCapabilitiesFixture(t, &nodeSettingsActionSpy{mqtt: app.NodeMQTTSettings{JSONEnabled: tc.held}})
+			if tc.firmware != "" {
+				f.set(firmware(tc.firmware))
+			}
+			page := f.show(newNodeMQTTSettingsPage, "Reloaded MQTT settings from device.")
+
+			assertGated(t, page, mqttJSONLabel, tc.note)
+			if field, _ := gatedField[*widget.Check](t, page, mqttJSONLabel); field.Checked != tc.held {
+				t.Fatal("the node's value isn't shown")
+			}
+		})
+	}
+}
+
+func TestNodeMQTTSettingsPageSavesTheJSONFlag(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		firmware string
+		held     bool
+		noteNext string
+	}{
+		{name: "on to off on 2.8", firmware: "2.8.4", held: true, noteNext: "Removed in firmware 2.8.0"},
+		{name: "off to on on old firmware", firmware: "2.7.19"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCapabilitiesFixture(t, &nodeSettingsActionSpy{})
+			// The save stays in flight until the value is received.
+			spy := mqttSettingsSpy{
+				nodeSettingsActionSpy: f.spy,
+				loaded:                app.NodeMQTTSettings{JSONEnabled: tc.held},
+				saved:                 make(chan app.NodeMQTTSettings),
+			}
+			f.dep.Actions.NodeSettings = spy
+			f.set(firmware(tc.firmware))
+			page := f.show(newNodeMQTTSettingsPage, "Reloaded MQTT settings from device.")
+			field, _ := gatedField[*widget.Check](t, page, mqttJSONLabel)
+
+			field.SetChecked(!tc.held)
+			assertGated(t, page, mqttJSONLabel, "")
+			fynetest.Tap(mustFindButtonByText(t, page, "Save"))
+			if !field.Disabled() {
+				t.Fatal("enabled while saving")
+			}
+
+			select {
+			case saved := <-spy.saved:
+				if saved.JSONEnabled == tc.held {
+					t.Fatalf("saved %t", saved.JSONEnabled)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("settings were not saved")
+			}
+			f.ui.waitFor(t, func() bool { return hasLabelText(page, "Saved MQTT settings.") })
+			assertGated(t, page, mqttJSONLabel, tc.noteNext)
+			if field.Checked == tc.held {
+				t.Fatal("the saved value isn't shown")
+			}
+		})
+	}
 }
 
 func assertNodeMQTTEnforcedTLSIsUnsaved(t *testing.T, page fyne.CanvasObject) {
