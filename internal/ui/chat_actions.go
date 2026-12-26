@@ -117,7 +117,7 @@ func (t *chatsTab) send(req chatSendRequest) {
 	}
 
 	chatsLogger.Info("sending", "chat_key", req.chatKey, "bytes", len(req.body), "target_message_id", req.targetID)
-	opts := radio.TextSendOptions{ReplyToDeviceMessageID: req.targetID, ChatRevision: req.revision}
+	opts := radio.TextSendOptions{ReplyToDeviceMessageID: req.targetID, ChatRevision: req.revision, LocalNodeID: req.node}
 	t.book.remove(req.chatKey, req.revision, req.kind)
 	if req.kind == chatNoticeReaction {
 		opts.Emoji = 1
@@ -145,7 +145,11 @@ func sendFailure(req chatSendRequest, err error) chatNoticeEntry {
 		// the channel list was not there yet, which "Send paused" tells for as
 		// long as it lasts.
 		entry.retry = &req
-	case errors.Is(err, radio.ErrChannelsChanged):
+	case errors.Is(err, radio.ErrNodeUnknown):
+		// The same, but nothing else tells about the node of a direct chat.
+		entry.retry = &req
+		entry.reason = chatNoticeSentence(err.Error())
+	case errors.Is(err, radio.ErrChannelsChanged), errors.Is(err, radio.ErrNodeChanged):
 		entry.reason = chatNoticeSentence(err.Error())
 	default:
 		// Some of these failed before anything left, others may not have, and

@@ -46,6 +46,28 @@ func TestChatsTabNoRetryFromAnotherNode(t *testing.T) {
 	}
 }
 
+// Nothing was sent, so it can be tried again as soon as the node is there.
+func TestChatsTabRetriesWhileTheNodeIsNotKnownYet(t *testing.T) {
+	h := newGateTestTab(t)
+	h.ready()
+	h.tapChat(t, "Bob")
+	send := h.sendDraft(t, "hello")
+	if send.opts.LocalNodeID != h.node {
+		t.Fatalf("expected the message to be bound to %s, got %+v", h.node, send.opts)
+	}
+
+	h.finish(t, send, radio.ErrNodeUnknown)
+
+	expectNotices(t, h.tab, "Message was not sent. "+radio.ErrNodeUnknown.Error()+".")
+	fynetest.Tap(h.retryRow(chatNoticeMessage).retry)
+	again := h.awaitSend(t)
+	h.finish(t, again, radio.ErrNodeChanged)
+	expectNotices(t, h.tab, "Message was not sent. "+radio.ErrNodeChanged.Error()+".")
+	if h.retryShown(chatNoticeMessage) {
+		t.Fatal("expected no Retry for another node")
+	}
+}
+
 func TestChatsTabNoRetryWithoutAKnownNode(t *testing.T) {
 	h := newGateTestTab(t)
 	h.ready()

@@ -1,6 +1,7 @@
 package radio
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -75,6 +76,7 @@ type Service struct {
 	requestLock chanLock
 	// refresh asks the current connection for a full config.
 	refresh chan struct{}
+	node    connectedNode
 
 	ackTrackMu sync.Mutex
 	ackTrack   map[string]ackTrackState
@@ -97,6 +99,7 @@ func NewService(logger *slog.Logger, b bus.MessageBus, tr transport.Transport, c
 		channels:    channelState{lock: make(chanLock, 1)},
 		requestLock: make(chanLock, 1),
 		refresh:     make(chan struct{}, 1),
+		node:        connectedNode{lock: make(chanLock, 1)},
 	}
 	s.newEpoch()
 	for _, option := range options {
@@ -290,6 +293,7 @@ func (s *Service) runTransport(ctx context.Context) {
 		cancelConn()
 		s.newEpoch()
 		_ = s.transport.Close()
+		s.node.forget(ctx)
 		dropped := s.connStatus(busmsg.ConnectionStateReconnecting, err)
 		silent = busmsg.ConnectionStatus{}
 		if errors.Is(err, errNodeNotResponding) {
@@ -389,6 +393,9 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 	}
 	if decoded.DownloadFrame {
 		s.download.progressed()
+	}
+	if start := decoded.DownloadStart; start != nil && start.NodeID != "" {
+		s.node.identify(start.NodeID)
 	}
 	// Before the completion below, which ends the progress.
 	if s.progress.apply(decoded) {
@@ -547,6 +554,19 @@ func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
 			return SendResult{Err: err}
 		}
 		revision = req.opts.ChatRevision
+	}
+	if req.opts.LocalNodeID != "" {
+		lockCtx, cancel := context.WithTimeout(ctx, sendTimeout)
+		locked := s.node.lock.lock(lockCtx)
+		cancel()
+		if !locked {
+			return SendResult{Err: cmp.Or(ctx.Err(), ErrNodeUnknown)}
+		}
+		// Held until the message is written.
+		defer s.node.lock.unlock()
+		if err := s.node.check(req.opts.LocalNodeID); err != nil {
+			return SendResult{Err: err}
+		}
 	}
 	encoded, err := s.codec.EncodeText(req.chatKey, req.text, req.opts)
 	if err != nil {

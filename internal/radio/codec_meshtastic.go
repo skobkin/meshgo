@@ -296,10 +296,11 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 	if my := wire.GetMyInfo(); my != nil {
 		// A node starts sending its config with this.
 		c.channels.reset()
+		out.DownloadStart = &DownloadStart{NodesTotal: int(my.GetNodedbCount())}
 		if my.GetMyNodeNum() != 0 {
 			c.localNodeNum.Store(my.GetMyNodeNum())
+			out.DownloadStart.NodeID = formatNodeNum(my.GetMyNodeNum())
 		}
-		out.DownloadStart = &DownloadStart{NodesTotal: int(my.GetNodedbCount())}
 	}
 	if lora := wire.GetConfig().GetLora(); lora != nil {
 		if channels, ok := c.channels.applyLoRa(lora); ok {

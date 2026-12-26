@@ -1373,8 +1373,11 @@ func TestMeshtasticCodec_TellsHowADownloadProgresses(t *testing.T) {
 		start *DownloadStart
 		entry NodeInfoOwner
 	}{
-		{name: "my info", wire: myInfo(120), start: &DownloadStart{NodesTotal: 120}},
-		{name: "my info without a count", wire: myInfo(0), start: &DownloadStart{}},
+		{name: "my info", wire: myInfo(120), start: &DownloadStart{NodeID: "!00000007", NodesTotal: 120}},
+		{name: "my info without a count", wire: myInfo(0), start: &DownloadStart{NodeID: "!00000007"}},
+		{name: "my info without a number", wire: &generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{
+			MyInfo: &generated.MyNodeInfo{},
+		}}, start: &DownloadStart{}},
 		{name: "own node info", wire: nodeInfo(7), entry: NodeInfoOwnerLocal},
 		{name: "another node info", wire: nodeInfo(8), entry: NodeInfoOwnerOther},
 		{name: "metadata", wire: &generated.FromRadio{PayloadVariant: &generated.FromRadio_Metadata{Metadata: &generated.DeviceMetadata{}}}},

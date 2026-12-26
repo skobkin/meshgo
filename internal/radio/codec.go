@@ -34,6 +34,8 @@ type DecodedFrame struct {
 
 // DownloadStart is what a node announces about a download which it starts.
 type DownloadStart struct {
+	// NodeID is the node itself, or empty if it did not tell.
+	NodeID string
 	// NodesTotal is the size of the node database, or 0 with older firmware.
 	NodesTotal int
 }
@@ -60,6 +62,9 @@ type TextSendOptions struct {
 	// ChatRevision is the ChatStore revision at which the sender chose the chat.
 	// A channel slot may hold another channel after a later one.
 	ChatRevision uint64
+	// LocalNodeID is the connected node which the sender meant. The message is
+	// refused if it would go out through another one. Empty means any.
+	LocalNodeID string
 }
 
 // EncodedText contains an outbound text frame and its tracking metadata.
