@@ -35,6 +35,7 @@ func (s *NodeSettingsService) LoadChannelSettings(ctx context.Context, target No
 	defer cancel()
 
 	slots := make([]*NodeChannelSettings, NodeChannelMaxSlots)
+	primary := make([]bool, NodeChannelMaxSlots)
 	for requestIndex := uint32(1); requestIndex <= uint32(NodeChannelMaxSlots); requestIndex++ {
 		action := fmt.Sprintf("get_channel.%d", requestIndex)
 
@@ -99,6 +100,7 @@ func (s *NodeSettingsService) LoadChannelSettings(ctx context.Context, target No
 
 		settings := nodeChannelSettingsFromProto(channel.GetSettings())
 		slots[index] = &settings
+		primary[index] = channel.GetRole() == generated.Channel_PRIMARY
 	}
 
 	loaded := NodeChannelSettingsList{
@@ -111,6 +113,7 @@ func (s *NodeSettingsService) LoadChannelSettings(ctx context.Context, target No
 			continue
 		}
 		loaded.Channels = append(loaded.Channels, cloneNodeChannelSettings(*slots[index]))
+		loaded.Slots = append(loaded.Slots, NodeChannelSlot{Index: index, Primary: primary[index]})
 	}
 
 	s.logger.Info(

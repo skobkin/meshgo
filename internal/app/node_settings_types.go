@@ -341,6 +341,15 @@ type NodeChannelSettingsList struct {
 	NodeID   string
 	MaxSlots int
 	Channels []NodeChannelSettings
+	// Slots tells where the node has each of the loaded Channels, which leave out
+	// disabled slots. It is not used for saving.
+	Slots []NodeChannelSlot
+}
+
+// NodeChannelSlot is the place of a channel in the node.
+type NodeChannelSlot struct {
+	Index   int
+	Primary bool
 }
 
 // NodeProfileImportOptions controls optional parts of a device profile import.

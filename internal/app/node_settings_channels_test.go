@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -401,5 +402,52 @@ func testChannelIndexByRequest(t *testing.T, request uint32) int32 {
 		t.Fatalf("unexpected channel request index: %d", request)
 
 		return 0
+	}
+}
+
+func TestNodeSettingsServiceLoadChannelSettings_KeepsSlots(t *testing.T) {
+	t.Parallel()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	messageBus := bus.New(logger)
+	defer messageBus.Close()
+	names := map[uint32]string{1: "Main", 3: "Ops", 4: "Ops"}
+	sender := stubAdminSender{
+		send: func(to uint32, _ uint32, _ bool, payload *generated.AdminMessage) (string, error) {
+			request := payload.GetGetChannelRequest()
+			channel := &generated.Channel{Index: testChannelIndexByRequest(t, request), Role: generated.Channel_DISABLED}
+			if name, ok := names[request]; ok {
+				channel.Role = generated.Channel_SECONDARY
+				channel.Settings = &generated.ChannelSettings{Name: name, Id: request}
+			}
+			if request == 1 {
+				channel.Role = generated.Channel_PRIMARY
+			}
+			messageBus.Publish(bus.TopicAdminMessage, busmsg.AdminMessageEvent{
+				From: to, ReplyID: 500 + request,
+				Message: &generated.AdminMessage{
+					PayloadVariant: &generated.AdminMessage_GetChannelResponse{GetChannelResponse: channel},
+				},
+			})
+
+			return stringFromUint32(500 + request), nil
+		},
+	}
+	service := NewNodeSettingsService(messageBus, sender,
+		func() (busmsg.ConnectionStatus, bool) { return busmsg.ConnectionStatus{}, false }, logger)
+
+	loaded, err := service.LoadChannelSettings(t.Context(), NodeSettingsTarget{NodeID: "!0000002a", IsLocal: true})
+	if err != nil {
+		t.Fatalf("load channel settings: %v", err)
+	}
+
+	want := []NodeChannelSlot{{Index: 0, Primary: true}, {Index: 2}, {Index: 3}}
+	if !slices.Equal(loaded.Slots, want) {
+		t.Fatalf("expected the slots %+v, got %+v", want, loaded.Slots)
+	}
+	for i, id := range []uint32{1, 3, 4} {
+		if loaded.Channels[i].ID != id {
+			t.Fatalf("expected channel %d in slot %d, got %+v", id, want[i].Index, loaded.Channels[i])
+		}
 	}
 }

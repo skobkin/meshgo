@@ -20,6 +20,8 @@ type ChatStore struct {
 	moves []map[string]ChatKeyMove
 	// slotByToken has the slots of the current channels.
 	slotByToken map[string]int
+	// tokenBySlot has the current channels too, nil until a list was synced.
+	tokenBySlot map[int]string
 }
 
 func NewChatStore() *ChatStore {

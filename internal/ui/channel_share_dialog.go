@@ -15,6 +15,7 @@ import (
 
 	meshapp "github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/domain"
+	"github.com/skobkin/meshgo/internal/radio"
 )
 
 const (
@@ -119,7 +120,7 @@ func handleChannelShareAction(window fyne.Window, dep RuntimeDependencies, chat 
 			// The settings may be from before the change, so its new slot must
 			// not be looked up in them.
 			current, known := localNodeSettingsTarget(dep)
-			preferred, found := sharedChannelIndex(loadedChannels.Channels, chat)
+			preferred, found := sharedChannelIndex(dep.Data.ChatStore, loadedChannels, loraSettings, chat)
 			if !sameChannels || !found || !known || current != target ||
 				!isNodeSettingsConnected(dep) || !currentDownloadStatus(dep).ChannelsReady {
 				showSharingInfo(dep, changedChannelsShareMessage)
@@ -233,30 +234,41 @@ func showChannelShareConfigDialog(
 }
 
 // sharedChannelIndex finds the channel of chat in the list which the node gave.
-// It is -1 for a chat which is no channel. The list leaves out disabled slots, so
-// a channel behind one is found by its name. It reports false if the channel
-// can't be told.
-func sharedChannelIndex(channels []meshapp.NodeChannelSettings, chat domain.Chat) (int, bool) {
+// It is -1 for a chat which is no channel. It reports false if the node has
+// another channel in the slot of the chat, or none.
+func sharedChannelIndex(
+	store *domain.ChatStore,
+	loaded meshapp.NodeChannelSettingsList,
+	lora meshapp.NodeLoRaSettings,
+	chat domain.Chat,
+) (int, bool) {
 	slot := channelIndexFromChatKey(chat.Key)
 	if slot < 0 {
 		return -1, true
 	}
-	title := strings.TrimSpace(chat.Title)
-	if slot < len(channels) {
-		// An unnamed channel has the name of the modem preset, and a chat without
-		// a title of its own has the key.
-		name := strings.TrimSpace(channels[slot].Name)
-		if name == "" || name == title || title == "" || title == chat.Key {
-			return slot, true
-		}
-	}
-	named := func(channel meshapp.NodeChannelSettings) bool { return strings.TrimSpace(channel.Name) == title }
-	index := slices.IndexFunc(channels, named)
-	if title == "" || index < 0 || slices.ContainsFunc(channels[index+1:], named) {
+	index := slices.IndexFunc(loaded.Slots, func(s meshapp.NodeChannelSlot) bool { return s.Index == slot })
+	if index < 0 || len(loaded.Slots) != len(loaded.Channels) {
 		return 0, false
 	}
 
-	return index, true
+	configs := make([]domain.ChannelConfig, 0, len(loaded.Channels))
+	for i, channel := range loaded.Channels {
+		configs = append(configs, domain.ChannelConfig{
+			Index: loaded.Slots[i].Index, Primary: loaded.Slots[i].Primary, Name: channel.Name, Key: channel.PSK,
+		})
+	}
+	set := domain.NewChannelSet(configs, radio.ModemPresetTitle(lora.UsePreset, lora.ModemPreset))
+	// Both lists are in the order of the slots.
+	found := set.Slots[index]
+	if store != nil {
+		if token, synced := store.ChannelToken(slot); synced {
+			return index, token == found.Token
+		}
+	}
+	// Only the title is left to compare. A chat without its own has the key.
+	title := strings.TrimSpace(chat.Title)
+
+	return index, title == "" || title == chat.Key || title == found.Title
 }
 
 func buildChannelShareOptions(channels []meshapp.NodeChannelSettings, presetTitle string) []channelShareOption {

@@ -77,6 +77,15 @@ func (s *ChatStore) resolveChatKeyLocked(key string, revision uint64) (string, s
 	return key, title
 }
 
+// ChannelToken returns the token of the channel in a slot of the node, empty for
+// a slot without one. It reports false if no channel list was synced yet.
+func (s *ChatStore) ChannelToken(slot int) (token string, synced bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.tokenBySlot[slot], s.tokenBySlot != nil
+}
+
 // Revision is the number of channel plans applied so far which moved history.
 func (s *ChatStore) Revision() uint64 {
 	s.mu.RLock()
@@ -99,8 +108,10 @@ func (s *ChatStore) ApplyChannelPlan(plan ChannelPlan) uint64 {
 	changed := len(plan.Moves) > 0
 	s.applyMovesLocked(plan.Moves)
 	s.slotByToken = make(map[string]int, len(plan.Chats))
+	s.tokenBySlot = make(map[int]string, len(plan.Chats))
 	for _, slot := range slices.Backward(plan.Chats) {
 		s.slotByToken[slot.Token] = slot.Index
+		s.tokenBySlot[slot.Index] = slot.Token
 	}
 	for _, slot := range plan.Chats {
 		key := ChatKeyForChannel(slot.Index)
