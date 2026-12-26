@@ -139,3 +139,13 @@ func TestLauncherIconSVG_CallerCannotChangeArtwork(t *testing.T) {
 		t.Fatal("embedded artwork was changed")
 	}
 }
+
+func TestPackagingIconIsTheDefaultLauncherIcon(t *testing.T) {
+	got, err := fs.ReadFile(os.DirFS("../../packaging/linux"), "share/icons/hicolor/scalable/apps/meshgo.svg")
+	if err != nil {
+		t.Fatalf("read packaging icon: %v", err)
+	}
+	if !bytes.Equal(got, LauncherIconSVG(config.DefaultApplicationIcon)) {
+		t.Fatal("packaging icon differs from the default launcher icon")
+	}
+}

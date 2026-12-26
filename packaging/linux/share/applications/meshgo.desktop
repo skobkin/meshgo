@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=MeshGo
+Comment=Desktop client for Meshtastic networks
+Exec=meshgo
+Icon=meshgo
+Terminal=false
+Categories=Network;InstantMessaging;

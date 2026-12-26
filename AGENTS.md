@@ -9,6 +9,7 @@
 - `internal/domain`: in-memory stores/models and sync orchestration.
 - `internal/persistence`: SQLite schema, migrations, repositories, writer queue.
 - `internal/resources`: embedded icons and logo.
+- `packaging/linux`: sample desktop entry and icon for distro packagers.
 - `internal/radio/meshtasticpb`: generated protobuf bindings used by codec logic.
 
 ## Build, Test, and Development Commands

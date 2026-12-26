@@ -1,38 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="336" height="120" viewBox="0 0 336 120" fill="none" role="img" aria-label="MeshGo logo">
-  <!-- Icon: black border + green inner stroke/fill (tight to left edge) -->
-  <g transform="translate(-11 2)" stroke-linecap="round" stroke-linejoin="round" shape-rendering="geometricPrecision">
-    <!-- black border -->
-    <g stroke="#000000" stroke-width="8">
-      <path d="M60 26 L26 60 L60 94 L94 60 Z"/>
-      <path d="M26 60 H94"/>
-      <!-- moved up to avoid overlap with top node -->
-      <path d="M39 15 C49 5 71 5 81 15"/>
-    </g>
-    <!-- green inner line -->
-    <g stroke="#00D26A" stroke-width="5">
-      <path d="M60 26 L26 60 L60 94 L94 60 Z"/>
-      <path d="M26 60 H94"/>
-      <path d="M39 15 C49 5 71 5 81 15"/>
-    </g>
-
-    <!-- nodes: black outline + green fill -->
-    <g>
-      <circle cx="60" cy="26" r="11" fill="#00D26A" stroke="#000000" stroke-width="8"/>
-      <circle cx="26" cy="60" r="11" fill="#00D26A" stroke="#000000" stroke-width="8"/>
-      <circle cx="94" cy="60" r="11" fill="#00D26A" stroke="#000000" stroke-width="8"/>
-      <circle cx="60" cy="94" r="11" fill="#00D26A" stroke="#000000" stroke-width="8"/>
-    </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="352" height="120" viewBox="0 0 352 120" fill="none" role="img" aria-label="MeshGo logo">
+  <!-- Receiver mark, as in the app's launcher icon -->
+  <g transform="translate(4 14) scale(3)">
+    <path d="M4 27 L4 13 L16 23 L28 13 L28 27" fill="none" stroke="#0BAB7D" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="4" cy="13" r="4" fill="#0BAB7D"/>
+    <circle cx="28" cy="13" r="4" fill="#0BAB7D"/>
+    <circle cx="16" cy="23" r="4" fill="#0BAB7D"/>
+    <path d="M9 5.5 Q16 -0.5 23 5.5" fill="none" stroke="#0BAB7D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="16" cy="11.5" r="3.2" fill="#0BAB7D"/>
   </g>
 
-  <!-- Wordmark: two layers for broad SVG compatibility -->
-  <text x="108" y="74"
+  <text x="112" y="80"
         font-family="system-ui,-apple-system,'Segoe UI',Roboto,Ubuntu,Cantarell,'Noto Sans',sans-serif"
         font-size="52" font-weight="800"
-        fill="none" stroke="#000000" stroke-width="6" stroke-linejoin="round"
-        letter-spacing="0.5">MeshGo</text>
-  <text x="108" y="74"
-        font-family="system-ui,-apple-system,'Segoe UI',Roboto,Ubuntu,Cantarell,'Noto Sans',sans-serif"
-        font-size="52" font-weight="800"
-        fill="#FFFFFF" stroke="none"
+        fill="#0BAB7D"
         letter-spacing="0.5">MeshGo</text>
 </svg>
