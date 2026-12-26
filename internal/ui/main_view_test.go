@@ -548,6 +548,10 @@ func TestMainViewNodeSettingsFromNodesShowsFirstSettingsTab(t *testing.T) {
 						ChatStore:   domain.NewChatStore(),
 						NodeStore:   nodeStore,
 						LocalNodeID: func() string { return localID },
+						// The Node tab hides its forms while no node is connected.
+						CurrentConnStatus: func() (busmsg.ConnectionStatus, bool) {
+							return busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}, true
+						},
 					},
 				},
 				window,

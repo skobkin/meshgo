@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"strings"
@@ -15,11 +16,13 @@ import (
 	"github.com/skobkin/meshgo/internal/bus"
 )
 
+const outdatedPublicKeyNote = "The node now has another public key. Press Reload to see it."
+
 func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSaveGate) (fyne.CanvasObject, func()) {
 	const pageID = "radio.security"
 	nodeSettingsTabLogger.Debug("building node security settings page", "page_id", pageID, "service_configured", dep.Actions.NodeSettings != nil)
 
-	controls := newNodeSettingsPageControls("Loading security settings…")
+	controls := newNodeSettingsPageControls(dep, "Loading security settings…")
 	saveButton := controls.saveButton
 	cancelButton := controls.cancelButton
 	reloadButton := controls.reloadButton
@@ -46,7 +49,10 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 	var onPolicyChanged func()
 	authenticity := newPacketAuthenticityControl(dep, func() { onPolicyChanged() })
 
-	publicKeyField := container.NewBorder(nil, nil, nil, publicKeyCopyButton, publicKeyEntry)
+	publicKeyNote := widget.NewLabel(outdatedPublicKeyNote)
+	publicKeyNote.Wrapping = fyne.TextWrapWord
+	publicKeyNote.Hide()
+	publicKeyField := container.NewVBox(container.NewBorder(nil, nil, nil, publicKeyCopyButton, publicKeyEntry), publicKeyNote)
 	privateKeyField := container.NewBorder(nil, nil, nil, privateKeyCopyButton, privateKeyEntry)
 
 	adminKeysEntry.Validator = nodeSettingsValidator(func(raw string) ([][]byte, error) {
@@ -82,6 +88,20 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 
 	localTarget := func() (app.NodeSettingsTarget, bool) {
 		return localNodeSettingsTarget(dep)
+	}
+
+	// The keys are read once, while an import or a new number may replace them.
+	updateKeyNote := func() {
+		mu.Lock()
+		shown := baseline.PublicKey
+		mu.Unlock()
+		current := localNodeSnapshot(dep).Node.PublicKey
+		// Another node's key differs anyway, and the status says whose values these are.
+		if !controls.loads.fromAnotherNode() && len(shown) > 0 && len(current) > 0 && !bytes.Equal(shown, current) {
+			publicKeyNote.Show()
+		} else {
+			publicKeyNote.Hide()
+		}
 	}
 
 	updateKeyCopyButtons := func() {
@@ -144,11 +164,7 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		mu.Unlock()
 		authenticity.update(isSaving)
 
-		if canSave {
-			saveButton.Enable()
-		} else {
-			saveButton.Disable()
-		}
+		controls.allowSave(canSave)
 		if canCancel {
 			cancelButton.Enable()
 		} else {
@@ -188,6 +204,7 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		settings := cloneNodeSecuritySettings(baseline)
 		mu.Unlock()
 		applyForm(settings)
+		updateKeyNote()
 		updateButtons()
 	}
 
@@ -243,11 +260,13 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 
 		nodeSettingsTabLogger.Info("reloading node security settings from device", "page_id", pageID, "node_id", target.NodeID)
 		controls.SetStatus("Reloading security settings from device…", 1, 2)
+		done := controls.trackLoad()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
 			defer cancel()
 			loaded, err := dep.Actions.NodeSettings.LoadSecuritySettings(ctx, target)
 			fyne.Do(func() {
+				done(err)
 				if err != nil {
 					nodeSettingsTabLogger.Warn("reloading node security settings from device failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
 					controls.SetStatus("Reload failed: "+err.Error(), 0, 2)
@@ -405,7 +424,12 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			}
 		}()
 	}
-	watchNodeCapabilities(dep, updateButtons)
+	watchNodeCapabilities(dep, func() {
+		updateKeyNote()
+		updateButtons()
+	})
+	// The page lives as long as the app, so the listener is never stopped.
+	listenNodeStoreChanges(dep.Data.Bus, updateKeyNote)
 	updateButtons()
 
 	adminKeysHint := widget.NewLabel("Use base64-encoded admin public keys, one key per line. Up to 3 keys are supported.")

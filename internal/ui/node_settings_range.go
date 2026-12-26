@@ -31,7 +31,7 @@ func newNodeRangeTestSettingsPage(dep RuntimeDependencies, saveGate *nodeSetting
 	const pageID = "module.range_test"
 	nodeSettingsTabLogger.Debug("building node range test settings page", "page_id", pageID, "service_configured", dep.Actions.NodeSettings != nil)
 
-	controls := newNodeSettingsPageControls("Loading range test settings…")
+	controls := newNodeSettingsPageControls(dep, "Loading range test settings…")
 	saveButton := controls.saveButton
 	cancelButton := controls.cancelButton
 	reloadButton := controls.reloadButton
@@ -101,11 +101,7 @@ func newNodeRangeTestSettingsPage(dep RuntimeDependencies, saveGate *nodeSetting
 		canReload := dep.Actions.NodeSettings != nil && !saving
 		mu.Unlock()
 
-		if canSave {
-			saveButton.Enable()
-		} else {
-			saveButton.Disable()
-		}
+		controls.allowSave(canSave)
 		if canCancel {
 			cancelButton.Enable()
 		} else {
@@ -180,11 +176,13 @@ func newNodeRangeTestSettingsPage(dep RuntimeDependencies, saveGate *nodeSetting
 
 		nodeSettingsTabLogger.Info("reloading node range test settings from device", "page_id", pageID, "node_id", target.NodeID)
 		controls.SetStatus("Reloading range test settings from device…", 1, 2)
+		done := controls.trackLoad()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
 			defer cancel()
 			loaded, err := dep.Actions.NodeSettings.LoadRangeTestSettings(ctx, target)
 			fyne.Do(func() {
+				done(err)
 				if err != nil {
 					nodeSettingsTabLogger.Warn("reloading node range test settings from device failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
 					controls.SetStatus("Reload failed: "+err.Error(), 0, 2)

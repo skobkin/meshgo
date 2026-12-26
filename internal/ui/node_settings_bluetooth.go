@@ -21,7 +21,7 @@ func newNodeBluetoothSettingsPage(dep RuntimeDependencies, saveGate *nodeSetting
 	const pageID = "device.bluetooth"
 	nodeSettingsTabLogger.Debug("building node bluetooth settings page", "page_id", pageID, "service_configured", dep.Actions.NodeSettings != nil)
 
-	controls := newNodeSettingsPageControls("Loading bluetooth settings…")
+	controls := newNodeSettingsPageControls(dep, "Loading bluetooth settings…")
 	saveButton := controls.saveButton
 	cancelButton := controls.cancelButton
 	reloadButton := controls.reloadButton
@@ -118,11 +118,7 @@ func newNodeBluetoothSettingsPage(dep RuntimeDependencies, saveGate *nodeSetting
 		canReload := dep.Actions.NodeSettings != nil && !saving
 		mu.Unlock()
 
-		if canSave {
-			saveButton.Enable()
-		} else {
-			saveButton.Disable()
-		}
+		controls.allowSave(canSave)
 		if canCancel {
 			cancelButton.Enable()
 		} else {
@@ -202,11 +198,13 @@ func newNodeBluetoothSettingsPage(dep RuntimeDependencies, saveGate *nodeSetting
 
 		nodeSettingsTabLogger.Info("reloading node bluetooth settings from device", "page_id", pageID, "node_id", target.NodeID)
 		controls.SetStatus("Reloading bluetooth settings from device…", 1, 2)
+		done := controls.trackLoad()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
 			defer cancel()
 			loaded, err := dep.Actions.NodeSettings.LoadBluetoothSettings(ctx, target)
 			fyne.Do(func() {
+				done(err)
 				if err != nil {
 					nodeSettingsTabLogger.Warn("reloading node bluetooth settings from device failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
 					controls.SetStatus("Reload failed: "+err.Error(), 0, 2)

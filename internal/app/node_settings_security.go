@@ -35,8 +35,7 @@ func (s *NodeSettingsService) LoadSecuritySettings(ctx context.Context, target N
 func (s *NodeSettingsService) SaveSecuritySettings(ctx context.Context, target NodeSettingsTarget, settings NodeSecuritySettings) error {
 	return updateConfig(ctx, s, target, "set_config.security", generated.AdminMessage_SECURITY_CONFIG,
 		(*generated.Config).GetSecurity, func(security *generated.Config_SecurityConfig) {
-			security.PublicKey = cloneBytes(settings.PublicKey)
-			security.PrivateKey = cloneBytes(settings.PrivateKey)
+			// The keys stay the node's: a page may have read them before a change.
 			security.AdminKey = cloneBytesList(settings.AdminKeys)
 			security.IsManaged = settings.IsManaged
 			security.SerialEnabled = settings.SerialEnabled

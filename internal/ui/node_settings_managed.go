@@ -187,7 +187,7 @@ func newManagedNodeSettingsPage[T any](
 ) (fyne.CanvasObject, func()) {
 	nodeSettingsTabLogger.Debug("building managed node settings page", "page_id", pageID, "service_configured", dep.Actions.NodeSettings != nil)
 
-	controls := newNodeSettingsPageControls(loadingStatus)
+	controls := newNodeSettingsPageControls(dep, loadingStatus)
 	var markDirty func()
 	form := buildForm(func() {
 		if markDirty != nil {
@@ -218,11 +218,7 @@ func newManagedNodeSettingsPage[T any](
 		isSaving := saving
 		mu.Unlock()
 
-		if canSave {
-			controls.saveButton.Enable()
-		} else {
-			controls.saveButton.Disable()
-		}
+		controls.allowSave(canSave)
 		if canCancel {
 			controls.cancelButton.Enable()
 		} else {
@@ -299,12 +295,14 @@ func newManagedNodeSettingsPage[T any](
 		updateButtons()
 		controls.SetStatus(loadingStatus, 0, 1)
 
+		done := controls.trackLoad()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
 			defer cancel()
 
 			loaded, err := load(ctx, target)
 			fyne.Do(func() {
+				done(err)
 				mu.Lock()
 				saving = false
 				mu.Unlock()

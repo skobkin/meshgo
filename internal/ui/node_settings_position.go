@@ -67,7 +67,7 @@ func newNodePositionSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 	const pageID = "device.position"
 	nodeSettingsTabLogger.Debug("building node position settings page", "page_id", pageID, "service_configured", dep.Actions.NodeSettings != nil)
 
-	controls := newNodeSettingsPageControls("Loading position settings…")
+	controls := newNodeSettingsPageControls(dep, "Loading position settings…")
 	saveButton := controls.saveButton
 	cancelButton := controls.cancelButton
 	reloadButton := controls.reloadButton
@@ -299,11 +299,7 @@ func newNodePositionSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		canReload := dep.Actions.NodeSettings != nil && !saving
 		mu.Unlock()
 
-		if canSave {
-			saveButton.Enable()
-		} else {
-			saveButton.Disable()
-		}
+		controls.allowSave(canSave)
 		if canCancel {
 			cancelButton.Enable()
 		} else {
@@ -455,11 +451,13 @@ func newNodePositionSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 
 		nodeSettingsTabLogger.Info("reloading node position settings from device", "page_id", pageID, "node_id", target.NodeID)
 		controls.SetStatus("Reloading position settings from device…", 1, 2)
+		done := controls.trackLoad()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
 			defer cancel()
 			loaded, err := dep.Actions.NodeSettings.LoadPositionSettings(ctx, target)
 			fyne.Do(func() {
+				done(err)
 				if err != nil {
 					nodeSettingsTabLogger.Warn("reloading node position settings from device failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
 					controls.SetStatus("Reload failed: "+err.Error(), 0, 2)

@@ -157,6 +157,12 @@ func waitForNodeSettingsLoad(dep RuntimeDependencies) func(fyne.CanvasObject, fu
 				}
 				content.Refresh()
 			}
+			// Nobody is to edit a form which has not been loaded.
+			if text == "" {
+				page.Show()
+			} else {
+				page.Hide()
+			}
 			if opened && open != nil {
 				open()
 			}

@@ -35,7 +35,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 	const pageID = nodeChannelsSettingsPageID
 	nodeSettingsTabLogger.Debug("building node channels settings page", "page_id", pageID, "service_configured", dep.Actions.NodeSettings != nil)
 
-	controls := newNodeSettingsPageControls("Loading channel settings…")
+	controls := newNodeSettingsPageControls(dep, "Loading channel settings…")
 	saveButton := controls.saveButton
 	cancelButton := controls.cancelButton
 	reloadButton := controls.reloadButton
@@ -186,7 +186,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			&saving,
 			&draft,
 			&maxSlots,
-			saveButton,
+			controls,
 			cancelButton,
 			reloadButton,
 			addButton,
@@ -224,7 +224,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			&saving,
 			&draft,
 			&maxSlots,
-			saveButton,
+			controls,
 			cancelButton,
 			reloadButton,
 			addButton,
@@ -257,7 +257,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 				&saving,
 				&draft,
 				&maxSlots,
-				saveButton,
+				controls,
 				cancelButton,
 				reloadButton,
 				addButton,
@@ -272,6 +272,9 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			controls.SetStatus("Reloading channel settings from device…", 1, 2)
 		}
 
+		// A draft doesn't carry over to another node.
+		preserveDraft = preserveDraft && !controls.loads.fromAnotherNode()
+		done := controls.trackLoad()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout*nodeChannelsEditTimeoutScale)
 			defer cancel()
@@ -289,6 +292,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 				}
 			}
 			fyne.Do(func() {
+				done(err)
 				if err != nil {
 					if setStatus {
 						controls.SetStatus("Reload failed: "+err.Error(), 0, 2)
@@ -301,7 +305,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 						&saving,
 						&draft,
 						&maxSlots,
-						saveButton,
+						controls,
 						cancelButton,
 						reloadButton,
 						addButton,
@@ -387,7 +391,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			&saving,
 			&draft,
 			&maxSlots,
-			saveButton,
+			controls,
 			cancelButton,
 			reloadButton,
 			addButton,
@@ -412,7 +416,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 				&saving,
 				&draft,
 				&maxSlots,
-				saveButton,
+				controls,
 				cancelButton,
 				reloadButton,
 				addButton,
@@ -438,7 +442,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 				&saving,
 				&draft,
 				&maxSlots,
-				saveButton,
+				controls,
 				cancelButton,
 				reloadButton,
 				addButton,
@@ -466,7 +470,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			&saving,
 			&draft,
 			&maxSlots,
-			saveButton,
+			controls,
 			cancelButton,
 			reloadButton,
 			addButton,
@@ -497,7 +501,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 						&saving,
 						&draft,
 						&maxSlots,
-						saveButton,
+						controls,
 						cancelButton,
 						reloadButton,
 						addButton,
@@ -522,7 +526,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 					&saving,
 					&draft,
 					&maxSlots,
-					saveButton,
+					controls,
 					cancelButton,
 					reloadButton,
 					addButton,
@@ -547,7 +551,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			&saving,
 			&draft,
 			&maxSlots,
-			saveButton,
+			controls,
 			cancelButton,
 			reloadButton,
 			addButton,
@@ -580,7 +584,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 						&saving,
 						&draft,
 						&maxSlots,
-						saveButton,
+						controls,
 						cancelButton,
 						reloadButton,
 						addButton,
@@ -617,7 +621,7 @@ func updateButtonsForNodeChannels(
 	saving *bool,
 	draft *[]app.NodeChannelSettings,
 	maxSlots *int,
-	saveButton *widget.Button,
+	controls *nodeSettingsPageControls,
 	cancelButton *widget.Button,
 	reloadButton *widget.Button,
 	addButton *widget.Button,
@@ -640,11 +644,7 @@ func updateButtonsForNodeChannels(
 	canClear := dep.Actions.NodeSettings != nil && !isSaving && currentCount > 0
 	mu.Unlock()
 
-	if canSave {
-		saveButton.Enable()
-	} else {
-		saveButton.Disable()
-	}
+	controls.allowSave(canSave)
 	if canCancel {
 		cancelButton.Enable()
 	} else {

@@ -16,9 +16,10 @@ type nodeSettingsPageControls struct {
 	statusLabel  *widget.Label
 	progressBar  *widget.ProgressBar
 	root         fyne.CanvasObject
+	loads        nodeSettingsLoads
 }
 
-func newNodeSettingsPageControls(initialStatus string) *nodeSettingsPageControls {
+func newNodeSettingsPageControls(dep RuntimeDependencies, initialStatus string) *nodeSettingsPageControls {
 	status := widget.NewLabel(strings.TrimSpace(initialStatus))
 	status.Wrapping = fyne.TextWrapWord
 
@@ -37,7 +38,8 @@ func newNodeSettingsPageControls(initialStatus string) *nodeSettingsPageControls
 		buttons,
 	)
 
-	return &nodeSettingsPageControls{
+	controls := &nodeSettingsPageControls{
+		loads:        nodeSettingsLoads{dep: dep},
 		saveButton:   saveButton,
 		cancelButton: cancelButton,
 		reloadButton: reloadButton,
@@ -45,6 +47,9 @@ func newNodeSettingsPageControls(initialStatus string) *nodeSettingsPageControls
 		progressBar:  progress,
 		root:         root,
 	}
+	controls.watchLoads()
+
+	return controls
 }
 
 func (c *nodeSettingsPageControls) SetStatus(text string, completed, total int) {
@@ -75,6 +80,8 @@ func wrapNodeSettingsPage(content fyne.CanvasObject, controls *nodeSettingsPageC
 	if controls == nil {
 		return content
 	}
+
+	controls.guardSave()
 
 	return container.NewBorder(nil, controls.root, nil, nil, container.NewVScroll(content))
 }

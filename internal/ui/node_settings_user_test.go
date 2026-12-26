@@ -122,8 +122,9 @@ func TestNodeUserSettingsPageLeavesTheLicenseFlagAloneUntilLoaded(t *testing.T) 
 	if !f.ham().Disabled() {
 		t.Fatal("want the checkbox disabled")
 	}
-	if saved := f.save(); !saved.HamLicensedUnknown {
-		t.Fatalf("saved %+v", saved)
+	f.longName().SetText("Bravo")
+	if !f.button("Save").Disabled() {
+		t.Fatal("want no save of a form which wasn't loaded")
 	}
 }
 
@@ -171,6 +172,8 @@ func TestNodeUserSettingsPageKeepsTheWarningOverNodeUpdates(t *testing.T) {
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	f.build()
 	const status = "Saved user settings. Node warning: Name was shortened"
+	f.open()
+	f.ui.waitFor(t, func() bool { return hasLabelText(f.page, "Reloaded user settings from device.") })
 	mustFindFormEntry(t, f.page, "Long Name").SetText("Bravo")
 	fynetest.Tap(mustFindButtonByText(t, f.page, "Save"))
 	f.ui.waitFor(t, func() bool { return hasLabelText(f.page, status) })
@@ -225,6 +228,13 @@ func TestNodeUserSettingsPageDoesNotSaveWhileLoading(t *testing.T) {
 func TestNodeUserSettingsPageDoesNotLoadWhileSaving(t *testing.T) {
 	f := newUserPageFixture(t, &nodeSettingsActionSpy{userSaves: make(chan struct{})})
 	f.build()
+	f.open()
+	f.ui.waitFor(t, func() bool { return !f.ham().Disabled() })
+	// The connection is lost, so the tab has to be loaded again.
+	f.downloading.Store(true)
+	f.bus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{State: busmsg.ConnectionStateReconnecting})
+	f.ui.waitFor(t, func() bool { return f.ham().Disabled() })
+	f.downloading.Store(false)
 	f.longName().SetText("Bravo")
 	fynetest.Tap(f.button("Save"))
 
@@ -233,7 +243,7 @@ func TestNodeUserSettingsPageDoesNotLoadWhileSaving(t *testing.T) {
 	// A load would disable Reload as soon as it starts, and the save keeps it
 	// disabled, so look at the calls after giving one time to be made.
 	time.Sleep(20 * time.Millisecond)
-	if got := f.spy.userLoadCalls.Load(); got != 0 {
+	if got := f.spy.userLoadCalls.Load(); got != 1 {
 		t.Fatalf("loads %d", got)
 	}
 	f.spy.userSaves <- struct{}{}
@@ -254,8 +264,9 @@ func TestNodeUserSettingsPageDropsALoadOfAnEarlierConnection(t *testing.T) {
 	if !f.ham().Disabled() || f.ham().Checked {
 		t.Fatal("want the flag unknown")
 	}
-	if saved := f.save(); !saved.HamLicensedUnknown || saved.HamLicensed {
-		t.Fatalf("saved %+v", saved)
+	f.longName().SetText("Bravo")
+	if !f.button("Save").Disabled() {
+		t.Fatal("want no save of a form which wasn't loaded")
 	}
 }
 
@@ -351,6 +362,12 @@ func TestNodeUserSettingsPageLoadsWithoutADownloadStatus(t *testing.T) {
 func TestNodeUserSettingsPageLoadsAfterASaveWhichHeldTheLoadUp(t *testing.T) {
 	f := newUserPageFixture(t, &nodeSettingsActionSpy{user: licensedNode(), userSaves: make(chan struct{})})
 	f.build()
+	f.open()
+	f.ui.waitFor(t, func() bool { return f.ham().Checked })
+	f.downloading.Store(true)
+	f.bus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{State: busmsg.ConnectionStateReconnecting})
+	f.ui.waitFor(t, func() bool { return f.ham().Disabled() })
+	f.downloading.Store(false)
 	f.longName().SetText("Bravo")
 	fynetest.Tap(f.button("Save"))
 	f.open()
