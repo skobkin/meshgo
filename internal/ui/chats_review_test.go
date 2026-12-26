@@ -57,6 +57,27 @@ func TestChatsTabScrollsToTheSentMessageOnly(t *testing.T) {
 	}
 }
 
+// The message can be stored after the user has gone to another chat. Back in the
+// first one, nothing may take the user to the end later.
+func TestChatsTabForgetsTheSentMessageWithItsChat(t *testing.T) {
+	h := newMovesTestTab(t, movesTabOptions{})
+	h.fillHistory(t)
+	h.send(t, "hello")
+	h.ui.waitFor(t, func() bool { return !h.parts().isSending })
+	h.tapChat(t, "Beta")
+	h.store.AppendMessage(outgoingMessage("own", "hello", time.Now().Add(time.Hour)))
+	h.ui.waitFor(t, func() bool { return h.previewShown("You · hello") })
+	h.tapChat(t, "Alpha")
+	h.scrollUp(t)
+	key, delta := h.place()
+
+	h.add(t, incomingMessage("channel:0", "news", "news", time.Now().Add(2*time.Hour)))
+
+	if gotKey, gotDelta := h.place(); gotKey != key || gotDelta != delta {
+		t.Fatalf("expected to stay at %q %v, got %q %v", key, delta, gotKey, gotDelta)
+	}
+}
+
 func TestChatsTabDaySeparatorsFollowMidnight(t *testing.T) {
 	ticks := make(chan time.Time)
 	h := newDayTestTab(t, ticks)

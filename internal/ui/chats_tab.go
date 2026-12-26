@@ -528,6 +528,8 @@ func (t *chatsTab) showChat(chatKey string, why chatOpen, messages []chatMessage
 	t.selectedKey = chatKey
 	t.keepNoChatOpen = false
 	if why != chatOpenKept {
+		// It opens at its end, which follows a message sent before by itself.
+		t.pendingScrollChatKey = ""
 		chatsLogger.Debug("chat selected", "chat_key", chatKey, "chat_title", t.chats[chatIndexByKey(t.chats, chatKey)].Title)
 		if why != chatOpenByItself || !t.savedChatMissing {
 			t.savedChatMissing = false
