@@ -61,11 +61,15 @@ func TestNodeUserSettingsPageKeepsTheSaveWarningOverAutomaticLoads(t *testing.T)
 	f.downloading.Store(false)
 	spy.userLoads = make(chan app.NodeUserSettings)
 	f.announceDownload()
+	f.ui.waitFor(t, func() bool { return f.button("Reload").Disabled() })
 	check("load started")
+	// Events which are still on their way must not start another load.
+	f.downloading.Store(true)
 	f.loseConnection(func() bool { return !f.button("Reload").Disabled() })
 	check("load interrupted")
 	spy.userLoads <- licensedNode()
 
+	f.downloading.Store(false)
 	f.announceDownload()
 	spy.userLoads <- licensedNode()
 	f.ui.waitFor(t, func() bool { return !f.ham().Disabled() })
@@ -83,9 +87,13 @@ func TestNodeUserSettingsPageKeepsTheSaveResultOverAnInterruptedQuietLoad(t *tes
 	}
 	f := newUserPageFixture(t, spy)
 	f.build()
+	f.open()
+	spy.userLoads <- licensedNode()
+	f.ui.waitFor(t, func() bool { return f.ham().Checked })
 	f.longName().SetText("Bravo")
 	fynetest.Tap(f.button("Save"))
-	f.open()
+	// Lost during the save, so a quiet load follows it.
+	f.loseConnection(func() bool { return f.ham().Disabled() })
 	spy.userSaves <- struct{}{}
 	f.ui.waitFor(t, func() bool { return hasLabelText(f.page, "Saved user settings.") })
 

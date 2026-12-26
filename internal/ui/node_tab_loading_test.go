@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
@@ -19,9 +20,23 @@ const (
 // showsText tells whether a visible label has the text.
 func showsText(root fyne.CanvasObject, text string) bool {
 	return walkCanvasObjects(root, func(object fyne.CanvasObject) bool {
-		label, ok := object.(interface{ Visible() bool })
+		label, ok := object.(*widget.Label)
 
-		return ok && label.Visible() && hasLabelText(object, text)
+		return ok && label.Visible() && label.Text == text
+	})
+}
+
+// formHidden tells whether the page under a waiting note is hidden.
+func formHidden(root fyne.CanvasObject) bool {
+	return walkCanvasObjects(root, func(object fyne.CanvasObject) bool {
+		box, ok := object.(*fyne.Container)
+		if !ok || len(box.Objects) != 2 {
+			return false
+		}
+		note, ok := box.Objects[1].(*widget.Label)
+
+		return ok && (note.Text == "" || note.Text == waitsForConnectionNote || note.Text == waitsForDownloadNote) &&
+			!box.Objects[0].Visible()
 	})
 }
 
@@ -55,6 +70,9 @@ func TestNodeTabWaitsToLoadAShownTab(t *testing.T) {
 			if !showsText(item.Content, waitsForConnectionNote) {
 				t.Fatal("the disconnected tab doesn't say what it waits for")
 			}
+			if !formHidden(item.Content) {
+				t.Fatal("the form which waits can be edited")
+			}
 
 			connected.Store(true)
 			f.bus.Publish(bus.TopicDownloadStatus, busmsg.DownloadStatusChanged{})
@@ -68,6 +86,9 @@ func TestNodeTabWaitsToLoadAShownTab(t *testing.T) {
 			f.ui.waitFor(t, func() bool { return !mustFindButtonByText(t, item.Content, "Reload").Disabled() })
 			if showsText(item.Content, waitsForDownloadNote) {
 				t.Fatal("the loaded tab still waits")
+			}
+			if formHidden(item.Content) {
+				t.Fatal("the loaded form is hidden")
 			}
 			f.bus.Publish(bus.TopicDownloadStatus, busmsg.DownloadStatusChanged{})
 			f.change(firmware("2.8.4"))

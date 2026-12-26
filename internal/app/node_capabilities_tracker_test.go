@@ -217,3 +217,42 @@ func TestNodeCapabilitiesTrackerAnnouncesChanges(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 }
+
+func TestNodeCapabilitiesTrackerIdentity(t *testing.T) {
+	t.Parallel()
+
+	tracker := NewNodeCapabilitiesTracker()
+	identity := tracker.NodeIdentity()
+	step := func(name string, another bool, frames ...radio.DecodedFrame) {
+		t.Helper()
+		// Nothing but the identity changes, and that is announced too.
+		select {
+		case <-tracker.changes:
+		default:
+		}
+		feed(tracker, frames...)
+		got := tracker.NodeIdentity()
+		if (got != identity) != another {
+			t.Fatalf("%s: identity %d after %d", name, got, identity)
+		}
+		if another && len(tracker.changes) != 1 {
+			t.Fatalf("%s: not announced", name)
+		}
+		identity = got
+	}
+	renumbered := func(from, to uint32, id string) radio.DecodedFrame {
+		frame := myInfo(to, id)
+		frame.LocalNode = &busmsg.LocalNodeInfo{NodeNum: to, PreviousNum: from}
+
+		return frame
+	}
+
+	step("first node", false, myInfo(testLocalNum, "a"))
+	step("reconnect", false, myInfo(testLocalNum, "a"))
+	step("new number, same device", false, myInfo(testLocalNum+1, "a"))
+	step("another device with that number", true, myInfo(testLocalNum+1, "b"))
+	step("another node without a device id", true, myInfo(testLocalNum+2, ""))
+	step("its reconnect", false, myInfo(testLocalNum+2, ""))
+	step("it changes its number while connected", false, renumbered(testLocalNum+2, testLocalNum+3, ""))
+	step("another number without a device id", true, myInfo(testLocalNum+4, ""))
+}

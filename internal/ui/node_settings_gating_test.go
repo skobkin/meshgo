@@ -321,15 +321,6 @@ func TestNodeSettingsPagesOfferRetiredOptionsOnlyIfUsed(t *testing.T) {
 
 const longNameTooLong = "Long name is 26 bytes; the node keeps at most 24."
 
-// showsLabel is hasLabelText for visible labels only.
-func showsLabel(root fyne.CanvasObject) bool {
-	return walkCanvasObjects(root, func(object fyne.CanvasObject) bool {
-		label, ok := object.(*widget.Label)
-
-		return ok && label.Visible() && label.Text == longNameTooLong
-	})
-}
-
 func TestNodeUserSettingsPageLimitsTheLongNameInBytes(t *testing.T) {
 	name := strings.Repeat("я", 13)
 	f := newCapabilitiesFixture(t, &nodeSettingsActionSpy{user: app.NodeUserSettings{LongName: name}})
@@ -339,12 +330,12 @@ func TestNodeUserSettingsPageLimitsTheLongNameInBytes(t *testing.T) {
 
 	// The limit is 39 bytes while the firmware version is unknown.
 	unmessageable.SetChecked(true)
-	if save.Disabled() || showsLabel(page) {
+	if save.Disabled() || showsText(page, longNameTooLong) {
 		t.Fatal("the name is within the limit")
 	}
 
 	f.change(firmware("2.8.4"))
-	f.ui.waitFor(t, func() bool { return showsLabel(page) })
+	f.ui.waitFor(t, func() bool { return showsText(page, longNameTooLong) })
 	entry, note := gatedField[*widget.Entry](t, page, "Long Name")
 	if note != longNameTooLong {
 		t.Fatalf("note under the field %q", note)
@@ -354,11 +345,11 @@ func TestNodeUserSettingsPageLimitsTheLongNameInBytes(t *testing.T) {
 	}
 
 	entry.SetText(strings.Repeat("я", 12))
-	if save.Disabled() || showsLabel(page) {
+	if save.Disabled() || showsText(page, longNameTooLong) {
 		t.Fatal("24 bytes fit")
 	}
 	entry.SetText(strings.Repeat("я", 12) + "  ")
-	if save.Disabled() || showsLabel(page) {
+	if save.Disabled() || showsText(page, longNameTooLong) {
 		t.Fatal("the spaces around the name aren't sent")
 	}
 }

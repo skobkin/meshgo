@@ -145,11 +145,9 @@ func TestNodeSettingsServiceSaveSecuritySettings_ImmediateStatusEvents(t *testin
 				if security == nil {
 					t.Fatalf("expected security config payload")
 				}
-				if !bytes.Equal(security.GetPublicKey(), publicKey) {
-					t.Fatalf("unexpected public key payload")
-				}
-				if !bytes.Equal(security.GetPrivateKey(), privateKey) {
-					t.Fatalf("unexpected private key payload")
+				// The page doesn't edit the keys, so its old ones stay out.
+				if bytes.Equal(security.GetPublicKey(), publicKey) || bytes.Equal(security.GetPrivateKey(), privateKey) {
+					t.Fatalf("the keys of the form were written")
 				}
 				if len(security.GetAdminKey()) != 2 {
 					t.Fatalf("unexpected admin keys payload count: %d", len(security.GetAdminKey()))

@@ -56,8 +56,10 @@ func TestNodeSettingsPageStatusShowsTheNodesWarning(t *testing.T) {
 	dep.Data.Bus = messageBus
 	dep.Actions.NodeSettings = app.NewNodeSettingsService(messageBus, &warningNode{bus: messageBus}, dep.Data.CurrentConnStatus,
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
-	page, _ := newNodeUserSettingsPage(dep, nil)
+	page, open := newNodeUserSettingsPage(dep, nil)
 	_ = fynetest.NewTempWindow(t, page)
+	open()
+	ui.waitFor(t, func() bool { return hasLabelText(page, "Reloaded user settings from device.") })
 
 	mustFindFormEntry(t, page, "Long Name").SetText("Bravo")
 	fynetest.Tap(mustFindButtonByText(t, page, "Save"))

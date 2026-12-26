@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"reflect"
 	"slices"
@@ -59,6 +60,8 @@ func saveCaseOf[S any](
 			value := reflect.ValueOf(&settings).Elem()
 			for i := range value.NumField() {
 				if field := value.Type().Field(i); field.IsExported() && field.Name != "NodeID" && field.Name != "HamLicensedUnknown" &&
+					// The security keys are read-only.
+					field.Name != "PublicKey" && field.Name != "PrivateKey" &&
 					!strings.HasSuffix(field.Name, "Unsupported") {
 					change(value.Field(i))
 				}
@@ -468,5 +471,25 @@ func TestSaveUserKeepsAnUnknownLicenseFlag(t *testing.T) {
 		if owner := sent.message.GetSetOwner(); owner != nil && !owner.GetIsLicensed() {
 			t.Fatal("licensed mode was switched off")
 		}
+	}
+}
+
+func TestSaveSecurityKeepsTheNodesKeys(t *testing.T) {
+	service, node := newSettingsNode(t)
+	node.storeWrites = true
+	node.configs[generated.AdminMessage_SECURITY_CONFIG] = &generated.Config{PayloadVariant: &generated.Config_Security{
+		Security: &generated.Config_SecurityConfig{PublicKey: []byte{1}, PrivateKey: []byte{2}},
+	}}
+
+	stale := NodeSecuritySettings{PublicKey: []byte{3}, PrivateKey: []byte{4}, SerialEnabled: true}
+	if err := service.SaveSecuritySettings(t.Context(), mustLocalNodeTarget(), stale); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	got, err := service.LoadSecuritySettings(t.Context(), mustLocalNodeTarget())
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if !bytes.Equal(got.PublicKey, []byte{1}) || !bytes.Equal(got.PrivateKey, []byte{2}) || !got.SerialEnabled {
+		t.Fatalf("loaded %+v", got)
 	}
 }

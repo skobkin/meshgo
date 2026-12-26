@@ -17,11 +17,13 @@ import (
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
 
+const droppedEditsStatus = "Reloaded user settings from device. Unsaved edits for another node were dropped."
+
 func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSaveGate) (fyne.CanvasObject, func()) {
 	const pageID = "device.user"
 	nodeSettingsTabLogger.Debug("building node user settings page", "page_id", pageID, "service_configured", dep.Actions.NodeSettings != nil)
 
-	controls := newNodeSettingsPageControls("Loading local node user settings…")
+	controls := newNodeSettingsPageControls(dep, "Loading local node user settings…")
 	saveButton := controls.saveButton
 	cancelButton := controls.cancelButton
 	reloadButton := controls.reloadButton
@@ -62,8 +64,12 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		loading    bool
 		opened     bool
 		connection int
-		// warned keeps the node's warning about a save in the status.
-		warned bool
+		// keepResult keeps a save's failure or the node's warning about it in
+		// the status.
+		keepResult bool
+		// heldLicense is an unsaved edit of the licensed flag, which is cleared
+		// with the connection until the node is loaded again.
+		heldLicense *bool
 		// loadQuiet and loadFailed are about the last load.
 		loadQuiet, loadFailed bool
 	)
@@ -130,11 +136,7 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 			longNameField.show("")
 		}
 
-		if canSave {
-			saveButton.Enable()
-		} else {
-			saveButton.Disable()
-		}
+		controls.allowSave(canSave)
 		if canCancel {
 			cancelButton.Enable()
 		} else {
@@ -216,7 +218,7 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 			baseline = next
 			current = next
 			shouldApply = true
-			keepStatus = warned
+			keepStatus = keepResult
 		}
 		mu.Unlock()
 		if shouldApply {
@@ -236,7 +238,7 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		mu.Lock()
 		current = currentFromForm()
 		dirty = current != baseline
-		warned = false
+		keepResult = false
 		mu.Unlock()
 		updateButtons()
 	}
@@ -253,7 +255,8 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		settings = baseline
 		current = settings
 		dirty = false
-		warned = false
+		heldLicense = nil
+		keepResult = false
 		mu.Unlock()
 		applyForm(settings)
 		controls.SetStatus("Local edits reverted.", 1, 1)
@@ -295,7 +298,7 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 
 		mu.Lock()
 		saving = true
-		warned = false
+		keepResult = false
 		current = currentFromForm()
 		next := current
 		mu.Unlock()
@@ -315,7 +318,7 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 				}
 				if err != nil {
 					nodeSettingsTabLogger.Warn("saving node user settings failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
-					warned = len(report.Warnings()) > 0
+					keepResult = true
 					controls.SetStatus(withSaveWarnings("Save failed: "+err.Error(), report), 0, 3)
 				} else {
 					nodeSettingsTabLogger.Info("saved node user settings", "page_id", pageID, "node_id", target.NodeID)
@@ -327,12 +330,13 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 						current = baseline
 					}
 					dirty = false
-					warned = len(report.Warnings()) > 0
+					heldLicense = nil
+					keepResult = len(report.Warnings()) > 0
 					controls.SetStatus(withSaveWarnings("Saved user settings.", report), 3, 3)
 				}
 				mu.Unlock()
 				updateButtons()
-				// A tab opened during the save has not loaded anything yet.
+				// A connection lost during the save leaves the tab to be loaded.
 				loadIfNeeded(true)
 			})
 		}(next)
@@ -376,13 +380,16 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 			return
 		}
 		loading = true
-		// A warning of the last save stays until the user does something.
-		quiet = quiet || auto && warned
-		warned = warned && quiet
+		// The result of the last save stays until the user does something.
+		quiet = quiet || auto && keepResult
+		keepResult = keepResult && quiet
 		loadQuiet, loadFailed = quiet, false
 		startedOn := connection
 		mu.Unlock()
 		setStatus("Reloading user settings from device…", 1, 2)
+		// Edits for another node are not carried over to this one.
+		keepEdits := !controls.loads.fromAnotherNode()
+		done := controls.trackLoad()
 		updateButtons()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
@@ -393,12 +400,18 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 				if connection != startedOn {
 					// It may be about another node than the one connected now.
 					mu.Unlock()
+					done(context.Canceled)
 
 					return
 				}
 				loading = false
 				loadFailed = err != nil
 				mu.Unlock()
+				done(err)
+				// A status which asks for a reload is outdated by this one.
+				if controls.statusLabel.Text == loadedElsewhereStatus {
+					quiet = false
+				}
 				if err != nil {
 					nodeSettingsTabLogger.Warn("reloading node user settings from device failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
 					text := "Reload failed: " + err.Error()
@@ -414,18 +427,27 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 				mu.Lock()
 				loaded = true
 				baseline = fromNode
-				if auto && dirty {
+				if auto && dirty && keepEdits {
 					settings = currentFromForm()
 					settings.HamLicensed = fromNode.HamLicensed
 				} else {
 					settings = fromNode
 				}
+				if auto && heldLicense != nil && keepEdits {
+					settings.HamLicensed = *heldLicense
+				}
+				dropped := auto && !keepEdits && (dirty || heldLicense != nil)
+				heldLicense = nil
 				current = settings
 				dirty = current != baseline
 				mu.Unlock()
 				applyForm(settings)
 				nodeSettingsTabLogger.Info("reloaded node user settings from device", "page_id", pageID, "node_id", target.NodeID)
-				setStatus("Reloaded user settings from device.", 2, 2)
+				if dropped {
+					controls.SetStatus(droppedEditsStatus, 2, 2)
+				} else {
+					setStatus("Reloaded user settings from device.", 2, 2)
+				}
 				updateButtons()
 			})
 		}()
@@ -437,7 +459,7 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 	loadIfNeeded = func(quiet bool) {
 		mu.Lock()
 		needed := opened && !loaded && !loading && !saving
-		keepStatus := quiet || warned
+		keepStatus := quiet || keepResult
 		mu.Unlock()
 		if !needed || dep.Actions.NodeSettings == nil {
 			return
@@ -491,6 +513,10 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 						connection++
 						loading = false
 						loaded = false
+						if !current.HamLicensedUnknown && current.HamLicensed != baseline.HamLicensed {
+							edit := current.HamLicensed
+							heldLicense = &edit
+						}
 						baseline.HamLicensed, baseline.HamLicensedUnknown = false, true
 						current.HamLicensed, current.HamLicensedUnknown = false, true
 						dirty = current != baseline

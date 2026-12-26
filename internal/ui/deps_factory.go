@@ -58,6 +58,7 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 
 	if rt.Domain.Capabilities != nil {
 		dep.Data.CurrentNodeCapabilities = rt.Domain.Capabilities.Current
+		dep.Data.CurrentNodeIdentity = rt.Domain.Capabilities.NodeIdentity
 	}
 
 	if rt.Connectivity.Radio != nil {

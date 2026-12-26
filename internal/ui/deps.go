@@ -117,6 +117,9 @@ type DataDependencies struct {
 	// CurrentNodeCapabilities is nil without a tracker. bus.TopicNodeCapabilities
 	// tells when to read it again.
 	CurrentNodeCapabilities func() app.NodeCapabilities
+	// CurrentNodeIdentity changes when another node is connected. It is nil
+	// without a tracker and announced like the capabilities.
+	CurrentNodeIdentity func() uint64
 }
 
 // ActionDependencies contains user-triggered operations invoked from UI.

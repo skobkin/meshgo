@@ -37,6 +37,8 @@ type NodeCapabilitiesTracker struct {
 	deviceID []byte
 	// formerNums are the numbers which this device had before.
 	formerNums []uint32
+	// identity counts the nodes which have been connected one after another.
+	identity uint64
 
 	downloading  bool
 	seenMetadata bool
@@ -57,6 +59,20 @@ func (t *NodeCapabilitiesTracker) Current() NodeCapabilities {
 	defer t.mu.RUnlock()
 
 	return t.current
+}
+
+// NodeIdentity changes when another node is connected, but not on a reconnect or
+// a new number of the same one. A node without a device_id is only known to be
+// the same if the number stays, or changes on a live connection.
+// bus.TopicNodeCapabilities tells when to read it again.
+func (t *NodeCapabilitiesTracker) NodeIdentity() uint64 {
+	if t == nil {
+		return 0
+	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+
+	return t.identity
 }
 
 // Start follows the frames on the bus. It has subscribed when it returns.
@@ -134,7 +150,11 @@ func (t *NodeCapabilitiesTracker) handleFrame(frame radio.DecodedFrame) {
 	defer t.mu.Unlock()
 
 	if frame.MyInfo != nil {
-		t.handleMyInfo(*frame.MyInfo)
+		var previousNum uint32
+		if frame.LocalNode != nil {
+			previousNum = frame.LocalNode.PreviousNum
+		}
+		t.handleMyInfo(*frame.MyInfo, previousNum)
 	}
 	source := t.current.source
 	if frame.DeviceMetadata != nil {
@@ -177,10 +197,16 @@ func (t *NodeCapabilitiesTracker) handleFrame(frame radio.DecodedFrame) {
 }
 
 // handleMyInfo starts a download, or announces a new number outside one.
-func (t *NodeCapabilitiesTracker) handleMyInfo(info radio.MyInfo) {
+func (t *NodeCapabilitiesTracker) handleMyInfo(info radio.MyInfo, previousNum uint32) {
 	sameDevice := info.NodeNum == t.nodeNum
 	if len(t.deviceID) > 0 && len(info.DeviceID) > 0 {
 		sameDevice = bytes.Equal(t.deviceID, info.DeviceID)
+	}
+	renumbered := previousNum != 0 && previousNum == t.nodeNum
+	bothIdentified := len(t.deviceID) > 0 && len(info.DeviceID) > 0
+	if !sameDevice && t.nodeNum != 0 && (bothIdentified || !renumbered) {
+		t.identity++
+		t.announce()
 	}
 	if !sameDevice {
 		t.formerNums, t.deviceID = nil, nil
@@ -202,6 +228,10 @@ func (t *NodeCapabilitiesTracker) replace(source NodeCapabilitiesSource) {
 		return
 	}
 	t.current = next
+	t.announce()
+}
+
+func (t *NodeCapabilitiesTracker) announce() {
 	select {
 	case t.changes <- struct{}{}:
 	default:

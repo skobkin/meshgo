@@ -21,7 +21,7 @@ func newNodePowerSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSav
 	const pageID = "device.power"
 	nodeSettingsTabLogger.Debug("building node power settings page", "page_id", pageID, "service_configured", dep.Actions.NodeSettings != nil)
 
-	controls := newNodeSettingsPageControls("Loading power settings…")
+	controls := newNodeSettingsPageControls(dep, "Loading power settings…")
 	saveButton := controls.saveButton
 	cancelButton := controls.cancelButton
 	reloadButton := controls.reloadButton
@@ -157,11 +157,7 @@ func newNodePowerSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSav
 		canReload := dep.Actions.NodeSettings != nil && !saving
 		mu.Unlock()
 
-		if canSave {
-			saveButton.Enable()
-		} else {
-			saveButton.Disable()
-		}
+		controls.allowSave(canSave)
 		if canCancel {
 			cancelButton.Enable()
 		} else {
@@ -273,11 +269,13 @@ func newNodePowerSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSav
 
 		nodeSettingsTabLogger.Info("reloading node power settings from device", "page_id", pageID, "node_id", target.NodeID)
 		controls.SetStatus("Reloading power settings from device…", 1, 2)
+		done := controls.trackLoad()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout)
 			defer cancel()
 			loaded, err := dep.Actions.NodeSettings.LoadPowerSettings(ctx, target)
 			fyne.Do(func() {
+				done(err)
 				if err != nil {
 					nodeSettingsTabLogger.Warn("reloading node power settings from device failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
 					controls.SetStatus("Reload failed: "+err.Error(), 0, 2)
