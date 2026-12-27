@@ -4,6 +4,10 @@ import (
 	"errors"
 	"testing"
 	"testing/synctest"
+
+	"github.com/skobkin/meshgo/internal/bus"
+	"github.com/skobkin/meshgo/internal/domain"
+	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
 func TestServiceResendPublishesANewAttempt(t *testing.T) {
@@ -56,6 +60,67 @@ func TestServiceResendPublishesANewAttempt(t *testing.T) {
 		}
 		if _, tracked := run.svc.ackTrackStateFor(msg.DeviceMessageID); !tracked {
 			t.Fatal("expected the new packet to be tracked")
+		}
+	})
+}
+
+// A transport can return from a write only after the node has already answered it.
+func TestServiceKnowsThePacketWhichIsAnsweredDuringItsWrite(t *testing.T) {
+	for name, tc := range map[string]struct {
+		chatKey string
+		from    uint32
+		want    domain.MessageStatus
+	}{
+		"broadcast":                    {chatKey: "channel:0", from: 1, want: domain.MessageStatusSent},
+		"direct, relayed by another":   {chatKey: "dm:!00000002", from: 1, want: domain.MessageStatusSent},
+		"direct, received by the peer": {chatKey: "dm:!00000002", from: 2, want: domain.MessageStatusAcked},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				node := newFakeNode()
+				node.onWantConfig = downloadAB
+				release := make(chan struct{})
+				node.onPacket = func(packet *generated.MeshPacket) {
+					node.send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_Packet{Packet: &generated.MeshPacket{
+						From: tc.from, To: 1,
+						PayloadVariant: &generated.MeshPacket_Decoded{Decoded: &generated.Data{
+							Portnum: generated.PortNum_ROUTING_APP, RequestId: packet.GetId(),
+						}},
+					}}})
+					<-release
+				}
+				run := startSynced(t, node, nil)
+				statuses := run.bus.Subscribe(bus.TopicMessageStatus)
+				synctest.Wait()
+
+				sent := run.svc.SendText(tc.chatKey, "hi", TextSendOptions{})
+				got, _ := (<-statuses).(domain.MessageStatusUpdate)
+				close(release)
+				if res := <-sent; res.Err != nil {
+					t.Fatalf("send: %v", res.Err)
+				}
+				if got.Status != tc.want {
+					t.Fatalf("got status %v, want %v", got.Status, tc.want)
+				}
+			})
+		})
+	}
+}
+
+func TestServiceForgetsAPacketWhichWasNotWritten(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := newFakeNode()
+		node.onWantConfig = downloadAB
+		node.packetErr = errors.New("unplugged")
+		run := startSynced(t, node, nil)
+		synctest.Wait()
+		if got := <-run.svc.SendText("dm:!00000002", "hi", TextSendOptions{}); got.Err == nil {
+			t.Fatal("expected the write to fail")
+		}
+		run.svc.ackTrackMu.Lock()
+		defer run.svc.ackTrackMu.Unlock()
+		if len(run.svc.ackTrack) != 0 {
+			t.Fatalf("expected no packet to be tracked, got %+v", run.svc.ackTrack)
 		}
 	})
 }

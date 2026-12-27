@@ -590,10 +590,16 @@ func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
 	if err != nil {
 		return SendResult{Err: fmt.Errorf("encode outgoing message: %w", err)}
 	}
+	// Before the write, as the node can answer before the write returns.
+	if encoded.WantAck {
+		s.markAckTracked(encoded.DeviceMessageID, encoded.TargetNodeNum)
+	}
 	writeCtx, cancel := context.WithTimeout(ctx, sendTimeout)
 	err = s.transport.WriteFrame(writeCtx, encoded.Payload)
 	cancel()
 	if err != nil {
+		s.clearAckTracked(encoded.DeviceMessageID)
+
 		return SendResult{Err: fmt.Errorf("send outgoing frame: %w", err)}
 	}
 
@@ -602,9 +608,6 @@ func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
 	replaces := strings.TrimSpace(req.opts.ReplacesDeviceMessageID)
 	// Nothing more is expected of the attempt which this one takes over from.
 	s.clearAckTracked(replaces)
-	if encoded.WantAck {
-		s.markAckTracked(encoded.DeviceMessageID, encoded.TargetNodeNum)
-	}
 	msg := domain.ChatMessage{
 		DeviceMessageID:        encoded.DeviceMessageID,
 		ReplyToDeviceMessageID: strings.TrimSpace(req.opts.ReplyToDeviceMessageID),
