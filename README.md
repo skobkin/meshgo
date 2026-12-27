@@ -28,14 +28,19 @@ A firewall on the computer can hide the nodes' replies, which come to a random U
 
 ## Bluetooth
 
-Bluetooth works on Linux only and needs BlueZ, which desktop distributions normally include.
+Bluetooth works on Linux and Windows. Linux needs BlueZ, which desktop distributions normally include. Windows support
+is new and has been tested little so far. macOS is not supported yet.
+Bluetooth on Windows needs Windows 10 version 1709 (build 16299) or later.
 
 1. Turn on Bluetooth on the node and in the system. Disconnect the node from the phone, as it accepts one connection.
 2. In **App** > **Connection** set **Transport** to **Bluetooth LE**, press **Choose node...** and pick the node.
-3. Press **Save**. If the node uses a PIN, MeshGo asks for it once.
+3. Press **Save**. If the node uses a PIN, MeshGo asks for it once. You don't need to pair it in the system settings.
 
-Do not pair a node that uses a PIN in the system settings: such a pairing may skip the PIN, and the node then refuses
-to work. If MeshGo finds one, it offers to forget it and to pair again.
+If the node was reset and the old pairing no longer works, MeshGo offers **Forget and pair again**. On Windows, if the
+node still doesn't connect, remove it in the Windows Bluetooth settings.
+
+On Linux, do not pair a node that uses a PIN in the system settings: such a pairing may skip the PIN, and the node then
+refuses to work. If MeshGo finds one, it offers to forget it and to pair again.
 
 ## MQTT proxy
 
