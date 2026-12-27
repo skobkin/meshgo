@@ -3,7 +3,6 @@ package transport
 import (
 	"context"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
@@ -19,9 +18,9 @@ func newBluezNode() *bluezfake.Node {
 	}
 }
 
-func newBluezTransport(limits bluezLimits) *BluetoothTransport {
+func newBluezTransport(limits dialerLimits) *BluetoothTransport {
 	tr := NewBluetoothTransport(bluetoothTestAddress, "", nil)
-	dialer, _ := tr.dialer.(*bluezDialer)
+	dialer, _ := tr.dialer.(*pairingDialer)
 	dialer.limits = limits
 
 	return tr
@@ -170,36 +169,6 @@ func TestBluezTransportCloseWhileConnecting(t *testing.T) {
 	}
 }
 
-// fakePrompter answers instead of the user and counts the questions.
-type fakePrompter struct {
-	passkey    uint32
-	passkeyErr error
-	forgetErr  error
-
-	mu       sync.Mutex
-	passkeys int
-	forgets  int
-	node     BluetoothNode
-}
-
-func (p *fakePrompter) RequestPasskey(_ context.Context, node BluetoothNode, _ time.Time) (uint32, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.passkeys++
-	p.node = node
-
-	return p.passkey, p.passkeyErr
-}
-
-func (p *fakePrompter) ConfirmForget(_ context.Context, node BluetoothNode) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.forgets++
-	p.node = node
-
-	return p.forgetErr
-}
-
 func TestBluezTransportPairing(t *testing.T) {
 	const pin, passkey = "012345", 12345
 	tests := []struct {
@@ -269,7 +238,7 @@ func TestBluezTransportPairing(t *testing.T) {
 			node.NodePairing = tc.pairing
 			service.AddNode(node)
 			tr := NewBluetoothTransport(bluetoothTestAddress, "", &tc.prompter)
-			dialer, _ := tr.dialer.(*bluezDialer)
+			dialer, _ := tr.dialer.(*pairingDialer)
 			dialer.limits = limits
 			if !tc.background {
 				tr.AllowPairing()
@@ -383,19 +352,6 @@ func TestBluezTransportCloseWhilePairing(t *testing.T) {
 	if service.Flag(node, "Connected") || service.Flag(node, "Bonded") {
 		t.Fatal("pairing was not aborted")
 	}
-}
-
-// waitingPrompter never answers.
-type waitingPrompter struct {
-	BluetoothPrompter
-	asked chan struct{}
-}
-
-func (p waitingPrompter) RequestPasskey(ctx context.Context, _ BluetoothNode, _ time.Time) (uint32, error) {
-	close(p.asked)
-	<-ctx.Done()
-
-	return 0, ctx.Err()
 }
 
 func TestBluezTransportCountsOnlyConsecutiveLosses(t *testing.T) {
