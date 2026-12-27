@@ -295,9 +295,15 @@ func messageTransport(meta messageMeta, hasMeta bool) (chatTransport, string) {
 }
 
 // newChatRowKey uses only what is recorded with the message, so that a local
-// node which becomes known later does not change keys.
+// node which becomes known later does not change keys. A message which was sent
+// again keeps the key it had.
 func newChatRowKey(msg domain.ChatMessage, meta messageMeta) chatRowKey {
-	if id := strings.TrimSpace(msg.DeviceMessageID); id != "" {
+	id := strings.TrimSpace(msg.DeviceMessageID)
+	if first := msg.FirstDeviceMessageID; first != "" {
+		id = first
+		meta, _ = parseMessageMeta(msg.FirstMetaJSON)
+	}
+	if id != "" {
 		return chatRowKey("p " + domain.NormalizeNodeID(meta.From) + " " + id)
 	}
 	if msg.LocalID != 0 {

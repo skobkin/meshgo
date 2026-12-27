@@ -39,8 +39,8 @@ const (
 type chatNoticeList struct {
 	widget.BaseWidget
 
-	rows  [2]*chatNoticeRow // by chatNoticeKind
-	shown []*chatNoticeRow  // in the order given
+	rows  [chatNoticeKinds]*chatNoticeRow // by chatNoticeKind
+	shown []*chatNoticeRow                // in the order given
 
 	now func() time.Time
 	// changed is when a row last appeared, moved or got other content, keyed
@@ -51,7 +51,7 @@ type chatNoticeList struct {
 // newChatNoticeList makes an empty view. tooltips may be nil.
 func newChatNoticeList(events chatNoticeEvents, tooltips *widgets.HoverTooltipManager) *chatNoticeList {
 	l := &chatNoticeList{now: time.Now}
-	for _, kind := range []chatNoticeKind{chatNoticeMessage, chatNoticeReaction} {
+	for kind := range chatNoticeKinds {
 		l.rows[kind] = newChatNoticeRow(l, kind, events, tooltips)
 		l.rows[kind].Hide()
 	}
@@ -80,7 +80,7 @@ func (l *chatNoticeList) Move(position fyne.Position) {
 }
 
 // content is what the rows show.
-func (l *chatNoticeList) content() (content [2]chatNotice) {
+func (l *chatNoticeList) content() (content [chatNoticeKinds]chatNotice) {
 	for kind, row := range l.rows {
 		if row.Visible() {
 			content[kind] = chatNotice{Text: row.text.text, Retry: row.retry.Visible()}
@@ -100,7 +100,7 @@ func (l *chatNoticeList) SetNotices(notices []chatNotice) {
 		}
 	}()
 	l.shown = l.shown[:0]
-	var used [2]bool
+	var used [chatNoticeKinds]bool
 	for _, notice := range notices {
 		if notice.Kind < 0 || int(notice.Kind) >= len(l.rows) {
 			continue
@@ -152,7 +152,9 @@ func (r *chatNoticeListRenderer) Destroy() {}
 
 func (r *chatNoticeListRenderer) Objects() []fyne.CanvasObject {
 	// The order of Tab is that of the screen.
-	return []fyne.CanvasObject{r.list.rows[chatNoticeReaction], r.list.rows[chatNoticeMessage]}
+	return []fyne.CanvasObject{
+		r.list.rows[chatNoticeResend], r.list.rows[chatNoticeReaction], r.list.rows[chatNoticeMessage],
+	}
 }
 
 func (r *chatNoticeListRenderer) MinSize() fyne.Size {

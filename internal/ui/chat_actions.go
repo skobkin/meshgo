@@ -20,6 +20,11 @@ type chatSendRequest struct {
 	revision uint64
 	// targetID is the packet which is replied or reacted to.
 	targetID string
+	// targetRow is the row of that message. A resend gives it another packet ID,
+	// so a request which is used later goes by the row.
+	targetRow chatRowKey
+	// resendID is the packet of the failed message which body is sent again for.
+	resendID string
 	// body is what goes out: the message or the emoji. draft is the text of the
 	// composer which a message was made from.
 	body, draft string
@@ -49,6 +54,55 @@ func (t *chatsTab) nodeChangedFrom(node string) bool {
 	return node != "" && node != t.localNodeID()
 }
 
+// messageOfRow reads the message of a row from the store, which is ahead of what
+// the tab shows.
+func (t *chatsTab) messageOfRow(chatKey string, revision uint64, row chatRowKey) (domain.ChatMessage, bool) {
+	if row == "" {
+		return domain.ChatMessage{}, false
+	}
+	for _, m := range t.opts.Store.Messages(t.book.keyNow(chatKey, revision)) {
+		meta, _ := parseMessageMeta(m.MetaJSON)
+		if newChatRowKey(m, meta) == row {
+			return m, true
+		}
+	}
+
+	return domain.ChatMessage{}, false
+}
+
+// rowOfPacket is empty if the chat has no message with the packet ID.
+func (t *chatsTab) rowOfPacket(chatKey string, revision uint64, packetID string) chatRowKey {
+	if packetID == "" {
+		return ""
+	}
+	for _, m := range t.opts.Store.Messages(t.book.keyNow(chatKey, revision)) {
+		if strings.TrimSpace(m.DeviceMessageID) == packetID {
+			meta, _ := parseMessageMeta(m.MetaJSON)
+
+			return newChatRowKey(m, meta)
+		}
+	}
+
+	return ""
+}
+
+// retarget gives the request the packet ID which its target has now.
+func (t *chatsTab) retarget(req chatSendRequest) chatSendRequest {
+	if m, ok := t.messageOfRow(req.chatKey, req.revision, req.targetRow); ok {
+		req.targetID = strings.TrimSpace(m.DeviceMessageID)
+	}
+
+	return req
+}
+
+// stillReplyingTo tells whether the composer replies to the target of req.
+func (t *chatsTab) stillReplyingTo(req chatSendRequest) bool {
+	reply := strings.TrimSpace(t.replyToDeviceMessageID)
+
+	return reply == req.targetID ||
+		(req.targetRow != "" && t.rowOfPacket(req.chatKey, req.revision, reply) == req.targetRow)
+}
+
 type chatSendVerdict int
 
 const (
@@ -61,6 +115,7 @@ const (
 // checkSend is the one check of every way of sending, made at the moment of
 // sending. why tells what made a request stale.
 func (t *chatsTab) checkSend(req chatSendRequest) (verdict chatSendVerdict, why string) {
+	req = t.retarget(req)
 	if t.opts.SendGate.Reason(req.chatKey) != "" {
 		return chatSendPaused, ""
 	}
@@ -82,10 +137,19 @@ func (t *chatsTab) checkSend(req chatSendRequest) (verdict chatSendVerdict, why 
 		return chatSendStale, "The chat is gone."
 	case t.opts.Sender == nil:
 		return chatSendStale, "Sending is not available."
-	case req.targetID == "":
+	case req.targetID == "" && req.resendID == "":
 		return chatSendOK, ""
 	}
 	messages := t.opts.Store.Messages(key)
+	// A resent reply goes out again even if its original is not loaded.
+	if req.resendID != "" {
+		at := slices.IndexFunc(messages, func(m domain.ChatMessage) bool { return m.DeviceMessageID == req.resendID })
+		if at < 0 || !canResendMessage(messages[at]) {
+			return chatSendStale, "The message has not failed."
+		}
+
+		return chatSendOK, ""
+	}
 	at := slices.IndexFunc(messages, func(m domain.ChatMessage) bool {
 		return strings.TrimSpace(m.DeviceMessageID) == req.targetID && !isReactionMessage(m)
 	})
@@ -105,10 +169,21 @@ func (t *chatsTab) checkSend(req chatSendRequest) (verdict chatSendVerdict, why 
 
 // send checks the request and sends it.
 func (t *chatsTab) send(req chatSendRequest) {
+	// The row shows the failure until the new attempt is on it, so a second click
+	// is possible, and means nothing.
+	if _, on := t.resending[req.resendID]; on {
+		chatsLogger.Debug("resend ignored: already on its way", "chat_key", req.chatKey, "message_id", req.resendID)
+
+		return
+	}
 	t.attempts++
 	req.attempt = t.attempts
 	if req.node == "" {
 		req.node = t.localNodeID()
+	}
+	req = t.retarget(req)
+	if req.targetRow == "" {
+		req.targetRow = t.rowOfPacket(req.chatKey, req.revision, req.targetID)
 	}
 	switch verdict, why := t.checkSend(req); verdict {
 	case chatSendPaused:
@@ -125,11 +200,20 @@ func (t *chatsTab) send(req chatSendRequest) {
 		return
 	}
 
-	chatsLogger.Info("sending", "chat_key", req.chatKey, "bytes", len(req.body), "target_message_id", req.targetID)
-	opts := radio.TextSendOptions{ReplyToDeviceMessageID: req.targetID, ChatRevision: req.revision, LocalNodeID: req.node}
+	chatsLogger.Info("sending", "chat_key", req.chatKey, "bytes", len(req.body),
+		"target_message_id", req.targetID, "resent_message_id", req.resendID)
+	opts := radio.TextSendOptions{
+		ReplyToDeviceMessageID: req.targetID, ReplacesDeviceMessageID: req.resendID,
+		ChatRevision: req.revision, LocalNodeID: req.node,
+	}
 	t.book.remove(req.chatKey, req.revision, req.kind)
-	if req.kind == chatNoticeReaction {
-		opts.Emoji = 1
+	if req.kind != chatNoticeMessage {
+		// A reaction and a resend leave the composer alone.
+		if req.kind == chatNoticeReaction {
+			opts.Emoji = 1
+		} else {
+			t.resending[req.resendID] = req
+		}
 		t.renderNotices()
 		t.layoutComposer()
 	} else {
@@ -143,6 +227,16 @@ func (t *chatsTab) send(req chatSendRequest) {
 		res := <-t.opts.Sender.SendText(req.chatKey, req.body, opts)
 		fyne.Do(func() { t.finishSend(req, res.Err) })
 	}()
+}
+
+// resend sends a failed message again, as another attempt of the same one.
+func (t *chatsTab) resend(data chatMessageData, node string) {
+	message := data.Message
+	t.send(chatSendRequest{
+		kind: chatNoticeResend, chatKey: message.ChatKey, revision: message.ChatRevision,
+		targetID: strings.TrimSpace(message.ReplyToDeviceMessageID), resendID: message.DeviceMessageID,
+		body: message.Body, action: "Resend of your message (" + message.At.Local().Format("15:04") + ")", node: node,
+	})
 }
 
 // sendFailure is the notice of a request which the radio service gave back.
@@ -189,11 +283,10 @@ func chatNoticeSentence(text string) string {
 }
 
 // sameDraft tells whether the composer still holds what a message was made
-// from. A reaction has no draft.
+// from. A reaction and a resend have no draft.
 func (t *chatsTab) sameDraft(req chatSendRequest) bool {
 	return req.kind != chatNoticeMessage ||
-		(t.composer.Text() == req.draft && t.prepare(req.draft).body == req.body &&
-			strings.TrimSpace(t.replyToDeviceMessageID) == req.targetID)
+		(t.composer.Text() == req.draft && t.prepare(req.draft).body == req.body && t.stillReplyingTo(req))
 }
 
 func (t *chatsTab) canRetry(req chatSendRequest) bool {

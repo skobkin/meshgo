@@ -93,7 +93,10 @@ type chatsTab struct {
 	// opens the last chat.
 	keepNoChatOpen bool
 	isSending      bool
-	book           chatNoticeBook
+	// resending has the resends of failed messages, by the packet which their
+	// rows still have.
+	resending map[string]chatSendRequest
+	book      chatNoticeBook
 	// attempts counts what was sent or refused.
 	attempts uint64
 
@@ -139,6 +142,7 @@ func newChatsTabState(opts chatsTabOptions) *chatsTab {
 		nodeName:   opts.NodeName,
 		relayNames: opts.RelayNames,
 		after:      chatTimelineAfter,
+		resending:  make(map[string]chatSendRequest),
 	}
 	t.book.store = opts.Store
 	// Without a bus the node store cannot report changes, so nothing is tracked.
@@ -541,6 +545,9 @@ func (t *chatsTab) showChat(chatKey string, why chatOpen, messages []chatMessage
 			}
 		}
 	}
+	if why == chatOpenKept {
+		t.followResentReplyTarget(messages)
+	}
 	t.messages = messages
 	// A chat which was only redrawn keeps its place.
 	if why == chatOpenKept {
@@ -553,6 +560,19 @@ func (t *chatsTab) showChat(chatKey string, why chatOpen, messages []chatMessage
 	// The user did nothing when the open chat was only redrawn.
 	if why != chatOpenKept {
 		t.focusComposer()
+	}
+}
+
+// followResentReplyTarget keeps a reply on its original if that was sent again,
+// which gave it another packet ID but left its row.
+func (t *chatsTab) followResentReplyTarget(next []chatMessageData) {
+	old, ok := t.messageByPacket(t.replyToDeviceMessageID)
+	if !ok {
+		return
+	}
+	i := slices.IndexFunc(next, func(m chatMessageData) bool { return m.Key == old.Key })
+	if i >= 0 {
+		t.replyToDeviceMessageID = strings.TrimSpace(next[i].Message.DeviceMessageID)
 	}
 }
 
@@ -589,7 +609,7 @@ func (t *chatsTab) openMessageMenu(data chatMessageData, at chatAnchor, byKeyboa
 
 				return
 			}
-			handler(data)
+			handler(t.rowNow(data))
 		}
 	}
 	// What sends is bound to the node which was connected when the menu opened.
@@ -619,11 +639,30 @@ func (t *chatsTab) openMessageMenu(data chatMessageData, at chatAnchor, byKeyboa
 			handlers.NodeInfo = inChat(t.showSenderInfo)
 		}
 	}
+	if _, on := t.resending[data.Message.DeviceMessageID]; !on {
+		handlers.Resend = inChat(onNode(func(data chatMessageData) { t.resend(data, node) }))
+	}
 	blocked := t.opts.SendGate.Reason(data.Message.ChatKey) != ""
 	t.openPopup(data, func(_ fyne.Canvas, closed func()) func() {
 		return showPopupMenu(
 			fyneCanvas, newChatMessageMenu(data, blocked, handlers), chatAnchor{Position: at.Position, Size: at.Size}, closed)
 	})
+}
+
+// rowNow is the row of data as it is when a menu entry is used: a resend may
+// have given its message another packet ID since the menu opened. The chat stays
+// the one which the menu was opened on, for checkSend.
+func (t *chatsTab) rowNow(data chatMessageData) chatMessageData {
+	chatKey, revision := data.Message.ChatKey, data.Message.ChatRevision
+	if i := slices.IndexFunc(t.messages, func(m chatMessageData) bool { return m.Key == data.Key }); i >= 0 {
+		data = t.messages[i]
+	}
+	if m, ok := t.messageOfRow(chatKey, revision, data.Key); ok {
+		data.Message = m
+	}
+	data.Message.ChatKey, data.Message.ChatRevision = chatKey, revision
+
+	return data
 }
 
 // isOpenChat tells whether the key of that revision means the open chat.
@@ -702,7 +741,7 @@ func (t *chatsTab) openPicker(data chatMessageData, at chatAnchor, byKeyboard bo
 		return openReactionPicker(fyneCanvas, at, byKeyboard, message, func(emoji string) {
 			t.send(chatSendRequest{
 				kind: chatNoticeReaction, chatKey: message.ChatKey, revision: message.ChatRevision,
-				targetID: strings.TrimSpace(message.DeviceMessageID), body: emoji,
+				targetID: strings.TrimSpace(message.DeviceMessageID), targetRow: data.Key, body: emoji,
 				action: chatActionOn("Reaction", data), node: node,
 			})
 		}, closed)
@@ -906,6 +945,11 @@ func (t *chatsTab) finishSend(sent chatSendRequest, err error) {
 	// The chat may have moved or been closed since.
 	own := t.isOpenChat(sent.chatKey, sent.revision)
 	message := sent.kind == chatNoticeMessage
+	// After a failure it can be sent again. After a success the row gets the new
+	// packet, maybe only later, and pruneResending forgets the resend then.
+	if err != nil {
+		delete(t.resending, sent.resendID)
+	}
 	switch {
 	case err != nil:
 		chatsLogger.Warn("send failed", "chat_key", sent.chatKey, "bytes", len(sent.body), "target_message_id", sent.targetID, "error", err)
@@ -918,9 +962,11 @@ func (t *chatsTab) finishSend(sent chatSendRequest, err error) {
 		if t.composer.Text() == sent.draft {
 			t.composer.SetText("")
 		}
-		if own && strings.TrimSpace(t.replyToDeviceMessageID) == sent.targetID {
+		if own && t.stillReplyingTo(sent) {
 			t.clearReplyTarget()
 		}
+	case sent.kind == chatNoticeResend:
+		chatsLogger.Info("chat message resent", "chat_key", sent.chatKey, "resent_message_id", sent.resendID)
 	default:
 		chatsLogger.Info("reaction sent", "chat_key", sent.chatKey, "target_message_id", sent.targetID)
 	}
@@ -987,6 +1033,7 @@ func (t *chatsTab) refreshFromStore() {
 		"selected_chat", t.selectedKey,
 		"chat_count", len(t.chats),
 	)
+	t.pruneResending()
 	updated := readShownChats(t.opts.Store, t.chatRevision)
 	updatedChats := updated.Chats
 	openKey := t.selectedKey
@@ -1071,6 +1118,17 @@ func (t *chatsTab) refreshFromStore() {
 		t.showChat(nextSelectedKey, chatOpenRequested, updatedMessages)
 	}
 	t.scrollToSentMessage()
+}
+
+// pruneResending forgets the resends whose rows no longer have the failed
+// packet. Until then the row can still be clicked, and must not send again.
+func (t *chatsTab) pruneResending() {
+	for packet, req := range t.resending {
+		messages := t.opts.Store.Messages(t.book.keyNow(req.chatKey, req.revision))
+		if !slices.ContainsFunc(messages, func(m domain.ChatMessage) bool { return m.DeviceMessageID == packet }) {
+			delete(t.resending, packet)
+		}
+	}
 }
 
 // showNoChat shows that a refresh has left no chat open. deleted tells that the

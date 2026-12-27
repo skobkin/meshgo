@@ -168,6 +168,8 @@ type chatNoticeKind int
 const (
 	chatNoticeMessage chatNoticeKind = iota
 	chatNoticeReaction
+	chatNoticeResend
+	chatNoticeKinds
 )
 
 // chatNotice tells about one refused action of the open chat.

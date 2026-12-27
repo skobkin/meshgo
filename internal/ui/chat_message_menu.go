@@ -18,6 +18,7 @@ type chatMessageActions struct {
 	Reply        bool
 	ShowOriginal bool
 	NodeInfo     bool
+	Resend       bool
 }
 
 // chatMessageActionsFor is the only place which says what a message allows.
@@ -29,12 +30,14 @@ func chatMessageActionsFor(data chatMessageData) chatMessageActions {
 		Reply:        canReplyToMessage(data.Message),
 		ShowOriginal: data.Quote != nil && data.Quote.Available,
 		NodeInfo:     !data.outgoing() && data.SenderID != "",
+		Resend:       canResendMessage(data.Message),
 	}
 }
 
 // chatMessageMenuHandlers carry out the menu entries. An entry without a
 // handler is left out.
 type chatMessageMenuHandlers struct {
+	Resend       func(chatMessageData)
 	Reply        func(chatMessageData)
 	React        func(chatMessageData)
 	CopyText     func(chatMessageData)
@@ -56,6 +59,7 @@ func newChatMessageMenu(data chatMessageData, sendBlocked bool, handlers chatMes
 		item.Disabled = !allowed
 		items = append(items, item)
 	}
+	add("Resend", handlers.Resend, !sendBlocked, actions.Resend)
 	add("Reply", handlers.Reply, actions.Reply, true)
 	add("Add reaction", handlers.React, actions.React && !sendBlocked, true)
 	add("Copy text", handlers.CopyText, actions.CopyText, true)

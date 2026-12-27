@@ -86,7 +86,8 @@ func (b *chatNoticeBook) removeChat(chatKey string) {
 	})
 }
 
-// of returns the notices of a chat, the reaction first: it is shown above.
+// of returns the notices of a chat in the order shown: that of the composer is
+// the last, next to it.
 func (b *chatNoticeBook) of(chatKey string, revision uint64) []chatNoticeEntry {
 	key := b.keyNow(chatKey, revision)
 	var found []chatNoticeEntry
