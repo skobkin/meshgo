@@ -180,7 +180,7 @@ func (s *NodeSettingsService) ExportProfile(ctx context.Context, target NodeSett
 		ReportSkipped(ctx, NodeProfileSkip{Section: NodeProfileSectionCannedMessages})
 	}
 
-	s.noteUnexported(ctx, target, positionCfg.GetPosition())
+	s.noteMeshBeacon(ctx, target)
 
 	var channelURL string
 	if len(channels.Channels) > 0 {
@@ -191,6 +191,8 @@ func (s *NodeSettingsService) ExportProfile(ctx context.Context, target NodeSett
 	}
 
 	profile := &generated.DeviceProfile{
+		FixedPosition: s.exportFixedPosition(ctx, target, positionCfg.GetPosition()),
+
 		LongName:  strPtr(owner.GetLongName()),
 		ShortName: strPtr(owner.GetShortName()),
 		// Nil stays nil, so that an import doesn't make up a value.
@@ -577,16 +579,33 @@ func moduleAvailability(capabilities NodeCapabilities, field string, module gene
 	return result
 }
 
-// noteUnexported reports what the node has set and a profile doesn't carry.
-// Traffic Management isn't noted: firmware enables a part of it on every node.
-func (s *NodeSettingsService) noteUnexported(ctx context.Context, target NodeSettingsTarget, position *generated.Config_PositionConfig) {
-	s.noteMeshBeacon(ctx, target)
-	if position.GetFixedPosition() {
-		ReportSkipped(ctx, NodeProfileSkip{Section: NodeProfileSectionFixedCoordinates})
+// exportFixedPosition returns the coordinates of a fixed position. If they
+// aren't known, it reports them as left out.
+func (s *NodeSettingsService) exportFixedPosition(
+	ctx context.Context,
+	target NodeSettingsTarget,
+	config *generated.Config_PositionConfig,
+) *generated.Position {
+	if !config.GetFixedPosition() {
+		return nil
 	}
+	if num, err := parseNodeID(target.NodeID); err == nil {
+		// Firmware 2.8 can have changed its number while being read.
+		if resolver, ok := s.radio.(localNodeResolver); ok {
+			num = resolver.ResolveLocalNode(num)
+		}
+		if position, ok := s.position.Position(num); ok {
+			return position
+		}
+	}
+	ReportSkipped(ctx, NodeProfileSkip{Section: NodeProfileSectionFixedCoordinates})
+
+	return nil
 }
 
-// noteMeshBeacon reads only for the note, so a failure isn't one of the export.
+// noteMeshBeacon reports Mesh Beacon settings, which a profile doesn't carry. It
+// reads only for the note, so a failure isn't one of the export. Traffic
+// Management isn't noted: firmware enables a part of it on every node.
 func (s *NodeSettingsService) noteMeshBeacon(ctx context.Context, target NodeSettingsTarget) {
 	if !moduleAvailability(s.targetCapabilities(target), "mesh_beacon", generated.ExcludedModules_MESHBEACON_CONFIG).OK() {
 		return

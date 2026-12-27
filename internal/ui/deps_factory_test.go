@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"reflect"
 	"testing"
 
 	meshapp "github.com/skobkin/meshgo/internal/app"
@@ -128,6 +129,26 @@ func TestBuildRuntimeDependencies_MapsRuntimeAndLaunch(t *testing.T) {
 	dep.Actions.OnQuit()
 	if !quitCalled {
 		t.Fatalf("expected quit callback to be invoked")
+	}
+}
+
+// Without the tracker every profile export would say that the coordinates of a
+// fixed position aren't known.
+func TestBuildRuntimeDependencies_ConnectsPositionTracker(t *testing.T) {
+	rt := &meshapp.Runtime{
+		Domain: meshapp.RuntimeDomain{
+			NodeStore:     domain.NewNodeStore(),
+			LocalPosition: meshapp.NewLocalPositionTracker(),
+		},
+		Connectivity: meshapp.RuntimeConnectivity{Radio: &radio.Service{}},
+	}
+
+	dep := BuildRuntimeDependencies(rt, LaunchOptions{}, func() {})
+
+	// The service shows the tracker only by what it exports from a node.
+	tracker := reflect.ValueOf(dep.Actions.NodeSettings).Elem().FieldByName("position")
+	if tracker.Pointer() != reflect.ValueOf(rt.Domain.LocalPosition).Pointer() {
+		t.Fatal("the node settings service doesn't follow the position tracker")
 	}
 }
 

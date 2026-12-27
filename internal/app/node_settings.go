@@ -49,6 +49,7 @@ type NodeSettingsService struct {
 	saveInFlightMu sync.Mutex
 	saveInFlight   bool
 	capabilities   *NodeCapabilitiesTracker
+	position       *LocalPositionTracker
 }
 
 func NewNodeSettingsService(
@@ -73,6 +74,12 @@ func NewNodeSettingsService(
 // it before using the service.
 func (s *NodeSettingsService) TrackCapabilities(tracker *NodeCapabilitiesTracker) {
 	s.capabilities = tracker
+}
+
+// TrackPosition gives profile exports the node's fixed position. Call it before
+// using the service.
+func (s *NodeSettingsService) TrackPosition(tracker *LocalPositionTracker) {
+	s.position = tracker
 }
 
 // Start makes the service follow number changes which happen at any time, for
@@ -398,6 +405,10 @@ func deliveryError(wantResponse bool, reason string) error {
 // sendAdmin is a low-level helper that sends one admin message and normalizes the
 // returned packet ID string into uint32 so higher-level wait helpers can correlate events.
 func (s *NodeSettingsService) sendAdmin(to uint32, wantResponse bool, message *generated.AdminMessage) (uint32, error) {
+	switch message.GetPayloadVariant().(type) {
+	case *generated.AdminMessage_SetFixedPosition, *generated.AdminMessage_RemoveFixedPosition:
+		s.position.Forget()
+	}
 	packetIDRaw, err := s.radio.SendAdmin(to, nodeSettingsChannel, wantResponse, message)
 	if err != nil {
 		return 0, err

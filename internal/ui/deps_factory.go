@@ -98,6 +98,7 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 			settingsLoggerArg,
 		)
 		nodeSettings.TrackCapabilities(rt.Domain.Capabilities)
+		nodeSettings.TrackPosition(rt.Domain.LocalPosition)
 		if rt.Ctx != nil && rt.Domain.Bus != nil {
 			nodeSettings.Start(rt.Ctx)
 		}
