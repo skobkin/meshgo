@@ -37,6 +37,22 @@ Bluetooth works on Linux only and needs BlueZ, which desktop distributions norma
 Do not pair a node that uses a PIN in the system settings: such a pairing may skip the PIN, and the node then refuses
 to work. If MeshGo finds one, it offers to forget it and to pair again.
 
+## MQTT proxy
+
+A node without its own network can use MQTT through MeshGo. It works while MeshGo is running and connected to that node.
+
+1. In **Node** > **Module configuration** > **MQTT** turn on **MQTT enabled** and **Proxy to client enabled**.
+2. In **Node** > **Radio configuration** > **Channels** turn on **Uplink** (mesh to MQTT) and **Downlink** (MQTT to mesh)
+   for the channels you want to share.
+
+The state of the connection is shown in **App** > **MQTT**. To keep MeshGo from relaying, turn off
+**Allow proxying MQTT for the node** there.
+
+Private brokers work with and without TLS. MeshGo checks the broker's certificate, so this computer has to trust a
+self-signed one. The public server `mqtt.meshtastic.org` is always used with TLS.
+
+Downlink from a busy public topic can overload a node and its mesh.
+
 ## Application icon
 
 Choose the icon in **App** > **General**. On Windows, notifications keep the previous icon until MeshGo restarts.
