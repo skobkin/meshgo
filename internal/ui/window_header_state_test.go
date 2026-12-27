@@ -36,6 +36,12 @@ func TestDescribeWindowHeader(t *testing.T) {
 
 		return status
 	}
+	offered := func(state busmsg.ConnectionState) busmsg.ConnectionStatus {
+		status := conn(state, "no\nanswer")
+		status.OfferRetry = true
+
+		return status
+	}
 	connected := conn(busmsg.ConnectionStateConnected, "")
 	base := func(glyph resources.UIIcon, text string) windowHeaderState {
 		tones := map[resources.UIIcon]string{
@@ -204,6 +210,29 @@ func TestDescribeWindowHeader(t *testing.T) {
 			},
 			want: with(base(resources.UIIconConnecting, "Reconnecting"), func(s *windowHeaderState) {
 				s.errorLine, s.fullError = "connection refused", "connection\nrefused"
+			}),
+		},
+		{
+			name: "reconnecting with a retry to offer",
+			in:   windowHeaderInput{Conn: offered(busmsg.ConnectionStateReconnecting), Download: config, CanRetry: true},
+			want: with(base(resources.UIIconConnecting, "Reconnecting"), func(s *windowHeaderState) {
+				s.errorLine, s.fullError, s.retry = "no answer", "no\nanswer", true
+			}),
+		},
+		{
+			name: "connecting with a retry to offer",
+			in: windowHeaderInput{
+				Conn: offered(busmsg.ConnectionStateConnecting), Download: config, CanRetry: true, FailedBefore: true,
+			},
+			want: with(base(resources.UIIconConnecting, "Connecting"), func(s *windowHeaderState) {
+				s.errorLine, s.fullError, s.retry = "no answer", "no\nanswer", true
+			}),
+		},
+		{
+			name: "a retry to offer without one",
+			in:   windowHeaderInput{Conn: offered(busmsg.ConnectionStateReconnecting), Download: config},
+			want: with(base(resources.UIIconConnecting, "Reconnecting"), func(s *windowHeaderState) {
+				s.errorLine, s.fullError = "no answer", "no\nanswer"
 			}),
 		},
 		{

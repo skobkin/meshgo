@@ -186,6 +186,18 @@ func TestConnectionPauseNotice(t *testing.T) {
 	paused.Timestamp = paused.Timestamp.Add(time.Second)
 	notice.Update(paused)
 	expect("canceled by the user", true, false)
+
+	offered := busmsg.ConnectionStatus{
+		State: busmsg.ConnectionStateReconnecting, Err: "dropped", OfferRetry: true, Timestamp: time.Now(),
+	}
+	notice.Update(offered)
+	expect("retry offered", true, false)
+	fynetest.Tap(notice.button)
+	if retries != 3 {
+		t.Fatalf("retried %d times, want 3", retries)
+	}
+	notice.Update(busmsg.ConnectionStatus{State: busmsg.ConnectionStateReconnecting, Err: "out of range"})
+	expect("nothing to offer", false, false)
 }
 
 func skipGUIUnderRace(t *testing.T) {

@@ -93,6 +93,7 @@ func describeWindowHeader(in windowHeaderInput) windowHeaderState {
 	case conn.State == busmsg.ConnectionStateConnecting:
 		show(resources.UIIconConnecting, widgets.WindowColorWarn, "Connecting")
 		state.errorLine = flattenLine(conn.Err)
+		state.retry = conn.OfferRetry && in.CanRetry
 		// Attempts after a failure can go on for hours, so they are not
 		// animated: that would repaint the window all this time.
 		if !in.FailedBefore {
@@ -101,6 +102,7 @@ func describeWindowHeader(in windowHeaderInput) windowHeaderState {
 	case conn.State == busmsg.ConnectionStateReconnecting:
 		show(resources.UIIconConnecting, widgets.WindowColorWarn, "Reconnecting")
 		state.errorLine = flattenLine(conn.Err)
+		state.retry = conn.OfferRetry && in.CanRetry
 	case conn.State == busmsg.ConnectionStateConnected:
 		if in.Download.ChannelsReady {
 			show(resources.UIIconConnected, widgets.WindowColorGood, "Connected")

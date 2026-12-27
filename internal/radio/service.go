@@ -66,6 +66,8 @@ type Service struct {
 
 	connectingMu sync.Mutex
 	connecting   bool
+	// retryAsked is set by a RetryNow during the running or the last attempt.
+	retryAsked bool
 
 	// fullDownloadDone is true once the node has sent everything, including its
 	// node list, on the current connection.
@@ -128,12 +130,16 @@ func (s *Service) RequestFullConfig() {
 // RetryNow makes the service reconnect without waiting for the next attempt, for
 // example because the connection settings have changed.
 //
-// During an attempt it does nothing. Otherwise it would start another one right
-// after this one, even if the user has just canceled it.
+// During an attempt it starts no other one. Otherwise there would be another one
+// right after this one, even if the user has just canceled it. Only an attempt
+// which fails with an offer to retry, or because a pairing is needed, is followed
+// at once: the request may have come too late for it.
 func (s *Service) RetryNow() {
 	s.connectingMu.Lock()
 	defer s.connectingMu.Unlock()
 	if s.connecting {
+		s.retryAsked = true
+
 		return
 	}
 	select {
@@ -155,12 +161,20 @@ func (s *Service) setConnecting(connecting bool) {
 	defer s.connectingMu.Unlock()
 	s.connecting = connecting
 	if connecting {
+		s.retryAsked = false
 		// This attempt is what an earlier RetryNow has asked for.
 		select {
 		case <-s.retryNow:
 		default:
 		}
 	}
+}
+
+func (s *Service) retryWasAsked() bool {
+	s.connectingMu.Lock()
+	defer s.connectingMu.Unlock()
+
+	return s.retryAsked
 }
 
 // waitForUser waits until RetryNow is called. It reports false if ctx has ended.
@@ -236,9 +250,10 @@ func (s *Service) LocalNodeID() string {
 
 func (s *Service) runTransport(ctx context.Context) {
 	backoff := initialRetryDelay
-	// silent is the status of a connection dropped because the node didn't answer.
-	// Its error stays visible while connecting again, until the node is heard.
-	var silent busmsg.ConnectionStatus
+	// carried is a failure which stays visible while connecting again: of a
+	// connection dropped because the node didn't answer, until it is heard, or of
+	// an attempt which offers a retry, which is hard to catch between attempts.
+	var carried busmsg.ConnectionStatus
 	for {
 		if err := ctx.Err(); err != nil {
 			return
@@ -246,12 +261,12 @@ func (s *Service) runTransport(ctx context.Context) {
 
 		status := s.connStatus(busmsg.ConnectionStateConnecting, nil)
 		// Another target has not failed yet.
-		if status.TransportName == silent.TransportName && status.Target == silent.Target {
-			status.Err = silent.Err
+		if status.TransportName == carried.TransportName && status.Target == carried.Target {
+			status.Err, status.OfferRetry = carried.Err, carried.OfferRetry
 		}
 		s.bus.Publish(bus.TopicConnStatus, status)
 		if err := s.connect(ctx); err != nil {
-			silent = busmsg.ConnectionStatus{}
+			carried = busmsg.ConnectionStatus{}
 			if errors.Is(err, transport.ErrReplaced) {
 				// RetryNow has no effect if the canceled attempt outlasts the change.
 				s.logger.Info("connection settings have changed, connecting again")
@@ -260,6 +275,12 @@ func (s *Service) runTransport(ctx context.Context) {
 				continue
 			}
 			if userAction := new(transport.UserActionError); errors.As(err, &userAction) {
+				if errors.Is(err, transport.ErrPairingNeeded) && s.retryWasAsked() {
+					s.logger.Info("pairing is needed and was asked for, connecting again", "error", err)
+					backoff = initialRetryDelay
+
+					continue
+				}
 				s.logger.Warn("transport connect needs the user, pausing", "error", err)
 				s.publishPaused(err)
 				if !s.waitForUser(ctx) {
@@ -269,8 +290,17 @@ func (s *Service) runTransport(ctx context.Context) {
 
 				continue
 			}
-			s.publishConnStatus(busmsg.ConnectionStateReconnecting, err)
+			failed := s.connStatus(busmsg.ConnectionStateReconnecting, err)
+			s.bus.Publish(bus.TopicConnStatus, failed)
 			s.logger.Error("transport connect failed", "error", err)
+			if failed.OfferRetry {
+				carried = failed
+				if s.retryWasAsked() {
+					backoff = initialRetryDelay
+
+					continue
+				}
+			}
 			var ok bool
 			if backoff, ok = s.waitForRetry(ctx, backoff); !ok {
 				return
@@ -280,6 +310,11 @@ func (s *Service) runTransport(ctx context.Context) {
 		}
 
 		backoff = initialRetryDelay
+		// There is nothing to retry anymore, although the node isn't heard yet.
+		if carried.OfferRetry {
+			carried = busmsg.ConnectionStatus{}
+			s.publishConnStatus(busmsg.ConnectionStateConnecting, nil)
+		}
 		s.fullDownloadDone.Store(false)
 		s.download.reset()
 		s.newEpoch()
@@ -304,9 +339,9 @@ func (s *Service) runTransport(ctx context.Context) {
 		_ = s.transport.Close()
 		s.node.forget(ctx)
 		dropped := s.connStatus(busmsg.ConnectionStateReconnecting, err)
-		silent = busmsg.ConnectionStatus{}
+		carried = busmsg.ConnectionStatus{}
 		if errors.Is(err, errNodeNotResponding) {
-			silent = dropped
+			carried = dropped
 		}
 		s.bus.Publish(bus.TopicConnStatus, dropped)
 		// After the status, so that the UI doesn't take the download which now
@@ -791,6 +826,8 @@ func (s *Service) connStatus(state busmsg.ConnectionState, err error) busmsg.Con
 	}
 	if err != nil {
 		status.Err = err.Error()
+		status.OfferRetry = errors.Is(err, transport.ErrPairingMayBeBroken) ||
+			errors.Is(err, transport.ErrPairingMayBeNeeded)
 	}
 
 	return status

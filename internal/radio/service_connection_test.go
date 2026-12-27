@@ -48,7 +48,9 @@ type fakeNode struct {
 	target     string
 	connects   int
 	connectErr error
-	requests   []wantConfigRequest
+	// onConnect, if set, decides the outcome of an attempt instead of connectErr.
+	onConnect func(attempt int) error
+	requests  []wantConfigRequest
 }
 
 func newFakeNode() *fakeNode {
@@ -71,10 +73,14 @@ func (n *fakeNode) StatusTarget() string {
 
 func (n *fakeNode) Connect(context.Context) error {
 	n.mu.Lock()
-	defer n.mu.Unlock()
 	n.connects++
+	attempt, onConnect, err := n.connects, n.onConnect, n.connectErr
+	n.mu.Unlock()
+	if onConnect != nil {
+		return onConnect(attempt)
+	}
 
-	return n.connectErr
+	return err
 }
 
 func (n *fakeNode) Close() error { return nil }
@@ -194,6 +200,8 @@ func (n *fakeNode) connectCount() int {
 func answerEveryRequest(node *fakeNode, id uint32) { node.sendConfigComplete(id) }
 
 type serviceRun struct {
+	svc *Service
+
 	mu       sync.Mutex
 	statuses []busmsg.ConnectionStatus
 	log      bytes.Buffer
@@ -220,10 +228,11 @@ func runService(t *testing.T, node *fakeNode) *serviceRun {
 		}
 	}()
 	logger := slog.New(slog.NewTextHandler(&run.log, nil))
+	run.svc = NewService(logger, messageBus, node, codec)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		NewService(logger, messageBus, node, codec).runTransport(ctx)
+		run.svc.runTransport(ctx)
 	}()
 	t.Cleanup(func() {
 		cancel()

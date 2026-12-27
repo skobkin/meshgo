@@ -45,6 +45,9 @@ type ConnectionStatus struct {
 	Timestamp     time.Time
 	// Paused is set when there are no more attempts until the user acts.
 	Paused ConnectionPause
+	// OfferRetry is set while automatic attempts go on, but one which the user
+	// starts can help more.
+	OfferRetry bool
 }
 
 // DownloadStage tells which part of the node's data is awaited.

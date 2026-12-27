@@ -18,8 +18,9 @@ import (
 const connectAgainText = "Connect again"
 
 // connectionPauseNotice explains why connecting has stopped and offers to go on:
-// once in a dialog, and with a button for as long as the pause lasts. Use it only
-// on the UI thread.
+// once in a dialog, and with a button for as long as the pause lasts. The button
+// is also there while attempts go on but the user can help. Use it only on the UI
+// thread.
 type connectionPauseNotice struct {
 	button  *widget.Button
 	row     *fyne.Container // contains the button
@@ -58,7 +59,8 @@ func (n *connectionPauseNotice) withButton(status fyne.CanvasObject) fyne.Canvas
 // Update shows the notice for a new pause and removes it when connecting goes on.
 // A pause caused by the user needs no explanation.
 func (n *connectionPauseNotice) Update(status busmsg.ConnectionStatus) {
-	setVisible(status.Paused != busmsg.ConnectionPauseNone && n.onRetry != nil, n.button)
+	offered := status.Paused != busmsg.ConnectionPauseNone || status.OfferRetry
+	setVisible(offered && n.onRetry != nil, n.button)
 	if n.row != nil {
 		// Fyne doesn't update the layout when a child is shown or hidden.
 		n.row.Refresh()

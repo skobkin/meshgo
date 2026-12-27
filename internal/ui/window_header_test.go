@@ -90,6 +90,13 @@ func headerPausedState(pause busmsg.ConnectionPause) windowHeaderState {
 	return describeWindowHeader(windowHeaderInput{Conn: conn, CanRetry: true})
 }
 
+// headerOfferState is a reconnecting status which offers to connect again.
+func headerOfferState(conn busmsg.ConnectionStatus) windowHeaderState {
+	conn.OfferRetry = true
+
+	return describeWindowHeader(windowHeaderInput{Conn: conn, CanRetry: true})
+}
+
 func allHeaderStates() []windowHeaderState {
 	long := strings.Repeat("Очень длинное имя 🛰️ ", 20)
 	failing := headerConn(busmsg.ConnectionStateReconnecting, long)
@@ -97,6 +104,7 @@ func allHeaderStates() []windowHeaderState {
 
 	return []windowHeaderState{
 		{},
+		headerOfferState(failing),
 		describeWindowHeader(windowHeaderInput{Conn: headerConn(busmsg.ConnectionStateConnecting, "")}),
 		describeWindowHeader(windowHeaderInput{Conn: headerConn(busmsg.ConnectionStateConnecting, long)}),
 		describeWindowHeader(windowHeaderInput{Conn: failing}),
@@ -264,6 +272,11 @@ func TestWindowHeaderDrawsItsState(t *testing.T) {
 			name: "error", state: describeWindowHeader(windowHeaderInput{Conn: reconnecting}),
 			glyph: resources.UIIconConnecting,
 			texts: link("Reconnecting", warn, drawn{"Connection timed out", warn}),
+		},
+		{
+			name: "error with a retry", state: headerOfferState(reconnecting),
+			glyph: resources.UIIconConnecting,
+			texts: link("Reconnecting", warn, drawn{"Connection timed out", warn}, again), retry: true,
 		},
 		{
 			name: "failed", state: headerPausedState(busmsg.ConnectionPauseFailed),
