@@ -203,6 +203,36 @@ func TestOverviewColoredValuesAreVisible(t *testing.T) {
 	}
 }
 
+func TestOverviewSigning(t *testing.T) {
+	signed := true
+	h := newOverviewHarness(t, overviewHostDialog, domain.Node{NodeID: overviewTestRemote, ShortName: "AMV"})
+	h.assertShows("Signing", "Not seen")
+
+	h.store.Upsert(domain.Node{NodeID: overviewTestRemote, HasXeddsaSigned: &signed})
+	h.view.render()
+	h.assertShows("Signing", "Signed packets seen")
+	h.assertHides("Not seen")
+}
+
+// The local node usually has no verdict about itself, so "Not seen" would
+// mislead.
+func TestOverviewSigningOfTheLocalNode(t *testing.T) {
+	signed := true
+	h := newOverviewHarness(t, overviewHostDialog, domain.Node{NodeID: overviewTestLocal, ShortName: "smp"})
+	h.assertHides("Signing", "Not seen")
+
+	// In place: the same view learns who is local, and then that it signed.
+	h.localID = overviewTestRemote
+	h.view.render()
+	h.assertShows("Signing", "Not seen")
+	h.localID = overviewTestLocal
+	h.view.render()
+	h.assertHides("Signing", "Not seen")
+	h.store.Upsert(domain.Node{NodeID: overviewTestLocal, HasXeddsaSigned: &signed})
+	h.view.render()
+	h.assertShows("Signing", "Signed packets seen")
+}
+
 func TestOverviewSparseAndMissingValues(t *testing.T) {
 	h := newOverviewHarness(t, overviewHostDialog, domain.Node{NodeID: overviewTestRemote, ShortName: "AMV"})
 

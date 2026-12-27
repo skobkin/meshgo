@@ -31,6 +31,8 @@ func TestChatMessageDetailsText(t *testing.T) {
 	// The device reports own packets back with fields which are no delivery path.
 	failed.HopsKnown, failed.Hops, failed.Relay, failed.RelayByte = true, 2, "0x49", 0x49
 	failed.RSSI, failed.SNR = radio.RSSI, radio.SNR
+	signed := radio
+	signed.Signed = true
 	bare := chatMessageData{Message: domain.ChatMessage{Direction: domain.MessageDirectionIn, Body: "x"}}
 
 	for name, c := range map[string]struct {
@@ -39,6 +41,8 @@ func TestChatMessageDetailsText(t *testing.T) {
 	}{
 		"radio": {radio, "Sender: TTTIIII · !a1b2c3d4\nReceived: 25 Dec 2026 · 12:56\nPacket ID: 1004\n" +
 			"Transport: Radio\nHops: 0\nDirect signal: -120 dBm · -10.50 dB"},
+		"signed": {signed, "Sender: TTTIIII · !a1b2c3d4\nReceived: 25 Dec 2026 · 12:56\nPacket ID: 1004\n" +
+			"Transport: Radio\nSigned: Verified with the sender's key\nHops: 0\nDirect signal: -120 dBm · -10.50 dB"},
 		"relayed": {relayed, "Sender: TTTIIII · !a1b2c3d4\nReceived: 25 Dec 2026 · 12:56\nPacket ID: 1003\n" +
 			"Transport: Radio\nHops: 4\nLast relay: 0x49 · Unresolved\nLast link: -120 dBm · -10.50 dB"},
 		"resolved relay": {resolved, "Sender: TTTIIII · !a1b2c3d4\nReceived: 25 Dec 2026 · 12:56\nPacket ID: 1003\n" +

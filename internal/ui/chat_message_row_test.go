@@ -398,6 +398,22 @@ func TestChatMessageRowDrawsDeliveryTransportAndSignal(t *testing.T) {
 		})
 	}
 
+	t.Run("signature", func(t *testing.T) {
+		data := chatMessageGeometryTestIncoming("x")
+		data.Signed = true
+		row := chatMessageRowTestNew(t, data, chatRowState{}, 687)
+		icon(t, row, row.shieldIcon, resources.GlyphShield, widgets.WindowColorGood)
+		hit, ok := row.AreaBounds(chatRowIndicator)
+		if !ok || hit.Position.X > row.geometry.Shield.X {
+			t.Fatalf("the shield is not part of the indicator: %+v %+v", hit, row.geometry.Shield)
+		}
+		// A reused row must not keep it.
+		row.Bind(chatMessageGeometryTestIncoming("x"), chatRowState{})
+		if drawn(row, row.shieldIcon.image) {
+			t.Fatal("an unsigned message has a shield")
+		}
+	})
+
 	signals := []struct {
 		name  string
 		rssi  int

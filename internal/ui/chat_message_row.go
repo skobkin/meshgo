@@ -54,7 +54,7 @@ type chatMessageRow struct {
 	highlightBar, bubble, quoteBack, quoteBar, actionsFace *canvas.Rectangle
 	hoverMark                                              *canvas.Rectangle
 	nameText, labelText, timeText, quoteSender, quoteText  *canvas.Text
-	transportIcon, statusIcon                              chatMessageRowIcon
+	transportIcon, statusIcon, shieldIcon                  chatMessageRowIcon
 	reactIcon, replyIcon, moreIcon                         chatMessageRowIcon
 	bars                                                   [3]*canvas.Rectangle
 	// body and chips grow as needed and are reused.
@@ -174,6 +174,9 @@ func (r *chatMessageRow) draw() {
 		author = widgets.ChatAuthorColor(r.data.SenderID)
 	}
 	text(r.nameText, g.Name, author, s.name, true)
+	if g.Shield.W > 0 {
+		add(r.shieldIcon.set(resources.GlyphShield, widgets.WindowColorGood), g.Shield)
+	}
 	if g.Transport.W > 0 {
 		glyph, colorName := resources.GlyphRadio, muted
 		if r.data.Transport == chatTransportMQTT {
@@ -378,7 +381,7 @@ func (r *chatMessageRow) areas() []chatMessageRowArea {
 	}
 	add(chatRowSender, g.Name.Box, "", func() []chatMessageTooltipLine { return chatMessageTooltipSender(data) })
 	add(chatRowQuote, g.Quote, "", func() []chatMessageTooltipLine { return chatMessageTooltipQuote(data) })
-	add(chatRowIndicator, g.Transport.union(g.Bars).union(g.Label.Box), "", func() []chatMessageTooltipLine { return chatMessageTooltipIndicator(data) })
+	add(chatRowIndicator, g.Shield.union(g.Transport).union(g.Bars).union(g.Label.Box), "", func() []chatMessageTooltipLine { return chatMessageTooltipIndicator(data) })
 	add(chatRowStatus, g.Status, "", func() []chatMessageTooltipLine { return chatMessageTooltipStatus(data) })
 	add(chatRowTime, g.Time.Box, "", func() []chatMessageTooltipLine { return chatMessageTooltipTime(data) })
 	add(chatRowBubble, g.Bubble, "", nil)

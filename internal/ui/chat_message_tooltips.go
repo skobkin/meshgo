@@ -155,6 +155,9 @@ func chatMessageTooltipIndicator(data chatMessageData) []chatMessageTooltipLine 
 	if data.Transport == chatTransportMQTT {
 		lines = append(lines, chatMessageTooltipPlain("MQTT involved"))
 	}
+	if data.Signed {
+		lines = append(lines, chatMessageTooltipPlain("Signed: verified with the sender's key"))
+	}
 
 	// Measurements of a relayed packet are those of its last link only.
 	var values []chatMessageTooltipPart

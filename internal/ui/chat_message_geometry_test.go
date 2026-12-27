@@ -92,7 +92,17 @@ func chatMessageGeometryTestCases() map[string]chatMessageData {
 	gone := chatMessageGeometryTestIncoming("Works great")
 	gone.Quote = &chatQuote{TargetID: "999"}
 
+	signed := chatMessageGeometryTestIncoming("Morning")
+	signed.Signed = true
+	signedName := name
+	signedName.Signed, signedName.Transport, signedName.Direct, signedName.Hops = true, chatTransportMQTT, false, 3
+	signedBare := bare
+	signedBare.Signed = true
+
 	return map[string]chatMessageData{
+		"signed":           signed,
+		"signed long name": signedName,
+		"signed bare":      signedBare,
 		"short outgoing":   chatMessageGeometryTestOutgoing("Morning, btw.", domain.MessageStatusSent),
 		"long outgoing":    chatMessageGeometryTestOutgoing(long, domain.MessageStatusAcked),
 		"plain incoming":   chatMessageGeometryTestIncoming("Morning"),
@@ -129,7 +139,7 @@ func chatMessageGeometryTestBoxes(t *testing.T, g chatMessageGeometry, textSize 
 	boxes := map[string]chatMessageGeometryBox{
 		"name": drawn(g.Name, s.name, true), "transport": g.Transport, "bars": g.Bars,
 		"label": drawn(g.Label, s.meta, false), "time": drawn(g.Time, s.meta, false),
-		"quote": g.Quote, "status": g.Status,
+		"quote": g.Quote, "status": g.Status, "shield": g.Shield,
 	}
 	for i, line := range g.Body {
 		boxes[fmt.Sprintf("body %d", i)] = drawn(line.chatMessageGeometryText, s.body, false)
@@ -311,6 +321,32 @@ func TestChatMessageGeometryContents(t *testing.T) {
 	}
 	if g("status unknown", 687).Status.W != 0 {
 		t.Errorf("an unknown status must stay neutral")
+	}
+}
+
+// The shield tells more than the transport icon, so it is the last to go.
+func TestChatMessageGeometryShield(t *testing.T) {
+	fynetest.NewTempApp(t)
+	refreshFyneCacheClock()
+	cases := chatMessageGeometryTestCases()
+	at := chatMessageGeometryFor
+	wide := at(cases["signed"], 687, chatMessageGeometryTestTextSize)
+	if wide.Shield.W == 0 || wide.Shield.X+wide.Shield.W > wide.Transport.X {
+		t.Errorf("wide: shield %+v, transport %+v", wide.Shield, wide.Transport)
+	}
+	if got := at(cases["signed bare"], 687, chatMessageGeometryTestTextSize); got.Shield.W == 0 {
+		t.Errorf("no shield without anything else known")
+	}
+	for _, name := range []string{"plain incoming", "short outgoing"} {
+		if got := at(cases[name], 687, chatMessageGeometryTestTextSize); got.Shield.W != 0 {
+			t.Errorf("%s: unexpected shield %+v", name, got.Shield)
+		}
+	}
+	for width := float32(60); width <= 400; width++ {
+		g := at(cases["signed"], width, 30)
+		if g.Shield.W == 0 && (g.Transport.W > 0 || g.Bars.W > 0) {
+			t.Fatalf("width %v: the shield went first: %+v %+v", width, g.Transport, g.Bars)
+		}
 	}
 }
 

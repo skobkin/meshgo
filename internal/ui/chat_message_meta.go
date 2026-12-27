@@ -19,6 +19,8 @@ type messageMeta struct {
 	RxSNR     *float64 `json:"rx_snr"`
 	ViaMQTT   bool     `json:"via_mqtt"`
 	Transport string   `json:"transport"`
+	// XeddsaSigned tells that the firmware has verified the sender's signature.
+	XeddsaSigned bool `json:"xeddsa_signed"`
 }
 
 func parseMessageMeta(raw string) (messageMeta, bool) {

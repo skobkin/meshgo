@@ -43,6 +43,7 @@ const (
 	GlyphClose        Glyph = "close"
 	GlyphDown         Glyph = "down"
 	GlyphBack         Glyph = "back"
+	GlyphShield       Glyph = "shield"
 )
 
 //go:embed ui/glyphs/*.svg

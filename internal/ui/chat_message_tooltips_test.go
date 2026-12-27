@@ -45,6 +45,14 @@ func TestChatMessageTooltipIndicator(t *testing.T) {
 		t.Errorf("relayed: %q", got)
 	}
 
+	signed := relayed
+	signed.Signed = true
+	if got := chatMessageTooltipTestText(chatMessageTooltipIndicator(signed)); got !=
+		"via Radio\nHops: 4\nReceived from: 0x49 (last relay node)\nSigned: verified with the sender's key\n"+
+			"Last link RSSI -120 dBm SNR -10.50 dB" {
+		t.Errorf("signed: %q", got)
+	}
+
 	mqtt := relayed
 	mqtt.Transport, mqtt.RSSI, mqtt.SNR, mqtt.Relay = chatTransportMQTT, nil, nil, ""
 	if got := chatMessageTooltipTestText(chatMessageTooltipIndicator(mqtt)); got != "via MQTT\nHops: 4\nMQTT involved" {

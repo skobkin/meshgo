@@ -105,6 +105,23 @@ func TestBuildChatMessageDataSenderAndMetadata(t *testing.T) {
 	}
 }
 
+func TestBuildChatMessageDataSigned(t *testing.T) {
+	data := buildChatMessageData(chatTestInput(
+		chatTestMessage("1", domain.MessageDirectionIn, "signed", messageMeta{From: "!0000000a", XeddsaSigned: true}),
+		chatTestMessage("2", domain.MessageDirectionIn, "unsigned", messageMeta{From: "!0000000a"}),
+		chatTestMessage("3", domain.MessageDirectionOut, "mine", messageMeta{From: "!00000001", XeddsaSigned: true}),
+	))
+
+	if !data[0].Signed || data[1].Signed || data[2].Signed {
+		t.Fatalf("only the received signed message counts: %t %t %t", data[0].Signed, data[1].Signed, data[2].Signed)
+	}
+	unsigned := data[0]
+	unsigned.Signed = false
+	if data[0].equal(unsigned) {
+		t.Fatalf("expected a change of the signature to be noticed")
+	}
+}
+
 func TestBuildChatMessageDataTransport(t *testing.T) {
 	zero := ptrInt(0)
 	tests := []struct {

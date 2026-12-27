@@ -200,7 +200,7 @@ func (s *overviewState) change(r *rand.Rand) string {
 
 		return "short name"
 	case 5:
-		n.IsUnmessageable, n.IsFavorite = flag(), flag()
+		n.IsUnmessageable, n.IsFavorite, n.HasXeddsaSigned = flag(), flag(), flag()
 
 		return "marks"
 	case 6:

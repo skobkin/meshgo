@@ -64,6 +64,9 @@ func chatMessageDetailsRows(data chatMessageData) []chatMessageDetailsRow {
 	// For an own packet which the device reports back, hops, relay and
 	// measurements would look like the way it was delivered.
 	if !data.outgoing() {
+		if data.Signed {
+			add("Signed", "Verified with the sender's key")
+		}
 		chatMessageDetailsRoute(data, add)
 	}
 	if data.outgoing() {

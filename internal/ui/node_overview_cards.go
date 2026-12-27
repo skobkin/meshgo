@@ -351,6 +351,8 @@ func (b *overviewBody) deviceCard() fyne.CanvasObject {
 	} else {
 		keyRow = container.New(overviewKeyLayout{gap: 16}, keyLabel, keyText, copyKey)
 	}
+	signing := newOverviewLabel(fyne.TextStyle{}, fyne.TextWrapWord)
+	signingRow := cell("Signing", newOverviewTight(signing))
 	b.onUpdate(func(d overviewData) {
 		board.set(d.node.BoardModel)
 		role.set(d.node.Role)
@@ -359,6 +361,15 @@ func (b *overviewBody) deviceCard() fyne.CanvasObject {
 			version = nodeMissingText
 		}
 		firmware.SetText(version)
+		signed := d.node.HasXeddsaSigned != nil && *d.node.HasXeddsaSigned
+		// The local node usually has no verdict about itself.
+		setObjectShown(signingRow, signed || d.locality != nodeLocal)
+		// Unknown is not the same as never: older firmware can't tell.
+		if signed {
+			signing.SetText("Signed packets seen")
+		} else {
+			signing.SetText("Not seen")
+		}
 		if d.key == "" {
 			key.SetText(nodeMissingText)
 			copyKey.Hide()
@@ -370,6 +381,6 @@ func (b *overviewBody) deviceCard() fyne.CanvasObject {
 
 	return b.titledCard(
 		overviewCardTitle(resources.GlyphBoard, "Device"),
-		newOverviewStack(10, facts, newOverviewLine(), keyRow),
+		newOverviewStack(10, facts, newOverviewLine(), keyRow, signingRow),
 	)
 }

@@ -56,6 +56,9 @@ type chatMessageData struct {
 	Direct bool
 	RSSI   *int
 	SNR    *float64
+	// Signed is a received message whose signature the firmware has verified.
+	// False says nothing: most senders and long packets are unsigned.
+	Signed bool
 	// RelayByte is zero if the last relay is unknown and for a direct message.
 	// Relay is then empty, else it is the relay's name, or the byte as hex if it can't be told apart.
 	RelayByte     uint32
@@ -73,7 +76,7 @@ func (d chatMessageData) equal(o chatMessageData) bool {
 		d.SenderID == o.SenderID && d.SenderName == o.SenderName &&
 		equalValues(d.Quote, o.Quote) &&
 		d.Transport == o.Transport && d.TransportName == o.TransportName &&
-		d.Hops == o.Hops && d.HopsKnown == o.HopsKnown && d.Direct == o.Direct &&
+		d.Hops == o.Hops && d.HopsKnown == o.HopsKnown && d.Direct == o.Direct && d.Signed == o.Signed &&
 		equalValues(d.RSSI, o.RSSI) && equalValues(d.SNR, o.SNR) &&
 		d.RelayByte == o.RelayByte && d.Relay == o.Relay && d.RelayResolved == o.RelayResolved &&
 		slices.EqualFunc(d.Reactions, o.Reactions, chatReaction.equal) &&
@@ -259,6 +262,7 @@ func (in chatMessageInput) message(
 	data.RSSI, data.SNR = meta.RxRSSI, meta.RxSNR
 	if !data.outgoing() {
 		data.Transport, data.TransportName = messageTransport(meta, hasMeta)
+		data.Signed = meta.XeddsaSigned
 		measured := data.RSSI != nil || data.SNR != nil
 		byRadio := data.Transport == chatTransportRadio || (data.Transport == chatTransportNotRecorded && measured)
 		data.Direct = data.HopsKnown && data.Hops == 0 && byRadio

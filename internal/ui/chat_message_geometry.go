@@ -114,6 +114,7 @@ type chatMessageGeometry struct {
 	Bubble chatMessageGeometryBox
 
 	Name      chatMessageGeometryText
+	Shield    chatMessageGeometryBox
 	Transport chatMessageGeometryBox
 	Bars      chatMessageGeometryBox
 	Label     chatMessageGeometryText
@@ -245,7 +246,7 @@ type chatMessageGeometryHeader struct {
 	nameW, labelW       float32
 	indicatorW, timeW   float32
 	metaW               float32
-	icon, bars          bool
+	icon, bars, shield  bool
 	nameRows, metaRows  int // metaRows counts the rows below the name's
 	rowH, width, height float32
 }
@@ -267,13 +268,14 @@ func chatMessageGeometryMeasureHeader(data chatMessageData, s chatMessageGeometr
 	if data.Direct {
 		_, h.bars = signalQualityFromMetrics(data.RSSI, data.SNR)
 	}
+	h.shield = data.Signed
 	gap := 5 * s.scale
 	sum := func() float32 {
 		total := float32(0)
 		for _, part := range []struct {
 			shown bool
 			width float32
-		}{{h.icon, s.icon}, {h.bars, s.barsW}, {h.labelW > 0, h.labelW}} {
+		}{{h.shield, s.icon}, {h.icon, s.icon}, {h.bars, s.barsW}, {h.labelW > 0, h.labelW}} {
 			if !part.shown {
 				continue
 			}
@@ -285,12 +287,14 @@ func chatMessageGeometryMeasureHeader(data chatMessageData, s chatMessageGeometr
 
 		return total
 	}
-	// In a very narrow bubble the label is shortened, then the icon goes.
+	// In a very narrow bubble the label is shortened, then the icon goes. The
+	// shield, which tells more, stays longest.
 	if over := sum() - maxInner; over > 0 && h.labelW > 0 {
 		h.label, h.labelW = chatMessageGeometryFit(h.label, h.labelW-over, s.meta, fyne.TextStyle{})
 	}
-	h.icon = h.icon && (sum() <= maxInner || !h.bars && h.labelW == 0 && s.icon <= maxInner)
+	h.icon = h.icon && sum() <= maxInner
 	h.bars = h.bars && sum() <= maxInner
+	h.shield = h.shield && sum() <= maxInner
 	h.indicatorW = sum()
 
 	metaW := h.indicatorW + h.timeW
@@ -358,6 +362,10 @@ func (h chatMessageGeometryHeader) place(g *chatMessageGeometry, s chatMessageGe
 		}
 		shown, width := chatMessageGeometryFit(h.name, room, s.name, fyne.TextStyle{Bold: true})
 		g.Name = text(x, width, s.nameLine, 0, shown)
+	}
+	if h.shield {
+		g.Shield = chatMessageGeometryBox{left, y + float32(indicatorRow)*h.rowH + (h.rowH-s.icon)/2, s.icon, s.icon}
+		left += s.icon + gap
 	}
 	if h.icon {
 		g.Transport = chatMessageGeometryBox{left, y + float32(indicatorRow)*h.rowH + (h.rowH-s.icon)/2, s.icon, s.icon}
