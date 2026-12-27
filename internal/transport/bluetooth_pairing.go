@@ -26,6 +26,12 @@ var (
 	ErrPairingCanceled = errors.New("pairing was canceled")
 	ErrPairingBroken   = errors.New("the saved Bluetooth pairing doesn't work: connect again to replace it")
 	ErrAccessRefused   = errors.New("the node refuses access to its data: check its Bluetooth settings")
+	// ErrPairingMayBeBroken comes with a failure which doesn't pause reconnecting,
+	// although connecting at the user's request may offer to replace the pairing.
+	ErrPairingMayBeBroken = errors.New("the pairing may be broken: connect again to be able to replace it")
+	// ErrPairingMayBeNeeded is like ErrPairingMayBeBroken, for a node which isn't
+	// paired and fails after connecting without pairing.
+	ErrPairingMayBeNeeded = errors.New("the node may need pairing: connect again to pair with it")
 )
 
 // BluetoothNode identifies a node in questions to the user.

@@ -17,16 +17,13 @@ var defaultBluezLimits = dialerLimits{
 	connect:  30 * time.Second,
 	services: 20 * time.Second,
 	access:   20 * time.Second,
+	state:    10 * time.Second,
 }
 
 // maxLostAccessChecks is how many times in a row a paired node may drop the
 // connection during the access check before the pairing is considered broken. A
 // single time may be a radio problem.
 const maxLostAccessChecks = 2
-
-// lossReasonTimeout is how long a failed operation waits for BlueZ to report that
-// the connection was lost, and why.
-const lossReasonTimeout = 500 * time.Millisecond
 
 func newBluetoothDialer(address, adapterID string, prompter BluetoothPrompter) bluetoothDialer {
 	logger := transportLogger("bluetooth", "address", address, "adapter", adapterID)
@@ -68,6 +65,15 @@ func (b *bluezBackend) classify(err error) bluetoothErrorClass {
 
 func (b *bluezBackend) lossLimit() int {
 	return maxLostAccessChecks
+}
+
+func (b *bluezBackend) keepsRetryingAfterLosses() bool {
+	return false
+}
+
+// The app is the pairing agent, so BlueZ shows no dialog of its own.
+func (b *bluezBackend) needsFreshRequest() bool {
+	return false
 }
 
 type bluezSession struct {
@@ -147,19 +153,6 @@ func isLostDuringAccessCheck(err error) bool {
 	}
 
 	return true
-}
-
-// accessCheckError is a failure of the first protected read.
-type accessCheckError struct {
-	err error
-}
-
-func (e *accessCheckError) Error() string {
-	return e.err.Error()
-}
-
-func (e *accessCheckError) Unwrap() error {
-	return e.err
 }
 
 // open connects to the device and subscribes to its data. The link owns the client
@@ -245,22 +238,9 @@ func (l *bluezLink) Read(ctx context.Context) ([]byte, error) {
 }
 
 // explain replaces an error caused by a lost connection with the reason of the
-// loss. BlueZ fails running operations a little before it reports the reason.
+// loss.
 func (l *bluezLink) explain(ctx context.Context, err error) error {
-	if err == nil || ctx.Err() != nil ||
-		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, bluez.ErrAccessDenied) {
-		return err
-	}
-	timer := time.NewTimer(lossReasonTimeout)
-	defer timer.Stop()
-	select {
-	case <-l.connection.Done():
-		return context.Cause(l.connection)
-	case <-ctx.Done():
-	case <-timer.C:
-	}
-
-	return err
+	return explainLoss(ctx, l.connection, err, bluez.ErrAccessDenied)
 }
 
 func (l *bluezLink) Notifications() <-chan struct{} {

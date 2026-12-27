@@ -427,3 +427,17 @@ func TestIsLostDuringAccessCheck(t *testing.T) {
 		}
 	}
 }
+
+// The app is the pairing agent of BlueZ, so no dialog of the system can appear.
+func TestBluezBackendPairsWithoutRequest(t *testing.T) {
+	if (&bluezBackend{}).needsFreshRequest() {
+		t.Fatal("background attempts don't pair")
+	}
+}
+
+// BlueZ tells why a connection was lost, so its losses are good evidence.
+func TestBluezBackendPausesAfterLosses(t *testing.T) {
+	if (&bluezBackend{}).keepsRetryingAfterLosses() {
+		t.Fatal("losses don't pause reconnecting")
+	}
+}

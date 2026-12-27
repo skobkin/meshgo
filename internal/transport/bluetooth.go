@@ -15,8 +15,8 @@ import (
 const (
 	defaultBluetoothFrameQueueSize = 128
 	// bluetoothCloseTimeout limits closing, because saving settings and quitting wait
-	// for it. BlueZ waits 2 s before it disconnects a device, and a new connection
-	// made meanwhile is dropped with the old one.
+	// for it. The radio link drops a while after that was asked for (BlueZ waits 2 s),
+	// and a new connection made meanwhile is dropped with the old one.
 	bluetoothCloseTimeout = 5 * time.Second
 )
 

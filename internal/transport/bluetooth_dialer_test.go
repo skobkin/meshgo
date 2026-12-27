@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || windows
 
 package transport
 
@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -40,6 +41,8 @@ type fakeBackend struct {
 	openErrs []error
 	// sessionErr, prepareErr, findErr and stateErr fail the step of the same name.
 	sessionErr, prepareErr, findErr, stateErr error
+	// onState, if set, replaces the outcome of reading the state if it fails.
+	onState func(ctx context.Context) error
 
 	mu     sync.Mutex
 	events []string
@@ -94,6 +97,10 @@ func (b *fakeBackend) classify(err error) bluetoothErrorClass {
 
 func (b *fakeBackend) lossLimit() int { return b.limit }
 
+func (b *fakeBackend) keepsRetryingAfterLosses() bool { return false }
+
+func (b *fakeBackend) needsFreshRequest() bool { return false }
+
 func (b *fakeBackend) prepare(context.Context) error { return b.prepareErr }
 
 func (b *fakeBackend) find(context.Context, string) (bluetoothDevice, error) {
@@ -106,7 +113,13 @@ func (b *fakeBackend) find(context.Context, string) (bluetoothDevice, error) {
 
 func (b *fakeBackend) close() { b.record("close") }
 
-func (b *fakeBackend) state(context.Context) (bluetoothDeviceState, error) {
+func (b *fakeBackend) state(ctx context.Context) (bluetoothDeviceState, error) {
+	if b.onState != nil {
+		if err := b.onState(ctx); err != nil {
+			return bluetoothDeviceState{}, err
+		}
+	}
+
 	return bluetoothDeviceState{Name: "node", Paired: b.paired, Connected: b.connected}, b.stateErr
 }
 
@@ -173,7 +186,7 @@ type fakeLink struct{ bluetoothLink }
 func newFakeDialer(backend *fakeBackend, prompter BluetoothPrompter) *pairingDialer {
 	limits := dialerLimits{
 		find: time.Second, pair: time.Minute, forget: time.Second,
-		connect: time.Second, services: time.Second, access: time.Second,
+		connect: time.Second, services: time.Second, access: time.Second, state: time.Second,
 	}
 
 	return newPairingDialer(bluetoothTestAddress, prompter, limits, slog.New(slog.DiscardHandler), backend)
@@ -531,5 +544,88 @@ func TestPairingDialerTimeLimits(t *testing.T) {
 	}
 	if got := prompter.passkeyLimit; got <= passkeyTimeout-slack || got > passkeyTimeout {
 		t.Fatalf("the PIN got %s, want %s", got, passkeyTimeout)
+	}
+}
+
+// By default, reaching the loss limit in the background pauses reconnecting.
+func TestPairingDialerBackgroundLossesPause(t *testing.T) {
+	backend := &fakeBackend{limit: 2, paired: true, openErrs: []error{errFakeLost, errFakeLost}}
+	dialer := newFakeDialer(backend, &fakePrompter{})
+
+	if _, err := dialer.Dial(t.Context()); !errors.Is(err, errFakeLost) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	_, err := dialer.Dial(t.Context())
+	userAction := new(UserActionError)
+	if !errors.Is(err, ErrPairingBroken) || !errors.As(err, &userAction) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// A system which doesn't tell the state must not hang the attempt, and says
+// nothing about the pairing.
+func TestPairingDialerStateTimeLimit(t *testing.T) {
+	tests := []struct {
+		name string
+		// blocks is the call of state which hangs.
+		blocks int
+		// cancel ends the attempt before the limit does.
+		cancel bool
+		events string
+	}{
+		{name: "before pairing", blocks: 1, events: "session disconnect close"},
+		{name: "before forgetting", blocks: 2, events: "session open disconnect close"},
+		{name: "canceled", blocks: 1, cancel: true, events: "session disconnect close"},
+		{name: "canceled before forgetting", blocks: 2, cancel: true, events: "session open disconnect close"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				calls := 0
+				backend := &fakeBackend{paired: true, openErrs: []error{errFakeDenied}}
+				backend.onState = func(ctx context.Context) error {
+					if calls++; calls != tc.blocks {
+						return nil
+					}
+					<-ctx.Done()
+
+					return ctx.Err()
+				}
+				prompter := &fakePrompter{}
+				dialer := newFakeDialer(backend, prompter)
+				dialer.allowPairing()
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				want := dialer.limits.state
+				if tc.cancel {
+					want /= 2
+					time.AfterFunc(want, cancel)
+				}
+				started := time.Now()
+
+				_, err := dialer.Dial(ctx)
+
+				if got := time.Since(started); got != want {
+					t.Fatalf("ended after %s, want %s", got, want)
+				}
+				userAction := new(UserActionError)
+				if err == nil || errors.As(err, &userAction) || errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("unexpected error %v", err)
+				}
+				if errors.Is(err, context.Canceled) != tc.cancel {
+					t.Fatalf("unexpected error %v", err)
+				}
+				const text = "the Bluetooth service of the system doesn't respond"
+				if !tc.cancel && err.Error() != text {
+					t.Fatalf("unexpected text %q", err)
+				}
+				if prompter.forgets != 0 || dialer.losses != 0 {
+					t.Fatalf("counted %d losses, asked %d times", dialer.losses, prompter.forgets)
+				}
+				if got := strings.Join(backend.events, " "); got != tc.events {
+					t.Fatalf("got events %q, want %q", got, tc.events)
+				}
+			})
+		})
 	}
 }

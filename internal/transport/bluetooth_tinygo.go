@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !windows
 
 package transport
 
@@ -38,7 +38,7 @@ func (d *tinygoBluetoothDialer) Dial(ctx context.Context) (bluetoothLink, error)
 	}
 
 	adapter := bluetoothutil.ResolveAdapter(d.adapterID)
-	if err := bluetoothutil.EnableAdapter(adapter); err != nil {
+	if err := adapter.Enable(); err != nil {
 		return nil, fmt.Errorf("enable bluetooth adapter: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
