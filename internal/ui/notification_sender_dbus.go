@@ -21,9 +21,10 @@ import (
 )
 
 const (
-	dbusNotificationsName  = "org.freedesktop.Notifications"
-	dbusNotificationsPath  = dbus.ObjectPath("/org/freedesktop/Notifications")
-	dbusNotificationsIcon  = "notification-icon.png"
+	dbusNotificationsName = "org.freedesktop.Notifications"
+	dbusNotificationsPath = dbus.ObjectPath("/org/freedesktop/Notifications")
+	// The name of the app icon follows.
+	dbusNotificationsIcon  = "notification-"
 	dbusNotificationExpiry = int32(-1) // the default of the server
 
 	dbusNotificationTimeout   = 5 * time.Second
@@ -34,7 +35,8 @@ var notificationMarkupEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", "
 
 type dbusNotificationConfig struct {
 	appName string
-	icon    fyne.Resource
+	// icon is the app icon of the moment. It is called by the delivery goroutine.
+	icon func() fyne.Resource
 	// cacheDir holds the icon file. Without it notifications have no icon.
 	cacheDir string
 	// timeout limits the delivery of one notification.
@@ -56,10 +58,15 @@ type dbusNotificationSender struct {
 	iconPath  string
 }
 
-func newNotificationSender(ctx context.Context, fyApp fyne.App, cacheDir string) notifications.Sender {
+func newNotificationSender(
+	ctx context.Context,
+	fyApp fyne.App,
+	icon func() fyne.Resource,
+	cacheDir string,
+) notifications.Sender {
 	return newDBusNotificationSender(ctx, dbusNotificationConfig{
 		appName:  fyApp.UniqueID(),
-		icon:     fyApp.Icon(),
+		icon:     icon,
 		cacheDir: cacheDir,
 		timeout:  dbusNotificationTimeout,
 		logger:   slog.With("component", "ui.notifications.dbus"),
@@ -245,22 +252,28 @@ func cleanNotificationText(text string) string {
 }
 
 // iconFile returns the path of the app icon, which the server reads from disk.
+// Each icon has a file of its own, as some servers cache them by path.
 func (s *dbusNotificationSender) iconFile() string {
 	if s.cfg.icon == nil || s.cfg.cacheDir == "" {
 		return ""
 	}
-	// Clearing the cache of the app removes the file.
-	if s.iconPath != "" {
-		if _, err := os.Stat(s.iconPath); err == nil {
-			return s.iconPath
-		}
-		s.iconPath = ""
+	icon := s.cfg.icon()
+	if icon == nil {
+		return ""
 	}
+	name := dbusNotificationsIcon + strings.ReplaceAll(icon.Name(), "/", "-")
+	path := filepath.Join(s.cfg.cacheDir, name)
+	// Clearing the cache of the app removes the file.
+	if s.iconPath == path {
+		if _, err := os.Stat(path); err == nil {
+			return path
+		}
+	}
+	s.iconPath = ""
 
-	path := filepath.Join(s.cfg.cacheDir, dbusNotificationsIcon)
 	err := os.MkdirAll(s.cfg.cacheDir, 0o700)
 	if err == nil {
-		err = os.WriteFile(path, s.cfg.icon.Content(), 0o600)
+		err = os.WriteFile(path, icon.Content(), 0o600)
 	}
 	if err != nil {
 		s.cfg.logger.Warn("write notification icon", "path", path, "error", err)

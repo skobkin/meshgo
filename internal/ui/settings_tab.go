@@ -18,7 +18,6 @@ import (
 
 	"github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/config"
-	"github.com/skobkin/meshgo/internal/resources"
 )
 
 const (
@@ -32,8 +31,21 @@ const (
 var defaultSerialBaudOptions = []string{"9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600"}
 var settingsLogger = slog.With("component", "ui.settings")
 
+// settingsTabWidget is the settings tab. Fyne's theme change skips the sub-tabs
+// which aren't open, so it has a hook of its own.
+type settingsTabWidget struct {
+	widget.BaseWidget
+
+	content           fyne.CanvasObject
+	applyThemeVariant func(fyne.ThemeVariant)
+}
+
+func (t *settingsTabWidget) CreateRenderer() fyne.WidgetRenderer {
+	return widget.NewSimpleRenderer(t.content)
+}
+
 // newSettingsTab shows connStatus above the connection settings.
-func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.CanvasObject {
+func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *settingsTabWidget {
 	current := dep.Data.Config
 	current.FillMissingDefaults()
 	settingsLogger.Debug(
@@ -140,6 +152,9 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 		setMapHoverOnlyEnabled(value)
 	}
 	setMapHoverOnlyEnabled(mapShowPrecisionCircles.Checked)
+
+	themeVariant := fyne.CurrentApp().Settings().ThemeVariant()
+	iconPicker := newAppIconPicker(current.UI.ApplicationIcon, themeVariant)
 
 	status := widget.NewLabel("")
 	bluetoothTestingEnabledCheck := widget.NewCheck("Enable Bluetooth LE testing transport", nil)
@@ -294,6 +309,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 		serialBaudSelect.SetOptions(uniqueValues(append(defaultSerialBaudOptions, strconv.Itoa(next.Connection.SerialBaud))))
 		serialBaudSelect.SetSelected(strconv.Itoa(next.Connection.SerialBaud))
 		bluetoothForm.load(next.Connection)
+		iconPicker.SetSelected(next.UI.ApplicationIcon)
 
 		levelSelect.SetSelected(strings.ToLower(next.Logging.Level))
 		if strings.TrimSpace(levelSelect.Selected) == "" {
@@ -373,6 +389,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 		cfg.Connection.BluetoothTestingEnabled = bluetoothTestingEnabledCheck.Checked
 		cfg.Logging.Level = levelSelect.Selected
 		cfg.Logging.LogToFile = logToFile.Checked
+		cfg.UI.ApplicationIcon = iconPicker.Selected()
 		cfg.UI.Autostart.Enabled = autostartEnabled.Checked
 		cfg.UI.Autostart.Mode = autostartModeFromOption(autostartModeSelect.Selected)
 		cfg.UI.Messaging.CompactCyrillicEncoding = compactCyrillicEncoding.Checked
@@ -399,7 +416,35 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 		}
 		status.SetText(statusText)
 	}
+	logo := newAboutLogo(current.UI.ApplicationIcon, themeVariant, func() {
+		settingsLogger.Debug("opening source URL from settings logo", "url", app.SourceURL)
+		if err := openExternalURL(app.SourceURL); err != nil {
+			settingsLogger.Warn("open source URL failed", "url", app.SourceURL, "error", err)
+			status.SetText("Failed to open source website: " + err.Error())
+		}
+	})
+	// applyStoredIcon puts the icon which is stored now into use. Saving can
+	// fail after the config was written, so the error doesn't tell it.
+	applyStoredIcon := func(saved *config.AppConfig, err error) {
+		var icon config.ApplicationIcon
+		switch {
+		case dep.Data.CurrentConfig != nil:
+			icon = dep.Data.CurrentConfig().UI.ApplicationIcon
+		case err == nil || isAutostartWarning(err):
+			icon = saved.UI.ApplicationIcon
+		default:
+			return
+		}
+		icon = config.NormalizeApplicationIcon(icon)
+		saved.UI.ApplicationIcon = icon
+		current.UI.ApplicationIcon = icon
+		logo.SetIcon(icon)
+		if dep.Actions.OnApplicationIconChanged != nil {
+			dep.Actions.OnApplicationIconChanged(icon)
+		}
+	}
 	showSaveResult := func(cfg config.AppConfig, err error) {
+		applyStoredIcon(&cfg, err)
 		if err != nil {
 			var devWarning *app.AutostartDevBuildSkipWarning
 			if errors.As(err, &devWarning) {
@@ -661,6 +706,11 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 		connStatus,
 		connectionFields,
 	))
+	iconHelp := widget.NewLabel(
+		"Changes the icon in About and the system tray. Window icons depend on your desktop.",
+	)
+	iconHelp.Wrapping = fyne.TextWrapWord
+	iconBlock := newSurfaceCard("Application icon", container.NewVBox(iconPicker, iconHelp))
 	startupBlock := newSurfaceCard("Startup", startupForm)
 	messagingBlock := newSurfaceCard("Messaging", messagingContent)
 	notificationsBlock := newSurfaceCard("Notifications", notificationsContent)
@@ -671,14 +721,6 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 		clearDBButton,
 		clearCacheButton,
 	))
-
-	logo := newLinkImage(resources.LogoTextResource(), fyne.NewSize(220, 80), func() {
-		settingsLogger.Debug("opening source URL from settings logo", "url", app.SourceURL)
-		if err := openExternalURL(app.SourceURL); err != nil {
-			settingsLogger.Warn("open source URL failed", "url", app.SourceURL, "error", err)
-			status.SetText("Failed to open source website: " + err.Error())
-		}
-	})
 
 	sourceLink := newSafeHyperlink("Source", app.SourceURL, status)
 	meshtasticLink := newSafeHyperlink("Meshtastic", app.MeshtasticURL, status)
@@ -693,7 +735,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 		poweredByRow,
 	))
 
-	generalTab := newSettingsSubTabPage(startupBlock, messagingBlock)
+	generalTab := newSettingsSubTabPage(iconBlock, startupBlock, messagingBlock)
 	connectionTab := newSettingsSubTabPage(connectionBlock)
 	mapTab := newSettingsSubTabPage(mapBlock)
 	historyTab := newSettingsSubTabPage(historyBlock)
@@ -719,13 +761,30 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) fyne.
 		container.NewPadded(buttonRow),
 	)
 
-	return container.NewBorder(nil, bottomBar, nil, nil, subTabs)
+	tab := &settingsTabWidget{
+		content: container.NewBorder(nil, bottomBar, nil, nil, subTabs),
+		applyThemeVariant: func(variant fyne.ThemeVariant) {
+			iconPicker.ApplyTheme(variant)
+			logo.ApplyTheme(variant)
+		},
+	}
+	tab.ExtendBaseWidget(tab)
+
+	return tab
 }
 
 func newSettingsSubTabPage(content ...fyne.CanvasObject) fyne.CanvasObject {
 	page := container.NewVBox(content...)
 
 	return container.NewVScroll(container.NewPadded(page))
+}
+
+// isAutostartWarning reports an error of a save which has stored the settings.
+func isAutostartWarning(err error) bool {
+	var devWarning *app.AutostartDevBuildSkipWarning
+	var warning *app.AutostartSyncWarning
+
+	return errors.As(err, &devWarning) || errors.As(err, &warning)
 }
 
 func historyLimitOptionLabels() []string {

@@ -14,6 +14,10 @@ func startNotificationService(dep RuntimeDependencies, fyApp fyne.App, startHidd
 	if activity == nil {
 		activity = newWindowActivity(fyApp, startHidden)
 	}
+	appIcon := dep.appIcon
+	if appIcon == nil {
+		appIcon = newAppIconHolder(fyApp.Icon())
+	}
 	lifecycle := fyApp.Lifecycle()
 
 	notificationsCtx, stopNotifications := context.WithCancel(context.Background())
@@ -24,7 +28,7 @@ func startNotificationService(dep RuntimeDependencies, fyApp fyne.App, startHidd
 		dep.Data.NodeStore,
 		dep.Data.CurrentConfig,
 		activity.active,
-		newNotificationSender(notificationsCtx, fyApp, dep.Data.Paths.CacheDir),
+		newNotificationSender(notificationsCtx, fyApp, appIcon.Get, dep.Data.Paths.CacheDir),
 		slog.With("component", "ui.notifications"),
 	)
 	notificationService.Start(notificationsCtx)

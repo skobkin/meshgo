@@ -195,13 +195,19 @@ func awaitSenderStop(t *testing.T, sender *dbusNotificationSender) {
 	}
 }
 
+func staticIcon(name, content string) func() fyne.Resource {
+	icon := fyne.NewStaticResource(name, []byte(content))
+
+	return func() fyne.Resource { return icon }
+}
+
 func TestDBusNotificationSenderNotify(t *testing.T) {
 	startNotificationBus(t)
 	server := &fakeNotificationServer{}
 	serveNotifications(t, server)
 	cacheDir := filepath.Join(t.TempDir(), "cache")
 	sender, _, _ := newTestDBusSender(t, dbusNotificationConfig{
-		icon:     fyne.NewStaticResource("icon.png", []byte("icon bytes")),
+		icon:     staticIcon("icon.png", "icon bytes"),
 		cacheDir: cacheDir,
 	})
 
@@ -233,7 +239,7 @@ func TestDBusNotificationSenderRestoresRemovedIcon(t *testing.T) {
 	serveNotifications(t, server)
 	cacheDir := filepath.Join(t.TempDir(), "cache")
 	sender, _, _ := newTestDBusSender(t, dbusNotificationConfig{
-		icon:     fyne.NewStaticResource("icon.png", []byte("icon bytes")),
+		icon:     staticIcon("icon.png", "icon bytes"),
 		cacheDir: cacheDir,
 	})
 
@@ -247,6 +253,42 @@ func TestDBusNotificationSenderRestoresRemovedIcon(t *testing.T) {
 	content, err := os.ReadFile(server.next(t).icon)
 	if err != nil || string(content) != "icon bytes" {
 		t.Errorf("icon file: %q, %v", content, err)
+	}
+}
+
+// Some servers cache the icon by its path, so each icon has a file of its own.
+func TestDBusNotificationSenderFollowsAppIcon(t *testing.T) {
+	startNotificationBus(t)
+	server := &fakeNotificationServer{}
+	serveNotifications(t, server)
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+	holder := newAppIconHolder(nil)
+	sender, _, _ := newTestDBusSender(t, dbusNotificationConfig{icon: holder.Get, cacheDir: cacheDir})
+
+	var icons []fyne.Resource
+	for _, info := range config.ApplicationIcons() {
+		for _, background := range []string{"dark", "light"} {
+			name := "app-" + string(info.ID) + "-" + background + ".png"
+			icons = append(icons, fyne.NewStaticResource(name, []byte(name)))
+		}
+	}
+	// And back to one whose file is already there.
+	icons = append(icons, icons[0])
+
+	paths := map[string]string{}
+	for _, icon := range icons {
+		holder.Set(icon)
+		sender.Send(notifications.Payload{Title: icon.Name()})
+		got := server.next(t)
+
+		content, err := os.ReadFile(got.icon)
+		if err != nil || string(content) != icon.Name() {
+			t.Errorf("%s: icon file %q: %q, %v", icon.Name(), got.icon, content, err)
+		}
+		if other, ok := paths[got.icon]; ok && other != icon.Name() {
+			t.Errorf("%s and %s share %q", icon.Name(), other, got.icon)
+		}
+		paths[got.icon] = icon.Name()
 	}
 }
 
@@ -404,7 +446,7 @@ func TestDBusNotificationSenderWithoutIcon(t *testing.T) {
 	server := &fakeNotificationServer{}
 	serveNotifications(t, server)
 	sender, _, _ := newTestDBusSender(t, dbusNotificationConfig{
-		icon: fyne.NewStaticResource("icon.png", []byte("icon bytes")),
+		icon: staticIcon("icon.png", "icon bytes"),
 	})
 
 	sender.Send(notifications.Payload{Title: "title"})

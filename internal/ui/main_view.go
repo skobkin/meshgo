@@ -26,6 +26,7 @@ type mainView struct {
 	rightStack          *fyne.Container
 	sidebar             sidebarLayout
 	applyMapTheme       func(fyne.ThemeVariant)
+	applySettingsTheme  func(fyne.ThemeVariant)
 	updateIndicator     *updateIndicator
 	connStatusPresenter *connectionStatusPresenter
 	connectionPause     *connectionPauseNotice
@@ -302,6 +303,7 @@ func buildMainView(
 		rightStack:          sidebar.rightStack,
 		sidebar:             sidebar,
 		applyMapTheme:       applyMapTheme,
+		applySettingsTheme:  settingsTab.applyThemeVariant,
 		updateIndicator:     updateIndicator,
 		connStatusPresenter: connStatusPresenter,
 		connectionPause:     connectionPause,

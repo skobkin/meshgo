@@ -4,7 +4,6 @@ import (
 	"fyne.io/fyne/v2"
 
 	"github.com/skobkin/meshgo/internal/config"
-	"github.com/skobkin/meshgo/internal/resources"
 )
 
 type themeRuntime struct {
@@ -13,7 +12,13 @@ type themeRuntime struct {
 	updateIndicator *updateIndicator
 	applyMapTheme   func(fyne.ThemeVariant)
 	header          *windowHeader
-	setTrayIcon     func(fyne.ThemeVariant)
+	setTrayIcon     func(config.ApplicationIcon, fyne.ThemeVariant)
+	applySettings   func(fyne.ThemeVariant)
+	loopEnded       func() bool
+	// icon is the saved one, and variant the last applied.
+	icon    config.ApplicationIcon
+	variant fyne.ThemeVariant
+	appIcon *appIconHolder
 }
 
 func newThemeRuntime(
@@ -33,13 +38,58 @@ func newThemeRuntime(
 		updateIndicator: updateIndicator,
 		applyMapTheme:   applyMapTheme,
 		header:          header,
-		setTrayIcon:     func(fyne.ThemeVariant) {},
+		setTrayIcon:     func(config.ApplicationIcon, fyne.ThemeVariant) {},
+		applySettings:   func(fyne.ThemeVariant) {},
+		loopEnded:       func() bool { return false },
+		icon:            config.DefaultApplicationIcon,
+		variant:         fyApp.Settings().ThemeVariant(),
+		appIcon:         newAppIconHolder(fyApp.Icon()),
 	}
 }
 
-func (r *themeRuntime) SetTrayIconSetter(setter func(fyne.ThemeVariant)) {
+// BindAppIcon sets the saved icon and who else is told about the app icon.
+func (r *themeRuntime) BindAppIcon(icon config.ApplicationIcon, holder *appIconHolder) {
+	r.icon, r.appIcon = icon, holder
+}
+
+// SetSettingsTheme sets the theme hook of the settings tab.
+func (r *themeRuntime) SetSettingsTheme(apply func(fyne.ThemeVariant)) {
+	if apply != nil {
+		r.applySettings = apply
+	}
+}
+
+// SetLoopEnded tells whether Fyne's loop is over.
+func (r *themeRuntime) SetLoopEnded(ended func() bool) {
+	r.loopEnded = ended
+}
+
+// SetApplicationIcon puts a newly saved icon into use. UI thread only.
+func (r *themeRuntime) SetApplicationIcon(icon config.ApplicationIcon) {
+	r.icon = icon
+	r.applyIcon()
+}
+
+// applyIcon updates the app icon, the open windows, which read it only when
+// they are created, and the tray.
+func (r *themeRuntime) applyIcon() {
+	// A save can finish during shutdown, when Fyne runs its callback directly.
+	// Setting a window icon then panics, as GLFW is terminated.
+	if r.loopEnded() {
+		return
+	}
+	res := appIconImage(r.icon, r.variant)
+	r.fyApp.SetIcon(res)
+	r.appIcon.Set(res)
+	for _, window := range r.fyApp.Driver().AllWindows() {
+		window.SetIcon(res)
+	}
+	r.setTrayIcon(r.icon, r.variant)
+}
+
+func (r *themeRuntime) SetTrayIconSetter(setter func(config.ApplicationIcon, fyne.ThemeVariant)) {
 	if setter == nil {
-		r.setTrayIcon = func(fyne.ThemeVariant) {}
+		r.setTrayIcon = func(config.ApplicationIcon, fyne.ThemeVariant) {}
 
 		return
 	}
@@ -55,8 +105,9 @@ func (r *themeRuntime) BindSettings() {
 
 func (r *themeRuntime) Apply(variant fyne.ThemeVariant) {
 	appLogger.Debug("applying theme resources", "theme", variant)
-	r.fyApp.SetIcon(resources.AppIconResource(config.DefaultApplicationIcon, variant))
-	r.setTrayIcon(variant)
+	r.variant = variant
+	r.applyIcon()
+	r.applySettings(variant)
 	r.sidebar.applyTheme(variant)
 	if r.updateIndicator != nil {
 		r.updateIndicator.ApplyTheme(variant)

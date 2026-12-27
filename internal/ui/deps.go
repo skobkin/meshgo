@@ -132,6 +132,9 @@ type ActionDependencies struct {
 	NodeSettings              NodeSettingsAction
 	NodeOverview              NodeOverviewAction
 	NodeFavorite              NodeFavoriteAction
+
+	// OnApplicationIconChanged gets the stored icon after each save, on the UI thread.
+	OnApplicationIconChanged func(icon config.ApplicationIcon)
 }
 
 // PlatformDependencies contains OS-specific helpers used by UI actions.
@@ -166,6 +169,8 @@ type LaunchOptions struct {
 type RuntimeDependencies struct {
 	// activity is set by the UI for itself; without it the window counts as active.
 	activity *windowActivity
+	// appIcon is set by the UI for itself too.
+	appIcon *appIconHolder
 
 	Data     DataDependencies
 	Actions  ActionDependencies

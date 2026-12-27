@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"sync"
+	"sync/atomic"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/dialog"
@@ -22,6 +23,8 @@ type uiRuntime struct {
 	cancelStartup func()
 
 	restartRequested bool
+	// loopEnded is read by callbacks which Fyne still runs after its loop.
+	loopEnded atomic.Bool
 
 	shutdownOnce sync.Once
 }
@@ -107,6 +110,7 @@ func (r *uiRuntime) Run(startHidden bool) {
 	if r.fyApp != nil {
 		r.fyApp.Run()
 	}
+	r.loopEnded.Store(true)
 	appLogger.Info("UI runtime stopped")
 	r.shutdownOnce.Do(func() {
 		r.stop()

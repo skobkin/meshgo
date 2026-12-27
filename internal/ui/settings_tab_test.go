@@ -847,6 +847,8 @@ func walkCanvasObjects(root fyne.CanvasObject, visit func(fyne.CanvasObject) boo
 		}
 	case *chatsTabWidget:
 		return walkCanvasObjects(object.content, visit)
+	case *settingsTabWidget:
+		return walkCanvasObjects(object.content, visit)
 	case *chatSplit:
 		return walkCanvasObjects(object.leading, visit) || walkCanvasObjects(object.trailing, visit)
 	case *container.Split:

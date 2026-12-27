@@ -2,9 +2,6 @@ package resources
 
 import _ "embed"
 
-//go:embed logo/logo_text.png
-var logoText []byte
-
 //go:embed ui/dark/chats_selected.svg
 var uiDarkChatsSelected []byte
 

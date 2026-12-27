@@ -9,7 +9,6 @@ import (
 
 	"github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/config"
-	"github.com/skobkin/meshgo/internal/resources"
 )
 
 // Default size of the main window. Every tab has to fit into it: Fyne grows the
@@ -31,7 +30,10 @@ var (
 
 func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err error) {
 	initialVariant := fyApp.Settings().ThemeVariant()
-	fyApp.SetIcon(resources.AppIconResource(config.DefaultApplicationIcon, initialVariant))
+	savedIcon := config.NormalizeApplicationIcon(dep.Data.Config.UI.ApplicationIcon)
+	appIcon := appIconImage(savedIcon, initialVariant)
+	fyApp.SetIcon(appIcon)
+	dep.appIcon = newAppIconHolder(appIcon)
 	appLogger.Info(
 		"starting UI runtime",
 		"start_hidden", dep.Launch.StartHidden,
@@ -45,6 +47,12 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err erro
 	// The update dialog can only be opened once the app runs, by which time
 	// runtime is set.
 	var runtime *uiRuntime
+	// The same for the theme runtime and a saved icon. It has to be set before the
+	// view takes its copy of dep.
+	var theming *themeRuntime
+	dep.Actions.OnApplicationIconChanged = func(icon config.ApplicationIcon) {
+		theming.SetApplicationIcon(icon)
+	}
 
 	selfUpdateLogger := slog.With("component", "ui.selfupdate")
 	update := newSelfUpdateSetup(dep.Launch.Executable, selfUpdateLogger)
@@ -63,8 +71,10 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err erro
 		update.selfUpdate,
 	)
 
-	themeRuntime := newThemeRuntime(fyApp, view.sidebar, view.updateIndicator, view.applyMapTheme, view.header)
-	themeRuntime.BindSettings()
+	theming = newThemeRuntime(fyApp, view.sidebar, view.updateIndicator, view.applyMapTheme, view.header)
+	theming.BindAppIcon(savedIcon, dep.appIcon)
+	theming.SetSettingsTheme(view.applySettingsTheme)
+	theming.BindSettings()
 
 	stopNotifications := startNotificationService(dep, fyApp, dep.Launch.StartHidden)
 
@@ -103,13 +113,14 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err erro
 		stopUpdateSnapshots,
 		dep.Actions.OnQuit,
 	)
+	theming.SetLoopEnded(runtime.loopEnded.Load)
 	runtime.guard = update.guard
 	runtime.cancelStartup = cancelStartup
 	runtime.BindCloseIntercept()
 
-	setTrayIcon := configureSystemTray(fyApp, window, initialVariant, runtime.Quit)
-	themeRuntime.SetTrayIconSetter(setTrayIcon)
-	themeRuntime.Apply(initialVariant)
+	setTrayIcon := configureSystemTray(fyApp, window, savedIcon, initialVariant, runtime.Quit)
+	theming.SetTrayIconSetter(setTrayIcon)
+	theming.Apply(initialVariant)
 
 	runtime.Run(dep.Launch.StartHidden)
 

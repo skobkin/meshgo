@@ -5,6 +5,8 @@ import (
 
 	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
+
+	"github.com/skobkin/meshgo/internal/config"
 )
 
 func TestConfigureSystemTrayDesktopApp(t *testing.T) {
@@ -15,7 +17,7 @@ func TestConfigureSystemTrayDesktopApp(t *testing.T) {
 	window := &windowSpy{Window: base.NewWindow("tray")}
 	var quitCalls int
 
-	setTrayIcon := configureSystemTray(app, window, theme.VariantLight, func() {
+	setTrayIcon := configureSystemTray(app, window, config.DefaultApplicationIcon, theme.VariantLight, func() {
 		quitCalls++
 	})
 	if setTrayIcon == nil {
@@ -34,7 +36,7 @@ func TestConfigureSystemTrayDesktopApp(t *testing.T) {
 		t.Fatalf("expected tray window to be wired to the main window")
 	}
 
-	setTrayIcon(theme.VariantDark)
+	setTrayIcon(config.DefaultApplicationIcon, theme.VariantDark)
 	if app.trayIcon == nil {
 		t.Fatalf("expected tray icon after theme change")
 	}
@@ -51,10 +53,10 @@ func TestConfigureSystemTrayNonDesktopAppReturnsNoopSetter(t *testing.T) {
 
 	app := &basicAppWrapper{App: base}
 	window := base.NewWindow("tray")
-	setTrayIcon := configureSystemTray(app, window, theme.VariantLight, nil)
+	setTrayIcon := configureSystemTray(app, window, config.DefaultApplicationIcon, theme.VariantLight, nil)
 	if setTrayIcon == nil {
 		t.Fatalf("expected non-nil setter for non-desktop app")
 	}
 
-	setTrayIcon(theme.VariantDark)
+	setTrayIcon(config.DefaultApplicationIcon, theme.VariantDark)
 }

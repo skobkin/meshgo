@@ -7,6 +7,7 @@ import (
 	fynetest "fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
 
+	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/resources"
 	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
@@ -36,7 +37,7 @@ func TestThemeRuntimeApplyInvokesThemeTargets(t *testing.T) {
 		},
 		header,
 	)
-	runtime.SetTrayIconSetter(func(fyne.ThemeVariant) {
+	runtime.SetTrayIconSetter(func(config.ApplicationIcon, fyne.ThemeVariant) {
 		trayCalls++
 	})
 	runtime.BindSettings()

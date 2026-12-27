@@ -8,18 +8,24 @@ import (
 	"github.com/skobkin/meshgo/internal/resources"
 )
 
-func configureSystemTray(fyApp fyne.App, window fyne.Window, initialVariant fyne.ThemeVariant, quit func()) func(fyne.ThemeVariant) {
-	setTrayIcon := func(_ fyne.ThemeVariant) {}
+func configureSystemTray(
+	fyApp fyne.App,
+	window fyne.Window,
+	initialIcon config.ApplicationIcon,
+	initialVariant fyne.ThemeVariant,
+	quit func(),
+) func(config.ApplicationIcon, fyne.ThemeVariant) {
+	setTrayIcon := func(config.ApplicationIcon, fyne.ThemeVariant) {}
 
 	desk, ok := fyApp.(desktop.App)
 	if !ok {
 		return setTrayIcon
 	}
 
-	setTrayIcon = func(variant fyne.ThemeVariant) {
-		desk.SetSystemTrayIcon(resources.TrayIconResource(config.DefaultApplicationIcon, variant))
+	setTrayIcon = func(icon config.ApplicationIcon, variant fyne.ThemeVariant) {
+		desk.SetSystemTrayIcon(resources.TrayIconResource(icon, variant))
 	}
-	setTrayIcon(initialVariant)
+	setTrayIcon(initialIcon, initialVariant)
 	// SetSystemTrayWindow (Fyne 2.7+) makes a left-click on the tray icon show
 	// the main window directly on Windows / macOS / most Linux desktops, while
 	// a right-click opens the menu below. Less-compliant Linux DEs ignore the
