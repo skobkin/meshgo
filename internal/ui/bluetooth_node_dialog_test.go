@@ -261,12 +261,23 @@ func TestSettingsTabBluetoothNeedsNode(t *testing.T) {
 	mustFindLabelByPrefix(t, tab, "Save failed: choose a Bluetooth node first")
 }
 
-func TestBluetoothAdapterEntry(t *testing.T) {
+func TestBluetoothSettingsFormWithoutAdapterList(t *testing.T) {
 	fynetest.NewTempApp(t)
 	form := newBluetoothSettingsForm(bluetoothFormDependencies(nil), func(string) {})
-	mustFindEntryByPlaceholder(t, form.adapter.object(), "hci0 (optional)").SetText(" hci1 ")
-	if form.adapter.id() != "hci1" {
-		t.Fatalf("unexpected adapter %q", form.adapter.id())
+	advanced, ok := form.rows[3].(*widget.Accordion)
+	if !ok {
+		t.Fatalf("unexpected row %T", form.rows[3])
+	}
+	details, ok := advanced.Items[0].Detail.(*fyne.Container)
+	if !ok || len(details.Objects) != 2 || details.Objects[1] != form.address {
+		t.Fatalf("expected only the address row, got %+v", advanced.Items[0].Detail)
+	}
+
+	form.load(config.ConnectionConfig{BluetoothAdapter: "hci1"})
+	var stored config.ConnectionConfig
+	form.store(&stored)
+	if stored.BluetoothAdapter != "hci1" {
+		t.Fatalf("the saved adapter was lost: %q", stored.BluetoothAdapter)
 	}
 }
 

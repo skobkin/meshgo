@@ -36,6 +36,7 @@ type bluetoothSettingsForm struct {
 // bluetoothAdapterField is where the user chooses an adapter. An empty ID means
 // any adapter.
 type bluetoothAdapterField interface {
+	// object is nil if there is nothing to show.
 	object() fyne.CanvasObject
 	id() string
 	setID(id string)
@@ -54,7 +55,7 @@ func newBluetoothSettingsForm(dep RuntimeDependencies, setStatus func(string)) *
 	}
 	scanner := dep.Platform.BluetoothScanner
 	if scanner == nil {
-		scanner = NewTinyGoBluetoothScanner()
+		scanner = newPlatformBluetoothScanner()
 	}
 
 	f := &bluetoothSettingsForm{
@@ -71,7 +72,7 @@ func newBluetoothSettingsForm(dep RuntimeDependencies, setStatus func(string)) *
 	if dep.Platform.ListBluetoothAdapters != nil {
 		f.adapter = newBluetoothAdapterSelect(dep.Platform.ListBluetoothAdapters, runAsync, runOnUI)
 	} else {
-		f.adapter = newBluetoothAdapterEntry()
+		f.adapter = &savedBluetoothAdapter{}
 	}
 
 	openSettings := func() {
@@ -101,10 +102,11 @@ func newBluetoothSettingsForm(dep RuntimeDependencies, setStatus func(string)) *
 		})
 	})
 	buttons := container.NewHBox(chooseButton)
-	advanced := widget.NewAccordion(widget.NewAccordionItem("Advanced", container.New(layout.NewFormLayout(),
-		widget.NewLabel("Address"), f.address,
-		widget.NewLabel("Adapter"), f.adapter.object(),
-	)))
+	details := container.New(layout.NewFormLayout(), widget.NewLabel("Address"), f.address)
+	if field := f.adapter.object(); field != nil {
+		details.Objects = append(details.Objects, widget.NewLabel("Adapter"), field)
+	}
+	advanced := widget.NewAccordion(widget.NewAccordionItem("Advanced", details))
 
 	f.rows = []fyne.CanvasObject{
 		widget.NewLabel("Node"), container.NewVBox(f.nameText, buttons),
@@ -172,22 +174,16 @@ func (f *bluetoothSettingsForm) showNode() {
 	}
 }
 
-// bluetoothAdapterEntry is used where the adapters can't be listed.
-type bluetoothAdapterEntry struct {
-	entry *widget.Entry
+// savedBluetoothAdapter is used where the adapters can't be listed. It keeps the
+// saved adapter, so that saving doesn't erase it.
+type savedBluetoothAdapter struct {
+	saved string
 }
 
-func newBluetoothAdapterEntry() *bluetoothAdapterEntry {
-	entry := widget.NewEntry()
-	entry.SetPlaceHolder("hci0 (optional)")
-
-	return &bluetoothAdapterEntry{entry: entry}
-}
-
-func (f *bluetoothAdapterEntry) object() fyne.CanvasObject { return f.entry }
-func (f *bluetoothAdapterEntry) id() string                { return strings.TrimSpace(f.entry.Text) }
-func (f *bluetoothAdapterEntry) setID(id string)           { f.entry.SetText(id) }
-func (f *bluetoothAdapterEntry) refresh()                  {}
+func (f *savedBluetoothAdapter) object() fyne.CanvasObject { return nil }
+func (f *savedBluetoothAdapter) id() string                { return f.saved }
+func (f *savedBluetoothAdapter) setID(id string)           { f.saved = id }
+func (f *savedBluetoothAdapter) refresh()                  {}
 
 // bluetoothAdapterSelect lists the adapters of the system.
 type bluetoothAdapterSelect struct {
