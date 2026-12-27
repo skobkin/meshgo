@@ -81,6 +81,13 @@ archives:
       - goos: windows
         formats:
           - zip
+    # Setting files replaces the default list. The binaries are distributed under
+    # GPL-3.0, so its text goes with them (issue #146).
+    files:
+      - LICENSE
+      - README.md
+      - THIRD_PARTY_NOTICES.md
+      - LICENSES/*
 
 checksum:
   name_template: "checksums.txt"

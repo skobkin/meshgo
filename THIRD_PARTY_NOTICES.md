@@ -1,7 +1,11 @@
 # Third-Party Notices
 
 MeshGo's original source code is licensed under MIT (see [`LICENSE`](LICENSE)).
-This document covers third-party components distributed with MeshGo.
+The release binaries as a whole are distributed under GPL-3.0 (see
+[`LICENSES/GPL-3.0.txt`](LICENSES/GPL-3.0.txt)).
+This document covers the third-party code included in this repository. The Go
+modules linked into the binaries are listed in [`go.mod`](go.mod) and have
+licenses of their own.
 
 ## Meshtastic protobuf bindings — `internal/radio/meshtasticpb/`
 
@@ -32,7 +36,10 @@ original source code.
 
 ### Distribution
 
-MeshGo bundles these generated files in its desktop binaries. The
-complete corresponding source is available in this repository under
-`internal/radio/meshtasticpb/`, which satisfies GPL-3.0's
-source-availability requirement for binary distribution.
+MeshGo's release binaries include these generated files, so each binary as a
+whole is distributed under GPL-3.0. The release archives contain the text of
+that license as `LICENSES/GPL-3.0.txt`.
+
+The corresponding source of a release binary is
+[this repository](https://git.skobk.in/skobkin/meshgo) at the release's tag:
+the whole repository, not only `internal/radio/meshtasticpb/`.

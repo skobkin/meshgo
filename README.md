@@ -130,11 +130,17 @@ Packagers: build with `-tags no_selfupdate` to remove the self-update code; the 
 
 ## License
 
-MeshGo's original source code is licensed under MIT unless otherwise noted.
+MeshGo's original source code is licensed under MIT (see [`LICENSE`](LICENSE))
+unless otherwise noted.
 
-The generated Meshtastic protobuf bindings in `internal/radio/meshtasticpb/`
-are generated from Meshtastic protobuf schemas from
-[`meshtastic/protobufs`](https://github.com/meshtastic/protobufs), which
-are licensed under GPL-3.0. These generated files are kept separate from
-MeshGo's original code. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
-for details and the upstream license reference.
+The release binaries as a whole are distributed under GPL-3.0 (see
+[`LICENSES/GPL-3.0.txt`](LICENSES/GPL-3.0.txt)), because they include the
+generated Meshtastic protobuf bindings in `internal/radio/meshtasticpb/`. These
+are generated from the schemas of
+[`meshtastic/protobufs`](https://github.com/meshtastic/protobufs), which are
+licensed under GPL-3.0, and are kept separate from MeshGo's original code.
+
+The corresponding source of a release binary is
+[this repository](https://git.skobk.in/skobkin/meshgo) at the release's tag.
+See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for details and the
+upstream license reference.
