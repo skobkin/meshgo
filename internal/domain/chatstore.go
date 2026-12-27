@@ -22,6 +22,8 @@ type ChatStore struct {
 	slotByToken map[string]int
 	// tokenBySlot has the current channels too, nil until a list was synced.
 	tokenBySlot map[int]string
+	// early has the statuses which came before their message.
+	early *StatusBuffer
 }
 
 func NewChatStore() *ChatStore {
@@ -29,6 +31,7 @@ func NewChatStore() *ChatStore {
 		chats:    make(map[string]Chat),
 		messages: make(map[string][]ChatMessage),
 		changes:  make(chan struct{}, 1),
+		early:    NewStatusBuffer(time.Now),
 	}
 }
 
@@ -47,43 +50,26 @@ func (s *ChatStore) Load(chats []Chat, messages map[string][]ChatMessage) {
 }
 
 func (s *ChatStore) Start(ctx context.Context, b bus.MessageBus) {
-	textSub := b.Subscribe(bus.TopicTextMessage)
-	statusSub := b.Subscribe(bus.TopicMessageStatus)
+	// One subscription, so that a status and a message which replaces another are
+	// taken in the order they were published.
+	sub := b.Subscribe(bus.TopicTextMessage, bus.TopicMessageStatus)
 
 	go func() {
-		defer b.Unsubscribe(textSub, bus.TopicTextMessage)
+		defer b.Unsubscribe(sub, bus.TopicTextMessage, bus.TopicMessageStatus)
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case msg, ok := <-textSub:
+			case raw, ok := <-sub:
 				if !ok {
 					return
 				}
-				chatMsg, ok := msg.(ChatMessage)
-				if !ok {
-					continue
+				switch msg := raw.(type) {
+				case ChatMessage:
+					s.AppendMessage(msg)
+				case MessageStatusUpdate:
+					s.UpdateMessageStatusByDeviceID(msg.DeviceMessageID, msg.Status, msg.Reason)
 				}
-				s.AppendMessage(chatMsg)
-			}
-		}
-	}()
-
-	go func() {
-		defer b.Unsubscribe(statusSub, bus.TopicMessageStatus)
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case msg, ok := <-statusSub:
-				if !ok {
-					return
-				}
-				update, ok := msg.(MessageStatusUpdate)
-				if !ok {
-					continue
-				}
-				s.UpdateMessageStatusByDeviceID(update.DeviceMessageID, update.Status, update.Reason)
 			}
 		}
 	}()
@@ -110,7 +96,9 @@ func (s *ChatStore) UpsertChat(chat Chat) {
 }
 
 // AppendMessage files msg under the key that holds the history of msg.ChatKey as
-// it was at msg.ChatRevision.
+// it was at msg.ChatRevision. A new attempt takes the place of the failed
+// message it names, and is a message of its own if that one is gone or has not
+// failed any more: it was sent either way.
 func (s *ChatStore) AppendMessage(msg ChatMessage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -120,6 +108,15 @@ func (s *ChatStore) AppendMessage(msg ChatMessage) {
 	if msg.At.IsZero() {
 		msg.At = time.Now()
 	}
+	s.early.Apply(&msg)
+	// Whatever becomes of msg, its status is with it from here on.
+	defer s.early.Forget(msg.DeviceMessageID)
+	if s.replaceFailedLocked(msg) {
+		s.notify()
+
+		return
+	}
+	msg.ReplacesDeviceMessageID = ""
 	if msg.DeviceMessageID != "" {
 		msgs := s.messages[msg.ChatKey]
 		for i := range msgs {
@@ -186,6 +183,46 @@ func (s *ChatStore) AppendMessage(msg ChatMessage) {
 	s.notify()
 }
 
+// replaceFailedLocked puts a new attempt into the row of the failed message. The
+// row keeps its time, so the chat and the message stay where they are. It is the
+// one way back from failed to pending.
+func (s *ChatStore) replaceFailedLocked(msg ChatMessage) bool {
+	old := msg.ReplacesDeviceMessageID
+	if old == "" || msg.DeviceMessageID == "" {
+		return false
+	}
+	msgs := s.messages[msg.ChatKey]
+	at := -1
+	for i := range msgs {
+		switch msgs[i].DeviceMessageID {
+		case msg.DeviceMessageID:
+			return false
+		case old:
+			if msgs[i].Direction == MessageDirectionOut && msgs[i].Status == MessageStatusFailed {
+				at = i
+			}
+		}
+	}
+	if at < 0 {
+		return false
+	}
+	row := &msgs[at]
+	if row.FirstDeviceMessageID == "" {
+		row.FirstDeviceMessageID, row.FirstMetaJSON = old, row.MetaJSON
+	}
+	row.DeviceMessageID = msg.DeviceMessageID
+	row.Status, row.StatusReason = msg.Status, msg.StatusReason
+	row.MetaJSON = msg.MetaJSON
+	// Replies and reactions follow the message.
+	for i := range msgs {
+		if msgs[i].ReplyToDeviceMessageID == old {
+			msgs[i].ReplyToDeviceMessageID = msg.DeviceMessageID
+		}
+	}
+
+	return true
+}
+
 func (s *ChatStore) UpdateMessageStatusByDeviceID(deviceMessageID string, status MessageStatus, reason string) {
 	deviceMessageID = strings.TrimSpace(deviceMessageID)
 	if deviceMessageID == "" || status == 0 {
@@ -196,12 +233,13 @@ func (s *ChatStore) UpdateMessageStatusByDeviceID(deviceMessageID string, status
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	changed := false
+	changed, found := false, false
 	for chatKey, messages := range s.messages {
 		for i := range messages {
 			if messages[i].DeviceMessageID != deviceMessageID {
 				continue
 			}
+			found = true
 			statusChanged := ShouldTransitionMessageStatus(messages[i].Status, status)
 			if statusChanged {
 				messages[i].Status = status
@@ -223,6 +261,9 @@ func (s *ChatStore) UpdateMessageStatusByDeviceID(deviceMessageID string, status
 			}
 		}
 		s.messages[chatKey] = messages
+	}
+	if !found {
+		s.early.Put(MessageStatusUpdate{DeviceMessageID: deviceMessageID, Status: status, Reason: reason})
 	}
 	if changed {
 		s.notify()

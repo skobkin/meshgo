@@ -115,10 +115,54 @@ func (r *MessageRepo) LoadRecentPerChat(ctx context.Context, limit int) (map[str
 	return result, nil
 }
 
-func (r *MessageRepo) UpdateStatusByDeviceMessageID(ctx context.Context, deviceMessageID string, status domain.MessageStatus) error {
+// ReplaceFailed keeps the row with its time and moves the replies and reactions
+// to it over to the new packet ID. Without a failed message to replace, or if
+// the chat has the new ID already, it changes nothing.
+func (r *MessageRepo) ReplaceFailed(ctx context.Context, m domain.ChatMessage) (bool, error) {
+	if m.ReplacesDeviceMessageID == "" || m.DeviceMessageID == "" {
+		return false, nil
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("begin message replacement: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Ignored if the chat has the new ID, which the unique index refuses.
+	res, err := tx.ExecContext(ctx, `
+		UPDATE OR IGNORE messages
+		SET device_message_id = ?, status = ?, meta_json = ?
+		WHERE chat_key = ? AND device_message_id = ? AND direction = ? AND status = ?
+	`, m.DeviceMessageID, int(m.Status), nullableString(m.MetaJSON),
+		m.ChatKey, m.ReplacesDeviceMessageID, int(domain.MessageDirectionOut), int(domain.MessageStatusFailed))
+	if err != nil {
+		return false, fmt.Errorf("replace failed message: %w", err)
+	}
+	replaced, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("count replaced messages: %w", err)
+	}
+	if replaced == 0 {
+		return false, nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE messages
+		SET reply_to_device_message_id = ?
+		WHERE chat_key = ? AND reply_to_device_message_id = ?
+	`, m.DeviceMessageID, m.ChatKey, m.ReplacesDeviceMessageID); err != nil {
+		return false, fmt.Errorf("move replies of replaced message: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit message replacement: %w", err)
+	}
+
+	return true, nil
+}
+
+func (r *MessageRepo) UpdateStatusByDeviceMessageID(ctx context.Context, deviceMessageID string, status domain.MessageStatus) (bool, error) {
 	deviceMessageID = strings.TrimSpace(deviceMessageID)
 	if deviceMessageID == "" || status == 0 {
-		return nil
+		return false, nil
 	}
 
 	rows, err := r.db.QueryContext(ctx, `
@@ -127,7 +171,7 @@ func (r *MessageRepo) UpdateStatusByDeviceMessageID(ctx context.Context, deviceM
 		WHERE device_message_id = ?
 	`, deviceMessageID)
 	if err != nil {
-		return fmt.Errorf("query messages by device id: %w", err)
+		return false, fmt.Errorf("query messages by device id: %w", err)
 	}
 	defer func() {
 		_ = rows.Close()
@@ -138,14 +182,16 @@ func (r *MessageRepo) UpdateStatusByDeviceMessageID(ctx context.Context, deviceM
 		status domain.MessageStatus
 	}
 	toUpdate := make([]rowState, 0, 1)
+	found := false
 	for rows.Next() {
 		var (
 			id        int64
 			statusRaw int
 		)
 		if err := rows.Scan(&id, &statusRaw); err != nil {
-			return fmt.Errorf("scan message status row: %w", err)
+			return false, fmt.Errorf("scan message status row: %w", err)
 		}
+		found = true
 		current := domain.MessageStatus(statusRaw)
 		if !domain.ShouldTransitionMessageStatus(current, status) {
 			continue
@@ -153,10 +199,10 @@ func (r *MessageRepo) UpdateStatusByDeviceMessageID(ctx context.Context, deviceM
 		toUpdate = append(toUpdate, rowState{id: id, status: status})
 	}
 	if err := rows.Err(); err != nil {
-		return fmt.Errorf("iterate message status rows: %w", err)
+		return false, fmt.Errorf("iterate message status rows: %w", err)
 	}
 	if len(toUpdate) == 0 {
-		return nil
+		return found, nil
 	}
 
 	for _, item := range toUpdate {
@@ -165,11 +211,11 @@ func (r *MessageRepo) UpdateStatusByDeviceMessageID(ctx context.Context, deviceM
 			SET status = ?
 			WHERE local_id = ?
 		`, int(item.status), item.id); err != nil {
-			return fmt.Errorf("update message status: %w", err)
+			return false, fmt.Errorf("update message status: %w", err)
 		}
 	}
 
-	return nil
+	return found, nil
 }
 
 func scanMessage(scanner interface {

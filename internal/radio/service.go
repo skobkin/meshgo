@@ -599,6 +599,9 @@ func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
 
 	now := time.Now()
 	initialStatus := domain.MessageStatusPending
+	replaces := strings.TrimSpace(req.opts.ReplacesDeviceMessageID)
+	// Nothing more is expected of the attempt which this one takes over from.
+	s.clearAckTracked(replaces)
 	if encoded.WantAck {
 		s.markAckTracked(encoded.DeviceMessageID, encoded.TargetNodeNum)
 	}
@@ -613,6 +616,8 @@ func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
 		Status:                 initialStatus,
 		At:                     now,
 		MetaJSON:               outgoingMessageMetaJSON(s.LocalNodeID()),
+
+		ReplacesDeviceMessageID: replaces,
 	}
 
 	s.bus.Publish(bus.TopicRawFrameOut, busmsg.RawFrame{Hex: strings.ToUpper(hex.EncodeToString(encoded.Payload)), Len: len(encoded.Payload)})

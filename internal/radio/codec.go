@@ -83,6 +83,9 @@ type TextSendOptions struct {
 	// LocalNodeID is the connected node which the sender meant. The message is
 	// refused if it would go out through another one. Empty means any.
 	LocalNodeID string
+	// ReplacesDeviceMessageID is the packet ID of a failed message which this
+	// one is another attempt to send.
+	ReplacesDeviceMessageID string
 }
 
 // EncodedText contains an outbound text frame and its tracking metadata.

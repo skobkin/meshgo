@@ -3,6 +3,7 @@ package projections
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/domain"
@@ -44,8 +45,9 @@ func StartPersistenceProjection(
 	coreSub := b.Subscribe(bus.TopicNodeCore)
 	positionSub := b.Subscribe(bus.TopicNodePosition)
 	telemetrySub := b.Subscribe(bus.TopicNodeTelemetry)
-	textSub := b.Subscribe(bus.TopicTextMessage)
-	statusSub := b.Subscribe(bus.TopicMessageStatus)
+	// One subscription, so that the writer gets statuses and messages in the
+	// order they were published, as the chat store does.
+	messageSub := b.Subscribe(bus.TopicTextMessage, bus.TopicMessageStatus)
 	var tracerouteSub bus.Subscription
 	if tracerouteRepo != nil {
 		tracerouteSub = b.Subscribe(bus.TopicTracerouteUpdate)
@@ -132,63 +134,67 @@ func StartPersistenceProjection(
 		}
 	}()
 
+	// early has the statuses which came before their message. Only the writer
+	// uses it.
+	early := domain.NewStatusBuffer(time.Now)
+
 	go func() {
-		defer b.Unsubscribe(textSub, bus.TopicTextMessage)
+		defer b.Unsubscribe(messageSub, bus.TopicTextMessage, bus.TopicMessageStatus)
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case raw, ok := <-textSub:
+			case raw, ok := <-messageSub:
 				if !ok {
 					return
 				}
-				msg, ok := raw.(domain.ChatMessage)
-				if !ok {
-					continue
-				}
-				copyMsg := msg
-				queue.Enqueue("insert_message", func(writeCtx context.Context) error {
-					// Resolved on the writer, where the channels are moved too: the
-					// message may have been waiting since before a move.
-					msg, title := resolveChat(keys, copyMsg)
-					_, err := msgRepo.Insert(writeCtx, msg)
-					if err != nil {
+				switch event := raw.(type) {
+				case domain.ChatMessage:
+					queue.Enqueue("insert_message", func(writeCtx context.Context) error {
+						// Resolved on the writer, where the channels are moved too: the
+						// message may have been waiting since before a move.
+						msg, title := resolveChat(keys, event)
+						early.Apply(&msg)
+						replaced, err := msgRepo.ReplaceFailed(writeCtx, msg)
+						if err != nil {
+							return err
+						}
+						// The row keeps its time, so the chat stays as it is.
+						if replaced {
+							early.Forget(msg.DeviceMessageID)
+
+							return nil
+						}
+						if _, err := msgRepo.Insert(writeCtx, msg); err != nil {
+							return err
+						}
+						chat := domain.Chat{
+							Key:       msg.ChatKey,
+							Type:      domain.ChatTypeForKey(msg.ChatKey),
+							Title:     title,
+							UpdatedAt: msg.At,
+						}
+						if msg.Direction == domain.MessageDirectionOut {
+							chat.LastSentByMeAt = msg.At
+						}
+
+						if err := chatRepo.Upsert(writeCtx, chat); err != nil {
+							return err
+						}
+						early.Forget(msg.DeviceMessageID)
+
+						return nil
+					})
+				case domain.MessageStatusUpdate:
+					queue.Enqueue("update_message_status", func(writeCtx context.Context) error {
+						found, err := msgRepo.UpdateStatusByDeviceMessageID(writeCtx, event.DeviceMessageID, event.Status)
+						if err == nil && !found {
+							early.Put(event)
+						}
+
 						return err
-					}
-					chat := domain.Chat{
-						Key:       msg.ChatKey,
-						Type:      domain.ChatTypeForKey(msg.ChatKey),
-						Title:     title,
-						UpdatedAt: msg.At,
-					}
-					if msg.Direction == domain.MessageDirectionOut {
-						chat.LastSentByMeAt = msg.At
-					}
-
-					return chatRepo.Upsert(writeCtx, chat)
-				})
-			}
-		}
-	}()
-
-	go func() {
-		defer b.Unsubscribe(statusSub, bus.TopicMessageStatus)
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case raw, ok := <-statusSub:
-				if !ok {
-					return
+					})
 				}
-				update, ok := raw.(domain.MessageStatusUpdate)
-				if !ok {
-					continue
-				}
-				copyUpdate := update
-				queue.Enqueue("update_message_status", func(writeCtx context.Context) error {
-					return msgRepo.UpdateStatusByDeviceMessageID(writeCtx, copyUpdate.DeviceMessageID, copyUpdate.Status)
-				})
 			}
 		}
 	}()

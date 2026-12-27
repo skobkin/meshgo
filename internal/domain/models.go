@@ -59,6 +59,13 @@ type ChatMessage struct {
 	StatusReason string
 	At           time.Time
 	MetaJSON     string
+	// ReplacesDeviceMessageID is set on a published new attempt to send a failed
+	// message: the packet ID that one has. It is not stored.
+	ReplacesDeviceMessageID string
+	// FirstDeviceMessageID and FirstMetaJSON are what a message which was sent
+	// again had at first, so that it is shown as the same row. They are not stored.
+	FirstDeviceMessageID string
+	FirstMetaJSON        string
 }
 
 // MessageStatusUpdate updates delivery status by device message id.

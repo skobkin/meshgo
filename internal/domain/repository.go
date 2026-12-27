@@ -42,7 +42,11 @@ type MessageRepository interface {
 	Insert(ctx context.Context, m ChatMessage) (int64, error)
 	DeleteByChat(ctx context.Context, chatKey string) error
 	LoadRecentPerChat(ctx context.Context, limit int) (map[string][]ChatMessage, error)
-	UpdateStatusByDeviceMessageID(ctx context.Context, deviceMessageID string, status MessageStatus) error
+	// UpdateStatusByDeviceMessageID reports whether there is such a message.
+	UpdateStatusByDeviceMessageID(ctx context.Context, deviceMessageID string, status MessageStatus) (bool, error)
+	// ReplaceFailed puts the new attempt m into the row of the failed message
+	// which it names, and reports whether there was one.
+	ReplaceFailed(ctx context.Context, m ChatMessage) (bool, error)
 }
 
 // TracerouteRepository persists traceroute request/response snapshots.

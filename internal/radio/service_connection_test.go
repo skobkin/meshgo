@@ -40,6 +40,8 @@ type fakeNode struct {
 
 	// onPacket is called with every packet written to the node.
 	onPacket func(packet *generated.MeshPacket)
+	// packetErr, if set, fails the write of every packet. It is guarded by mu.
+	packetErr error
 
 	mu         sync.Mutex
 	packets    []*generated.MeshPacket
@@ -102,8 +104,11 @@ func (n *fakeNode) WriteFrame(_ context.Context, payload []byte) error {
 	}
 	if packet := wire.GetPacket(); packet != nil {
 		n.mu.Lock()
-		onPacket := n.onPacket
+		onPacket, packetErr := n.onPacket, n.packetErr
 		n.mu.Unlock()
+		if packetErr != nil {
+			return packetErr
+		}
 		if onPacket != nil {
 			onPacket(packet)
 		}
