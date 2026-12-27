@@ -43,8 +43,8 @@ func (p *connectionStatusPresenter) SetConnection(status busmsg.ConnectionStatus
 	p.Refresh()
 }
 
-// Refresh reads the download status and the local node anew, after either of
-// them may have changed.
+// Refresh reads the download status, the local node and the node's notices anew,
+// after any of them may have changed.
 func (p *connectionStatusPresenter) Refresh() {
 	// Read before the ID, so that a download which proves the node is never newer
 	// than the ID.
@@ -56,12 +56,24 @@ func (p *connectionStatusPresenter) Refresh() {
 		local = localNodeSnapshot(p.dep)
 	}
 
+	var notices, unread int
+	if p.dep.Data.FirmwareNotices != nil {
+		for _, notice := range p.dep.Data.FirmwareNotices.Notices() {
+			notices++
+			if notice.Unread {
+				unread++
+			}
+		}
+	}
+
 	state := describeWindowHeader(windowHeaderInput{
 		Conn:         p.conn,
 		Download:     download,
 		FailedBefore: p.failedBefore,
 		LocalNode:    local,
 		CanRetry:     p.dep.Actions.OnRetryConnection != nil,
+		Notices:      notices,
+		Unread:       unread,
 	})
 	p.header.SetState(state)
 	if title := state.windowTitle(); title != p.window.Title() {

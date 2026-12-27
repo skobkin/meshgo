@@ -38,6 +38,11 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 		CurrentConfig:     rt.CurrentConfig,
 	}
 
+	// A nil collector must stay a nil interface.
+	if rt.Domain.Notices != nil {
+		dep.Data.FirmwareNotices = rt.Domain.Notices
+	}
+
 	dep.Platform = PlatformDependencies{
 		BluetoothEnabled:      bluetoothEnabled,
 		BluetoothScanner:      NewTinyGoBluetoothScanner(),

@@ -33,6 +33,12 @@ const (
 	headerNameMin       float32 = 40
 	headerButtonEnd     float32 = 15
 	headerButtonPadding float32 = 22
+	headerBellSize      float32 = 16
+	headerBellPadding   float32 = 4 // of the bell's area around it
+	headerBellCountGap  float32 = 1
+	headerBellGap       float32 = 6 // between the bell's area and what follows
+
+	headerUnreadMax = 9
 )
 
 // headerWidths are the natural widths of the header's parts; 0 means absent.
@@ -49,6 +55,7 @@ type headerWidths struct {
 	word, name, id float32
 	chevron        bool
 	button         float32 // of the whole button
+	bell           float32 // of the bell's whole area, which is never dropped
 }
 
 type headerSpan struct{ x, w float32 }
@@ -61,6 +68,7 @@ type headerFit struct {
 	stage, bar                        headerSpan
 	shortStage                        bool
 	word, name, id, chevron, button   headerSpan
+	bell                              headerSpan
 	// statusEnd is where the area of the status ends.
 	statusEnd float32
 }
@@ -143,7 +151,21 @@ func headerPartsAt(level int, s float32, w headerWidths) headerParts {
 	return p
 }
 
+// rightWidth is the bell and what follows it.
 func (p headerParts) rightWidth(s, name float32) float32 {
+	width := p.identityWidth(s, name)
+	switch {
+	case p.bell == 0:
+		return width
+	case width == 0:
+		return p.bell + headerEndMargin*s
+	default:
+		return p.bell + headerBellGap*s + width
+	}
+}
+
+// identityWidth is the room of the node or of the button, up to the end.
+func (p headerParts) identityWidth(s, name float32) float32 {
 	if p.button > 0 {
 		return headerButtonEnd*s + p.button
 	}
@@ -227,9 +249,12 @@ func (p headerParts) placeRight(fit *headerFit, width, s, name float32) float32 
 		return width
 	}
 	if p.button > 0 {
-		fit.button = headerSpan{width - right, p.button}
+		fit.button = headerSpan{width - headerButtonEnd*s - p.button, p.button}
+		if p.bell > 0 {
+			fit.bell = headerSpan{width - right, p.bell}
+		}
 
-		return fit.button.x
+		return width - right
 	}
 	x := width - headerEndMargin*s
 	gap := float32(0)
@@ -249,6 +274,14 @@ func (p headerParts) placeRight(fit *headerFit, width, s, name float32) float32 
 	place(&fit.id, p.id)
 	place(&fit.name, name)
 	place(&fit.word, p.word)
+	if p.bell > 0 {
+		if gap == 0 {
+			x = width - headerEndMargin*s
+		} else {
+			x -= headerBellGap * s
+		}
+		fit.bell = headerSpan{x - p.bell, p.bell}
+	}
 
 	return width - right
 }

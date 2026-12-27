@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -28,6 +29,9 @@ type windowHeaderInput struct {
 	// LocalNode is empty while the connected node isn't known for sure.
 	LocalNode meshapp.LocalNodeSnapshot
 	CanRetry  bool
+	// Notices counts the node's notifications, Unread those not seen yet.
+	Notices int
+	Unread  int
 }
 
 // windowHeaderState is what the header shows. It is comparable.
@@ -56,6 +60,10 @@ type windowHeaderState struct {
 	canOpen  bool
 
 	retry bool
+
+	// notices and unread are of the bell, which is shown if there are notices.
+	notices int
+	unread  int
 }
 
 func describeWindowHeader(in windowHeaderInput) windowHeaderState {
@@ -65,6 +73,8 @@ func describeWindowHeader(in windowHeaderInput) windowHeaderState {
 		transport: transportDisplayName(conn.TransportName),
 		target:    flattenLine(conn.Target),
 		fullError: strings.TrimSpace(conn.Err),
+		notices:   in.Notices,
+		unread:    min(in.Unread, headerUnreadMax+1),
 	}
 	show := func(glyph resources.UIIcon, tone fyne.ThemeColorName, text string) {
 		state.glyph, state.tone, state.text = glyph, tone, text
@@ -148,6 +158,31 @@ func (s windowHeaderState) windowTitle() string {
 	}
 
 	return title + " — " + label
+}
+
+// unreadText is the count beside the bell, at most "9+".
+func (s windowHeaderState) unreadText() string {
+	switch {
+	case s.unread == 0:
+		return ""
+	case s.unread > headerUnreadMax:
+		return fmt.Sprintf("%d+", headerUnreadMax)
+	default:
+		return strconv.Itoa(s.unread)
+	}
+}
+
+// noticesText says what is behind the bell.
+func (s windowHeaderState) noticesText() string {
+	text := "1 notice from the node"
+	if s.notices != 1 {
+		text = fmt.Sprintf("%d notices from the node", s.notices)
+	}
+	if unread := s.unreadText(); unread != "" {
+		text += ", " + unread + " unread"
+	}
+
+	return text
 }
 
 // fullText is everything the header knows, untruncated, one fact per line.

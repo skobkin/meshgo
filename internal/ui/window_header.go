@@ -37,6 +37,8 @@ type windowHeaderActions struct {
 	// OpenLocalNode opens the overview of the node; onClose runs when it is closed.
 	OpenLocalNode func(nodeID string, onClose func())
 	Retry         func()
+	// Notices is what the bell opens, or nil.
+	Notices FirmwareNoticeLog
 }
 
 // windowHeader is the row above the tabs which shows a windowHeaderState. Use it
@@ -54,11 +56,13 @@ type windowHeader struct {
 	background, bottom, split, track, fill *canvas.Rectangle
 	glyph                                  *canvas.Image
 	chevron                                [2]*canvas.Line
+	bell                                   *canvas.Image
 
 	stateText, transportText, targetText, stageText *themedText
 	wordText, nameText, idText, retryText           *themedText
+	unreadText                                      *themedText
 
-	statusArea, nodeArea, retryArea *headerArea
+	statusArea, bellArea, nodeArea, retryArea *headerArea
 
 	// animation moves fill over track, only while an endless bar is shown.
 	animation *fyne.Animation
@@ -98,6 +102,8 @@ func newWindowHeader(
 		nameText:      text(widgets.WindowColorText, -1, true),
 		idText:        text(widgets.WindowColorMuted, -2, false),
 		retryText:     text(widgets.WindowColorAccent, -2, true),
+		bell:          &canvas.Image{FillMode: canvas.ImageFillContain},
+		unreadText:    text(widgets.WindowColorWarn, -2, true),
 	}
 	h.targetText.Truncate = true
 	h.stageText.Truncate = true
@@ -109,11 +115,11 @@ func newWindowHeader(
 	h.statusArea = newHeaderArea(func() string {
 		return headerStatusTitle + ": " + strings.ReplaceAll(h.state.fullText(), "\n", ", ") + ". Show details"
 	}, h.showStatus)
-	h.statusArea.hover = h.hoverStatus
-	h.statusArea.moved = func() {
-		h.tooltips.FollowPointer(h.statusArea, h.statusArea.pointerX)
-		h.tooltips.PointerMoved(h.statusArea, func() { h.hoverStatus(true) })
-	}
+	h.withTooltip(h.statusArea, h.statusText)
+	h.bellArea = newHeaderArea(func() string {
+		return "Node notices: " + h.state.noticesText() + ". Show details"
+	}, h.showNotices)
+	h.withTooltip(h.bellArea, h.bellTooltipText)
 	h.nodeArea = newHeaderArea(func() string {
 		return "Open local node " + h.state.nodeName + " " + h.state.nodeID
 	}, h.openNode)
@@ -125,10 +131,11 @@ func newWindowHeader(
 	h.objects = []fyne.CanvasObject{
 		h.background, h.bottom,
 		// The areas come before what is drawn over them. Their order is the focus order.
-		h.statusArea, h.nodeArea, h.retryArea,
+		h.statusArea, h.bellArea, h.nodeArea, h.retryArea,
 		h.glyph, h.split, h.stateText, h.transportText, h.targetText, h.stageText,
 		h.track, h.fill,
 		h.wordText, h.nameText, h.idText, h.chevron[0], h.chevron[1], h.retryText,
+		h.bell, h.unreadText,
 	}
 	h.ExtendBaseWidget(h)
 	h.apply()
@@ -146,7 +153,10 @@ func (h *windowHeader) SetState(state windowHeaderState) {
 	h.layout(h.Size())
 	h.rescueFocus()
 	if h.statusArea.hovered {
-		h.changeStatusTooltip()
+		h.changeTooltip(h.statusArea, h.statusText)
+	}
+	if h.bellArea.hovered {
+		h.changeTooltip(h.bellArea, h.bellTooltipText)
 	}
 }
 
@@ -201,6 +211,14 @@ func (h *windowHeader) apply() {
 	h.stageText.Style.Bold = state.errorLine == ""
 	h.nameText.SetText(state.nodeName)
 	h.idText.SetText(state.nodeID)
+
+	bellColor := widgets.WindowColorMuted
+	if state.unread > 0 {
+		bellColor = widgets.WindowColorWarn
+	}
+	// A new one each time, as the theme may have changed.
+	h.bell.Resource = newNodeGlyph(resources.GlyphBell, bellColor)
+	h.unreadText.SetText(state.unreadText())
 }
 
 // widths measures the parts of the current state.
@@ -244,6 +262,12 @@ func (h *windowHeader) widths(s float32) headerWidths {
 	if h.canRetry() {
 		w.button = measure(h.retryText, connectAgainText) + 2*headerButtonPadding*s
 	}
+	if h.hasBell() {
+		w.bell = (headerBellSize + 2*headerBellPadding) * s
+		if unread := state.unreadText(); unread != "" {
+			w.bell += headerBellCountGap*s + measure(h.unreadText, unread)
+		}
+	}
 
 	return w
 }
@@ -251,6 +275,8 @@ func (h *windowHeader) widths(s float32) headerWidths {
 func (h *windowHeader) canOpen() bool { return h.state.canOpen && h.actions.OpenLocalNode != nil }
 
 func (h *windowHeader) canRetry() bool { return h.state.retry && h.actions.Retry != nil }
+
+func (h *windowHeader) hasBell() bool { return h.state.notices > 0 && h.actions.Notices != nil }
 
 func (h *windowHeader) scale() float32 {
 	return h.Theme().Size(theme.SizeNameText) / theme.DefaultTheme().Size(theme.SizeNameText)
@@ -325,8 +351,26 @@ func (h *windowHeader) layout(size fyne.Size) {
 	place(h.nodeArea, node, inset, row-2*inset)
 	center(h.retryArea, fit.button, headerButtonHeight*s)
 	center(h.retryText, fit.button, headerButtonHeight*s)
+	h.layoutBell(fit.bell, row, s)
 
 	h.layoutBar(fit.bar, row, s)
+}
+
+func (h *windowHeader) layoutBell(span headerSpan, row, s float32) {
+	inset := headerAreaInset * s
+	h.bellArea.Move(fyne.NewPos(span.x, inset))
+	h.bellArea.Resize(fyne.NewSize(span.w, row-2*inset))
+	setVisible(span.w > 0, h.bellArea, h.bell)
+
+	size := headerBellSize * s
+	x := span.x + headerBellPadding*s
+	h.bell.Move(fyne.NewPos(x, (row-size)/2))
+	h.bell.Resize(fyne.NewSquareSize(size))
+	h.bell.Refresh()
+	x += size + headerBellCountGap*s
+	h.unreadText.Move(fyne.NewPos(x, 0))
+	h.unreadText.Resize(fyne.NewSize(max(span.end()-headerBellPadding*s-x, 0), row))
+	setVisible(span.w > 0 && h.unreadText.Text != "", h.unreadText)
 }
 
 func (h *windowHeader) layoutChevron(span headerSpan, row, s float32) {
@@ -406,7 +450,8 @@ func (h *windowHeader) rescueFocus() {
 	}
 	canvas := h.window.Canvas()
 	focused := canvas.Focused()
-	if (focused == h.nodeArea && !h.nodeArea.Visible()) || (focused == h.retryArea && !h.retryArea.Visible()) {
+	area, ok := focused.(*headerArea)
+	if ok && area != h.statusArea && !area.Visible() {
 		canvas.Focus(h.statusArea)
 	}
 }
@@ -429,34 +474,52 @@ func (h *windowHeader) restoreFocus(restore fyne.Focusable) {
 	h.rescueFocus()
 }
 
-func (h *windowHeader) hoverStatus(in bool) {
+// withTooltip shows the text while the pointer is on the area.
+func (h *windowHeader) withTooltip(area *headerArea, text func() string) {
+	area.hover = func(in bool) { h.hover(area, text, in) }
+	area.moved = func() {
+		h.tooltips.FollowPointer(area, area.pointerX)
+		h.tooltips.PointerMoved(area, func() { h.hover(area, text, true) })
+	}
+}
+
+func (h *windowHeader) statusText() string { return h.state.fullText() }
+
+func (h *windowHeader) bellTooltipText() string {
+	if !h.hasBell() {
+		return ""
+	}
+
+	return h.state.noticesText()
+}
+
+func (h *windowHeader) hover(area *headerArea, text func() string, in bool) {
 	if !in {
-		h.tooltips.Hide(h.statusArea)
+		h.tooltips.Hide(area)
 
 		return
 	}
-	if content := h.statusTooltip(); content != nil {
-		h.tooltips.ShowAtPointer(h.statusArea, content, h.statusArea.pointerX)
-		h.tooltips.HideWhenIdle(h.statusArea)
+	if content := h.tooltip(area, text()); content != nil {
+		h.tooltips.ShowAtPointer(area, content, area.pointerX)
+		h.tooltips.HideWhenIdle(area)
 	}
 }
 
-// changeStatusTooltip follows a new state. It never opens the tooltip: the
-// pointer may have left the window.
-func (h *windowHeader) changeStatusTooltip() {
-	if content := h.statusTooltip(); content != nil {
-		h.tooltips.Update(h.statusArea, content)
+// changeTooltip follows a new state. It never opens the tooltip: the pointer may
+// have left the window.
+func (h *windowHeader) changeTooltip(area *headerArea, text func() string) {
+	if content := h.tooltip(area, text()); content != nil {
+		h.tooltips.Update(area, content)
 	}
 }
 
-// statusTooltip is the tooltip of the current state. If there must be none, it
-// hides the open one and returns nil.
-func (h *windowHeader) statusTooltip() fyne.CanvasObject {
-	text := h.state.fullText()
+// tooltip is the tooltip of an area. If there must be none, it hides the open
+// one and returns nil.
+func (h *windowHeader) tooltip(area *headerArea, text string) fyne.CanvasObject {
 	// A state change must not bring the tooltip up behind a dialog.
 	covered := h.window != nil && h.window.Canvas().Overlays().Top() != nil
 	if text == "" || covered {
-		h.tooltips.Hide(h.statusArea)
+		h.tooltips.Hide(area)
 
 		return nil
 	}

@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+	"maps"
 	"strings"
 	"testing"
 
@@ -13,86 +15,106 @@ func headerTextWidth(text string, size float32, bold bool) float32 {
 	return fyne.MeasureText(text, size, fyne.TextStyle{Bold: bold}).Width
 }
 
-func headerFitCases() map[string]headerWidths {
+// headerFitCases are measured at the given text scale.
+func headerFitCases(s float32) map[string]headerWidths {
+	width := func(text string, size float32, bold bool) float32 {
+		return headerTextWidth(text, size*s, bold)
+	}
 	longName := strings.Repeat("Жужелица 🛰️ 漢字 ", 12)
 	longTarget := "/dev/serial/by-id/" + strings.Repeat("usb-Очень-длинный-Ω-", 10)
 	longError := strings.Repeat("open port: доступ запрещён 🚫 ", 10)
 	base := func(state string) headerWidths {
 		return headerWidths{
-			state: headerTextWidth(state, 13, true), transport: headerTextWidth("Bluetooth LE", 13, false),
-			target: headerTextWidth(longTarget, 13, false), dot: headerTextWidth("· ", 13, false),
+			state: width(state, 13, true), transport: width("Bluetooth LE", 13, false),
+			target: width(longTarget, 13, false), dot: width("· ", 13, false),
 		}
 	}
 	identity := func(w headerWidths) headerWidths {
-		w.word, w.id, w.chevron = headerTextWidth("Local", 12, false), headerTextWidth("!d4c15d14", 12, false), true
-		w.name = headerTextWidth(longName, 13, true)
+		w.word, w.id, w.chevron = width("Local", 12, false), width("!d4c15d14", 12, false), true
+		w.name = width(longName, 13, true)
 
 		return w
 	}
 	counts := identity(base("Connected"))
-	counts.stage = headerTextWidth(headerCountsTemplate, 13, true)
-	counts.shortStage = headerTextWidth(headerShortCountsTemplate, 13, true)
+	counts.stage = width(headerCountsTemplate, 13, true)
+	counts.shortStage = width(headerShortCountsTemplate, 13, true)
 	counts.bar = true
 	retry := identity(base("Connected"))
-	retry.stage = headerTextWidth("Channels not ready · Retrying soon…", 13, true)
-	retry.shortStage = headerTextWidth("Retrying soon…", 13, true)
+	retry.stage = width("Channels not ready · Retrying soon…", 13, true)
+	retry.shortStage = width("Retrying soon…", 13, true)
 	failing := base("Reconnecting")
-	failing.stage = min(headerTextWidth(longError, 13, false), headerColumn-headerColumnGap)
-	failing.shortStage = min(failing.stage, headerErrorMin)
+	failing.stage = min(width(longError, 13, false), (headerColumn-headerColumnGap)*s)
+	failing.shortStage = min(failing.stage, headerErrorMin*s)
 	first := base("Connecting")
 	first.bar = true
 	paused := base("Connection failed")
-	paused.button = headerTextWidth("Connect again", 12, true) + 2*headerButtonPadding
+	paused.button = width("Connect again", 12, true) + 2*headerButtonPadding*s
 
-	return map[string]headerWidths{
+	cases := map[string]headerWidths{
 		"ready": identity(base("Connected")), "counts": counts, "retry": retry,
 		"error": failing, "first attempt": first, "paused": paused,
 		"short names": {
-			state: headerTextWidth("Connected", 13, true), target: headerTextWidth("a", 13, false),
-			word: 31, name: 26, id: 58, chevron: true,
+			state: width("Connected", 13, true), target: width("a", 13, false),
+			word: 31 * s, name: 26 * s, id: 58 * s, chevron: true,
 		},
 	}
+	// Each of them with the widest bell too.
+	bell := (headerBellSize+2*headerBellPadding+headerBellCountGap)*s + width("9+", 11, true)
+	for name, widths := range maps.Clone(cases) {
+		widths.bell = bell
+		cases[name+" with bell"] = widths
+	}
+
+	return cases
 }
 
 func TestFitWindowHeaderNeverOverlaps(t *testing.T) {
 	app := fynetest.NewApp()
 	t.Cleanup(app.Quit)
 
-	for name, widths := range headerFitCases() {
-		t.Run(name, func(t *testing.T) {
-			for width := headerMinWidth; width <= 1600; width++ {
-				fit := fitWindowHeader(width, 1, widths)
-				spans := []headerSpan{
-					fit.state, fit.divider, fit.transport, fit.target, fit.stage, fit.bar,
-					fit.word, fit.name, fit.id, fit.chevron, fit.button,
-				}
-				end := float32(0)
-				for i, span := range spans {
-					if span.w <= 0 {
-						continue
+	for _, s := range []float32{1, 1.5} {
+		for name, widths := range headerFitCases(s) {
+			t.Run(fmt.Sprintf("%s at %v", name, s), func(t *testing.T) {
+				for width := headerMinWidth * s; width <= 1600*s; width++ {
+					fit := fitWindowHeader(width, s, widths)
+					spans := []headerSpan{
+						fit.state, fit.divider, fit.transport, fit.target, fit.stage, fit.bar,
+						fit.bell, fit.word, fit.name, fit.id, fit.chevron, fit.button,
 					}
-					if span.x < end-0.01 || span.end() > width+0.01 {
-						t.Fatalf("width %v: span %d %+v overlaps the one ending at %v: %+v", width, i, span, end, fit)
+					end := float32(0)
+					for i, span := range spans {
+						if span.w <= 0 {
+							continue
+						}
+						if span.x < end-0.01 || span.end() > width+0.01 {
+							t.Fatalf("width %v: span %d %+v overlaps the one ending at %v: %+v", width, i, span, end, fit)
+						}
+						end = span.end()
 					}
-					end = span.end()
-				}
-				if fit.state.w != widths.state {
-					t.Fatalf("width %v: the state is not shown whole: %+v", width, fit)
-				}
-				if widths.button > 0 && fit.button.w != widths.button {
-					t.Fatalf("width %v: the button is not shown whole: %+v", width, fit)
-				}
-				if widths.stage > 0 {
-					need := widths.stage
-					if fit.shortStage {
-						need = widths.shortStage
+					if fit.state.w != widths.state {
+						t.Fatalf("width %v: the state is not shown whole: %+v", width, fit)
 					}
-					if fit.stage.w < need-0.01 {
-						t.Fatalf("width %v: the stage needs %v: %+v", width, need, fit)
+					if fit.bell.w != widths.bell {
+						t.Fatalf("width %v: the bell is not shown whole: %+v", width, fit)
+					}
+					if widths.bell > 0 && fit.statusEnd > fit.bell.x {
+						t.Fatalf("width %v: the status reaches under the bell: %+v", width, fit)
+					}
+					if widths.button > 0 && fit.button.w != widths.button {
+						t.Fatalf("width %v: the button is not shown whole: %+v", width, fit)
+					}
+					if widths.stage > 0 {
+						need := widths.stage
+						if fit.shortStage {
+							need = widths.shortStage
+						}
+						if fit.stage.w < need-0.01 {
+							t.Fatalf("width %v: the stage needs %v: %+v", width, need, fit)
+						}
 					}
 				}
-			}
-		})
+			})
+		}
 	}
 }
 
@@ -100,7 +122,7 @@ func TestFitWindowHeaderGivesUpInOrder(t *testing.T) {
 	app := fynetest.NewApp()
 	t.Cleanup(app.Quit)
 
-	widths := headerFitCases()["counts"]
+	widths := headerFitCases(1)["counts"]
 	// The levels at which each part is gone, from wide to narrow.
 	gone := func(fit headerFit) []bool {
 		return []bool{fit.id.w == 0, fit.word.w == 0, fit.shortStage, fit.bar.w == 0}

@@ -121,6 +121,20 @@ type DataDependencies struct {
 	// CurrentNodeIdentity changes when another node is connected. It is nil
 	// without a tracker and announced like the capabilities.
 	CurrentNodeIdentity func() uint64
+	// FirmwareNotices is nil without a collector. bus.TopicFirmwareNotices tells
+	// when to read it again.
+	FirmwareNotices FirmwareNoticeLog
+}
+
+// FirmwareNoticeLog keeps the notifications of the connected node.
+type FirmwareNoticeLog interface {
+	// Notices returns them, the newest first.
+	Notices() []app.FirmwareNotice
+	// MarkRead marks what has arrived up to the given Seq, and Clear drops the
+	// entries which were there then, also those which have repeated since. A
+	// repeated duty cycle warning is marked like them.
+	MarkRead(upTo uint64)
+	Clear(upTo uint64)
 }
 
 // ActionDependencies contains user-triggered operations invoked from UI.

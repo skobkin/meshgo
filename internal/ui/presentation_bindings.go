@@ -2,11 +2,13 @@ package ui
 
 import (
 	"sync"
+	"sync/atomic"
 
 	"fyne.io/fyne/v2"
 
 	updates "github.com/skobkin/go4updates"
 
+	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
 
@@ -108,6 +110,13 @@ func bindPresentationListeners(
 			callbackGate.Do(refreshDownloadStatus)
 		},
 	)
+	stopNotices := func() {}
+	if dep.Data.Bus != nil && dep.Data.FirmwareNotices != nil {
+		var stopped atomic.Bool
+		stopNotices = drainTopic(dep.Data.Bus, bus.TopicFirmwareNotices, &stopped, func(any) {
+			callbackGate.Do(refreshPresenter)
+		})
+	}
 	// Read only now that the listeners are subscribed, so no change is missed.
 	if status, ok := currentConnStatus(dep); ok {
 		setStatus(status)
@@ -129,6 +138,7 @@ func bindPresentationListeners(
 	return func() {
 			callbackGate.Stop()
 			stopUIListeners()
+			stopNotices()
 			if connStatusPresenter != nil {
 				connStatusPresenter.stop()
 			}
