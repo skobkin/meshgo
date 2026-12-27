@@ -10,6 +10,7 @@ func buildWindowsCommandLine(executable string, args []string) string {
 	for _, arg := range args {
 		fields = append(fields, quoteWindowsCommandLineArg(arg))
 	}
+
 	return strings.Join(fields, " ")
 }
 
@@ -46,5 +47,6 @@ func quoteWindowsCommandLineArg(arg string) string {
 		b.WriteByte('\\')
 	}
 	b.WriteByte('"')
+
 	return b.String()
 }

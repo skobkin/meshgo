@@ -6,6 +6,7 @@
 - `internal/app`: runtime wiring, app constants, path resolution.
 - `internal/ui`: tabs, widgets, and UI behavior tests.
 - `internal/radio`, `internal/transport`, `internal/connectors`: protocol decode, transport, and bus topics.
+- `internal/bluez`: BlueZ (D-Bus) Bluetooth client for Linux.
 - `internal/domain`: in-memory stores/models and sync orchestration.
 - `internal/persistence`: SQLite schema, migrations, repositories, writer queue.
 - `internal/resources`: embedded icons.
@@ -62,11 +63,14 @@
   - `go fmt ./...` (and ensure changed files are formatted)
   - `CGO_ENABLED=0 go vet -tags ci ./...`
   - `CGO_ENABLED=0 go vet -tags ci,no_selfupdate ./...`
+  - `GOOS=windows CGO_ENABLED=0 go vet -tags ci ./...`
   - `CGO_ENABLED=0 golangci-lint run --build-tags ci ./...`
   - `CGO_ENABLED=0 golangci-lint run --build-tags ci,no_selfupdate ./...`
+  - `GOOS=windows CGO_ENABLED=0 golangci-lint run --build-tags ci ./...`
   - `CGO_ENABLED=0 go test -tags ci ./...`
   - `CGO_ENABLED=0 go test -tags ci,no_selfupdate ./internal/ui/...`
   - `go build ./...` (with CGO and without the `ci` tag, to compile the real GUI driver)
+- The `GOOS=windows` commands matter: the other checks skip Windows files, and nothing else compiles them before a release.
 - Fyne's `ci` build tag replaces its OpenGL driver with the software one, so these checks need no C compiler or graphics headers. `CGO_ENABLED=0` fails without the tag. `go test -race` needs CGO, so run it without `CGO_ENABLED=0`.
 - If `PLAN.md` exists in the repository root and is relevant to the current task, update implementation progress there before finishing:
   - Mark completed items by checking relevant task checkboxes.

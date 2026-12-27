@@ -25,12 +25,13 @@ func (windowsAutostartManager) Sync(cfg AutostartConfig) error {
 	if err != nil {
 		return fmt.Errorf("open autostart registry key: %w", err)
 	}
-	defer key.Close()
+	defer func() { _ = key.Close() }()
 
 	if !cfg.Enabled {
 		if err := key.DeleteValue(autostartEntryName); err != nil && !isWindowsValueNotFound(err) {
 			return fmt.Errorf("remove autostart registry value: %w", err)
 		}
+
 		return nil
 	}
 
@@ -41,6 +42,7 @@ func (windowsAutostartManager) Sync(cfg AutostartConfig) error {
 	if err := key.SetStringValue(autostartEntryName, buildWindowsCommandLine(executable, args)); err != nil {
 		return fmt.Errorf("set autostart registry value: %w", err)
 	}
+
 	return nil
 }
 
