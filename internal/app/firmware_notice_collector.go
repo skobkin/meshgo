@@ -69,8 +69,9 @@ type FirmwareNoticeCollector struct {
 	node uint64
 	// dutyReadAt is when the user has last seen the duty cycle warning.
 	dutyReadAt time.Time
-	// alerts wait to be published.
-	alerts []firmwareAlert
+	// alerts wait to be published, which begins once released is set.
+	alerts   []firmwareAlert
+	released bool
 }
 
 func NewFirmwareNoticeCollector() *FirmwareNoticeCollector {
@@ -171,10 +172,25 @@ func (c *FirmwareNoticeCollector) Start(ctx context.Context, messageBus bus.Mess
 	}()
 }
 
+// ReleaseAlerts lets the alerts out. The radio starts before the notification
+// service, so call it once that one has subscribed. Until then they are kept.
+func (c *FirmwareNoticeCollector) ReleaseAlerts() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.released = true
+	if len(c.alerts) > 0 {
+		c.announce()
+	}
+}
+
 func (c *FirmwareNoticeCollector) takeAlerts() []firmwareAlert {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if !c.released {
+		return nil
+	}
 	alerts := c.alerts
 	c.alerts = nil
 
@@ -266,7 +282,10 @@ func (c *FirmwareNoticeCollector) add(notice FirmwareNotice) {
 	}
 	c.notices = trimNotices(append(c.notices, notice))
 	if notice.kind != firmwareNoticeOther {
-		c.alerts = append(c.alerts, firmwareAlert{node: c.node, key: notice.key, text: notice.Text})
+		alert := firmwareAlert{node: c.node, key: notice.key, text: notice.Text}
+		// The duty cycle warning can come many times before the release.
+		c.alerts = slices.DeleteFunc(c.alerts, func(a firmwareAlert) bool { return a.node == alert.node && a.key == alert.key })
+		c.alerts = append(c.alerts, alert)
 	}
 	c.announce()
 }

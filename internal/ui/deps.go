@@ -135,6 +135,8 @@ type FirmwareNoticeLog interface {
 	// repeated duty cycle warning is marked like them.
 	MarkRead(upTo uint64)
 	Clear(upTo uint64)
+	// ReleaseAlerts tells that system notifications can be shown from now on.
+	ReleaseAlerts()
 }
 
 // ActionDependencies contains user-triggered operations invoked from UI.

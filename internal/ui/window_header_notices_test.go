@@ -64,6 +64,8 @@ func (l *fakeNoticeLog) repeat(seq, next uint64) {
 	l.madeAt = map[uint64]uint64{next: seq}
 }
 
+func (l *fakeNoticeLog) ReleaseAlerts() {}
+
 func (l *fakeNoticeLog) MarkRead(upTo uint64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -363,6 +363,7 @@ func TestNotificationServiceNodeWarnings(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	service.now = func() time.Time { return now }
 	collector := newIdentifiedCollector()
+	collector.ReleaseAlerts()
 
 	duty := func(minutes int) busmsg.ClientNotification {
 		return warning(fmt.Sprintf("Duty cycle limit exceeded. You can send again in %d mins", minutes))
@@ -425,6 +426,7 @@ func TestOldFirmwareKeyWarningsReachTheSystem(t *testing.T) {
 	service.Start(t.Context())
 	collector := NewFirmwareNoticeCollector()
 	collector.Start(t.Context(), messageBus)
+	collector.ReleaseAlerts()
 	codec, err := radio.NewMeshtasticCodec()
 	if err != nil {
 		t.Fatalf("codec: %v", err)
@@ -455,5 +457,34 @@ func TestOldFirmwareKeyWarningsReachTheSystem(t *testing.T) {
 		if got := sender.waitForCount(t, i+1)[i]; got.Content != text {
 			t.Fatalf("notification: %+v", got)
 		}
+	}
+}
+
+// The radio runs before the notification service does.
+func TestNodeWarningsWaitForTheNotificationService(t *testing.T) {
+	cfg := config.Default()
+	foreground := false
+	service, messageBus, sender := newAlertTestService(t, &cfg, &foreground)
+	changes := messageBus.Subscribe(bus.TopicFirmwareNotices)
+	collector := NewFirmwareNoticeCollector()
+	collector.Start(t.Context(), messageBus)
+	messageBus.Publish(bus.TopicRadioFrom, nodeFrame(1, "one"))
+	key := busmsg.ClientNotification{
+		Level: generated.LogRecord_WARNING, Type: generated.ClientNotification_DUPLICATED_PUBLIC_KEY, Message: "duplicate",
+	}
+	for range 2 {
+		messageBus.Publish(bus.TopicRadioFrom, radio.DecodedFrame{ClientNotification: &key})
+		// The alert would have gone out before this.
+		<-changes
+	}
+	if got := len(collector.Notices()); got != 1 {
+		t.Fatalf("expected one notice, got %d", got)
+	}
+
+	service.Start(t.Context())
+	collector.ReleaseAlerts()
+
+	if got := sender.waitForCount(t, 1); len(got) != 1 || got[0].Content != "duplicate" {
+		t.Fatalf("notifications: %+v", got)
 	}
 }

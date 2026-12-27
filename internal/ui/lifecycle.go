@@ -32,6 +32,10 @@ func startNotificationService(dep RuntimeDependencies, fyApp fyne.App, startHidd
 		slog.With("component", "ui.notifications"),
 	)
 	notificationService.Start(notificationsCtx)
+	// The radio runs already, so warnings of the node may be waiting.
+	if dep.Data.FirmwareNotices != nil {
+		dep.Data.FirmwareNotices.ReleaseAlerts()
+	}
 
 	return stopNotifications
 }
