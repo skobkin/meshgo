@@ -111,3 +111,75 @@ func TestSanitizeNodeCoreUpdate_PreservesFavoriteFromSnapshot(t *testing.T) {
 		t.Fatalf("expected snapshot favorite to be preserved, got %v", got.Core.IsFavorite)
 	}
 }
+
+// A node which signed once stays so: a node of older firmware knows nothing
+// about it.
+func TestNodeStoreUpsert_KeepsSignedFlag(t *testing.T) {
+	yes, no := true, false
+	for name, later := range map[string]*bool{"unknown": nil, "false": &no} {
+		store := NewNodeStore()
+		store.Upsert(Node{NodeID: "!11111111", HasXeddsaSigned: &yes})
+		store.Upsert(Node{NodeID: "!11111111", HasXeddsaSigned: later})
+
+		node, _ := store.Get("!11111111")
+		if node.HasXeddsaSigned == nil || !*node.HasXeddsaSigned {
+			t.Errorf("%s: flag lost: %v", name, node.HasXeddsaSigned)
+		}
+	}
+
+	if got := nodeFromCore(NodeCore{NodeID: "!11111111", HasXeddsaSigned: &yes}); got.HasXeddsaSigned == nil {
+		t.Error("flag lost when loading")
+	}
+}
+
+// The flag vouches for the node's key, so it goes when the key changes.
+func TestNodeStoreUpsert_SignedFlagFollowsPublicKey(t *testing.T) {
+	yes, no := true, false
+	for name, c := range map[string]struct {
+		key    []byte
+		signed *bool
+		want   bool
+	}{
+		"same key":              {[]byte("old"), nil, true},
+		"no key":                {nil, nil, true},
+		"other key":             {[]byte("new"), nil, false},
+		"other key, false":      {[]byte("new"), &no, false},
+		"other key with signed": {[]byte("new"), &yes, true},
+	} {
+		store := NewNodeStore()
+		store.Upsert(Node{NodeID: "!11111111", PublicKey: []byte("old"), HasXeddsaSigned: &yes})
+		store.Upsert(Node{NodeID: "!11111111", PublicKey: c.key, HasXeddsaSigned: c.signed})
+
+		node, _ := store.Get("!11111111")
+		got := node.HasXeddsaSigned
+		if c.want && (got == nil || !*got) || !c.want && got != nil {
+			t.Errorf("%s: flag %v", name, got)
+		}
+	}
+}
+
+// A signed packet tells about a known node only: it is no reason to list a node
+// of which nothing else is known.
+func TestNodeStoreSignedPacketUpdate(t *testing.T) {
+	yes := true
+	store := NewNodeStore()
+	heard := time.Now().Add(-time.Hour)
+	store.Upsert(Node{NodeID: "!11111111", LongName: "Alpha", LastHeardAt: heard, UpdatedAt: heard})
+	update := func(nodeID string) NodeCoreUpdate {
+		return NodeCoreUpdate{
+			Core: NodeCore{NodeID: nodeID, HasXeddsaSigned: &yes, UpdatedAt: time.Now()},
+			Type: NodeUpdateTypeSignedPacket,
+		}
+	}
+
+	store.applyCoreUpdate(update("!11111111"))
+	store.applyCoreUpdate(update("!22222222"))
+
+	node, _ := store.Get("!11111111")
+	if node.HasXeddsaSigned == nil || !*node.HasXeddsaSigned || node.LongName != "Alpha" || !node.LastHeardAt.Equal(heard) {
+		t.Errorf("unexpected node: %+v", node)
+	}
+	if _, ok := store.Get("!22222222"); ok {
+		t.Error("an unknown node was added")
+	}
+}

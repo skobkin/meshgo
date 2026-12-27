@@ -413,8 +413,12 @@ func TestOpenMigratesV14ThenReconcilesExistingHistory(t *testing.T) {
 	old := channelFixture{t: t, db: db, repo: NewChannelRepo(db)}
 	old.incoming("channel:0", "a")
 	old.incoming("channel:1", "b")
-	// Version 15 only adds this table.
-	for _, stmt := range []string{`DROP TABLE known_channels`, `PRAGMA user_version = 14`} {
+	// Undo everything which came after version 14.
+	for _, stmt := range []string{
+		`DROP TABLE known_channels`,
+		`ALTER TABLE nodes DROP COLUMN has_xeddsa_signed`,
+		`PRAGMA user_version = 14`,
+	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("downgrade: %v", err)
 		}

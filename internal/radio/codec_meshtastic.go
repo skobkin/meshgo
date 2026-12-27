@@ -401,6 +401,9 @@ func decodePacket(packet *generated.MeshPacket, now time.Time, localNode uint32,
 		positionAt = time.Time{}
 	}
 
+	// Deferred, because it adds to what the port's decoding leaves.
+	defer markSignedSender(packet, localNode, now, out)
+
 	switch decoded.GetPortnum() {
 	case generated.PortNum_TEXT_MESSAGE_APP, generated.PortNum_TEXT_MESSAGE_COMPRESSED_APP, generated.PortNum_DETECTION_SENSOR_APP, generated.PortNum_ALERT_APP:
 		text := strings.TrimSpace(string(decoded.GetPayload()))
@@ -463,6 +466,25 @@ func decodePacket(packet *generated.MeshPacket, now time.Time, localNode uint32,
 	}
 }
 
+// markSignedSender records that the firmware has just verified a signature of
+// the sender. A replay is not such a moment, and the local node usually has no
+// verdict about itself.
+func markSignedSender(packet *generated.MeshPacket, localNode uint32, now time.Time, out *DecodedFrame) {
+	from := packet.GetFrom()
+	if !packet.GetXeddsaSigned() || from == 0 || from == localNode || isReplayShaped(packet, localNode) {
+		return
+	}
+	signed := true
+	if out.NodeCoreUpdate == nil {
+		out.NodeCoreUpdate = &domain.NodeCoreUpdate{
+			Core:       domain.NodeCore{NodeID: formatNodeNum(from), UpdatedAt: now},
+			FromPacket: true,
+			Type:       domain.NodeUpdateTypeSignedPacket,
+		}
+	}
+	out.NodeCoreUpdate.Core.HasXeddsaSigned = &signed
+}
+
 func assignSplitNodeUpdates(out *DecodedFrame, update domain.NodeUpdate) {
 	if out == nil {
 		return
@@ -496,6 +518,7 @@ func splitNodeCoreUpdate(update domain.NodeUpdate) (domain.NodeCoreUpdate, bool)
 			Role:            node.Role,
 			IsFavorite:      node.IsFavorite,
 			IsUnmessageable: node.IsUnmessageable,
+			HasXeddsaSigned: node.HasXeddsaSigned,
 			LastHeardAt:     node.LastHeardAt,
 			RSSI:            node.RSSI,
 			SNR:             node.SNR,
@@ -751,6 +774,11 @@ func decodeNodeInfo(nodeInfo *generated.NodeInfo, local bool, now time.Time) dom
 	if user != nil && user.IsUnmessagable != nil {
 		v := user.GetIsUnmessagable()
 		node.IsUnmessageable = &v
+	}
+	// False is also what firmware too old to check sends, so it says nothing.
+	if nodeInfo.GetHasXeddsaSigned() {
+		signed := true
+		node.HasXeddsaSigned = &signed
 	}
 	applyPositionCoordinates(&node, nodeInfo.GetPosition())
 	if node.PositionUpdatedAt.IsZero() {
@@ -1249,6 +1277,10 @@ func packetMetaJSON(port generated.PortNum, packet *generated.MeshPacket) string
 	}
 	if packet.GetViaMqtt() {
 		meta["via_mqtt"] = true
+	}
+	// The firmware sets this only after its own check, and clears it otherwise.
+	if packet.GetXeddsaSigned() {
+		meta["xeddsa_signed"] = true
 	}
 	if decoded := packet.GetDecoded(); decoded != nil {
 		if replyID := decoded.GetReplyId(); replyID != 0 {

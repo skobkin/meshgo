@@ -446,6 +446,7 @@ func domainMergeNodesForDebug(coreItems []domain.NodeCore, positionItems []domai
 			FirmwareVersion: core.FirmwareVersion,
 			Role:            core.Role,
 			IsUnmessageable: core.IsUnmessageable,
+			HasXeddsaSigned: core.HasXeddsaSigned,
 			LastHeardAt:     core.LastHeardAt,
 			RSSI:            core.RSSI,
 			SNR:             core.SNR,

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/skobkin/meshgo/internal/domain"
 	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
@@ -1420,5 +1421,123 @@ func TestMeshtasticCodecDecodesNodeNumberAndClientNotification(t *testing.T) {
 	}
 	if frame.DownloadFrame {
 		t.Fatal("a notification is not a part of a download")
+	}
+}
+
+// Only the firmware's own flags count. It never tells "not signed" apart from
+// "too old to know", so only true is passed on.
+func TestMeshtasticCodec_DecodeFromRadioNodeInfoSigned(t *testing.T) {
+	codec := mustNewMeshtasticCodec(t)
+	for _, signed := range []bool{true, false} {
+		raw, err := proto.Marshal(&generated.FromRadio{PayloadVariant: &generated.FromRadio_NodeInfo{
+			NodeInfo: &generated.NodeInfo{Num: 0x1234abcd, HasXeddsaSigned: signed},
+		}})
+		if err != nil {
+			t.Fatalf("marshal fromradio: %v", err)
+		}
+		frame, err := codec.DecodeFromRadio(raw)
+		if err != nil || frame.NodeCoreUpdate == nil {
+			t.Fatalf("decode node info: %v", err)
+		}
+		got := frame.NodeCoreUpdate.Core.HasXeddsaSigned
+		if signed && (got == nil || !*got) || !signed && got != nil {
+			t.Fatalf("signed %v: unexpected flag %v", signed, got)
+		}
+	}
+}
+
+func TestPacketMetaJSON_Signed(t *testing.T) {
+	for name, c := range map[string]struct {
+		packet *generated.MeshPacket
+		want   bool
+	}{
+		"checked by the firmware": {&generated.MeshPacket{XeddsaSigned: true}, true},
+		"not checked":             {&generated.MeshPacket{}, false},
+		// A signature which nothing has verified proves nothing.
+		"signature only": {&generated.MeshPacket{PayloadVariant: &generated.MeshPacket_Decoded{
+			Decoded: &generated.Data{XeddsaSignature: []byte("signature")},
+		}}, false},
+	} {
+		var meta map[string]any
+		if err := json.Unmarshal([]byte(packetMetaJSON(generated.PortNum_TEXT_MESSAGE_APP, c.packet)), &meta); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got, ok := meta["xeddsa_signed"]; ok != c.want || c.want && got != true {
+			t.Errorf("%s: xeddsa_signed %v", name, got)
+		}
+	}
+}
+
+// A live packet which the firmware verified tells that its sender signs.
+func TestMeshtasticCodec_DecodeFromRadioSignedPacketMarksSender(t *testing.T) {
+	const local, sender = 0x11111111, 0x1234abcd
+	codec := mustNewMeshtasticCodec(t)
+	decode := func(packet *generated.MeshPacket) DecodedFrame {
+		t.Helper()
+		raw, err := proto.Marshal(&generated.FromRadio{PayloadVariant: &generated.FromRadio_Packet{Packet: packet}})
+		if err != nil {
+			t.Fatalf("marshal fromradio: %v", err)
+		}
+		frame, err := codec.DecodeFromRadio(raw)
+		if err != nil {
+			t.Fatalf("decode packet: %v", err)
+		}
+
+		return frame
+	}
+	myInfo, err := proto.Marshal(&generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{
+		MyInfo: &generated.MyNodeInfo{MyNodeNum: local},
+	}})
+	if err != nil {
+		t.Fatalf("marshal my info: %v", err)
+	}
+	if _, err := codec.DecodeFromRadio(myInfo); err != nil {
+		t.Fatalf("decode my info: %v", err)
+	}
+	user, err := proto.Marshal(&generated.User{LongName: "Alpha"})
+	if err != nil {
+		t.Fatalf("marshal user: %v", err)
+	}
+	packet := func(from uint32, port generated.PortNum, payload []byte, signed bool) *generated.MeshPacket {
+		return &generated.MeshPacket{
+			From: from, To: broadcastNodeNum, Id: 7, XeddsaSigned: signed,
+			PayloadVariant: &generated.MeshPacket_Decoded{Decoded: &generated.Data{Portnum: port, Payload: payload}},
+		}
+	}
+
+	text := decode(packet(sender, generated.PortNum_TEXT_MESSAGE_APP, []byte("hi"), true))
+	if text.TextMessage == nil || text.NodeCoreUpdate == nil {
+		t.Fatalf("signed text: message %v, node %v", text.TextMessage, text.NodeCoreUpdate)
+	}
+	core := text.NodeCoreUpdate.Core
+	if core.HasXeddsaSigned == nil || !*core.HasXeddsaSigned || core.UpdatedAt.IsZero() {
+		t.Fatalf("signed text: unexpected node %+v", core)
+	}
+	// Nothing else of the node is touched.
+	core.HasXeddsaSigned, core.UpdatedAt = nil, time.Time{}
+	if !reflect.DeepEqual(core, domain.NodeCore{NodeID: "!1234abcd"}) ||
+		text.NodeCoreUpdate.Type != domain.NodeUpdateTypeSignedPacket {
+		t.Fatalf("signed text: more than the flag: %q %+v", text.NodeCoreUpdate.Type, core)
+	}
+
+	info := decode(packet(sender, generated.PortNum_NODEINFO_APP, user, true))
+	if info.NodeCoreUpdate == nil || info.NodeCoreUpdate.Type != domain.NodeUpdateTypeNodeInfoPacket ||
+		info.NodeCoreUpdate.Core.LongName != "Alpha" || info.NodeCoreUpdate.Core.HasXeddsaSigned == nil {
+		t.Fatalf("signed node info: %+v", info.NodeCoreUpdate)
+	}
+
+	replayed := packet(sender, generated.PortNum_NODEINFO_APP, user, true)
+	replayed.TransportMechanism = generated.MeshPacket_TRANSPORT_LORA
+	for name, p := range map[string]*generated.MeshPacket{
+		"local text":         packet(local, generated.PortNum_TEXT_MESSAGE_APP, []byte("hi"), true),
+		"local node info":    packet(local, generated.PortNum_NODEINFO_APP, user, true),
+		"unsigned text":      packet(sender, generated.PortNum_TEXT_MESSAGE_APP, []byte("hi"), false),
+		"unsigned node info": packet(sender, generated.PortNum_NODEINFO_APP, user, false),
+		"replayed node info": replayed,
+		"no sender":          packet(0, generated.PortNum_TEXT_MESSAGE_APP, []byte("hi"), true),
+	} {
+		if got := decode(p).NodeCoreUpdate; got != nil && got.Core.HasXeddsaSigned != nil {
+			t.Errorf("%s: unexpected flag on %+v", name, got.Core)
+		}
 	}
 }

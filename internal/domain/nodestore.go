@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"bytes"
 	"context"
 	"sort"
 	"sync"
@@ -53,7 +54,7 @@ func (s *NodeStore) Start(ctx context.Context, b bus.MessageBus) {
 				if !ok {
 					continue
 				}
-				s.Upsert(nodeFromCore(sanitizeNodeCoreUpdate(update).Core))
+				s.applyCoreUpdate(update)
 			case msg, ok := <-positionSub:
 				if !ok {
 					return
@@ -75,6 +76,34 @@ func (s *NodeStore) Start(ctx context.Context, b bus.MessageBus) {
 			}
 		}
 	}()
+}
+
+func (s *NodeStore) applyCoreUpdate(update NodeCoreUpdate) {
+	if update.Type == NodeUpdateTypeSignedPacket {
+		s.markSigned(update.Core)
+
+		return
+	}
+	s.Upsert(nodeFromCore(sanitizeNodeCoreUpdate(update).Core))
+}
+
+// markSigned changes a known node only, and only once: every signed packet
+// brings such an update.
+func (s *NodeStore) markSigned(core NodeCore) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	node, ok := s.nodes[core.NodeID]
+	if !ok || core.HasXeddsaSigned == nil || !*core.HasXeddsaSigned ||
+		(node.HasXeddsaSigned != nil && *node.HasXeddsaSigned) {
+		return
+	}
+	node.HasXeddsaSigned = core.HasXeddsaSigned
+	if core.UpdatedAt.After(node.UpdatedAt) {
+		node.UpdatedAt = core.UpdatedAt
+	}
+	s.nodes[core.NodeID] = node
+	s.notify()
 }
 
 func sanitizeNodeCoreUpdate(update NodeCoreUpdate) NodeCoreUpdate {
@@ -100,6 +129,9 @@ func (s *NodeStore) Upsert(node Node) {
 		if node.ShortName == "" {
 			node.ShortName = existing.ShortName
 		}
+		// Asked before the known key is filled in below.
+		keyChanged := len(node.PublicKey) > 0 && len(existing.PublicKey) > 0 &&
+			!bytes.Equal(node.PublicKey, existing.PublicKey)
 		if len(node.PublicKey) == 0 {
 			node.PublicKey = cloneNodePublicKey(existing.PublicKey)
 		}
@@ -183,6 +215,14 @@ func (s *NodeStore) Upsert(node Node) {
 		}
 		if node.IsUnmessageable == nil {
 			node.IsUnmessageable = existing.IsUnmessageable
+		}
+		// Once seen, a signature stays seen for as long as the key does: it
+		// says nothing about another key.
+		if node.HasXeddsaSigned == nil || !*node.HasXeddsaSigned {
+			node.HasXeddsaSigned = existing.HasXeddsaSigned
+			if keyChanged {
+				node.HasXeddsaSigned = nil
+			}
 		}
 		if node.RSSI == nil {
 			node.RSSI = existing.RSSI

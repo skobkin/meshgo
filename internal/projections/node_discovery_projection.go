@@ -173,6 +173,7 @@ func (p *NodeDiscoveryProjection) nodeDiscoveredEvent(update domain.NodeCoreUpda
 			FirmwareVersion: update.Core.FirmwareVersion,
 			Role:            update.Core.Role,
 			IsUnmessageable: update.Core.IsUnmessageable,
+			HasXeddsaSigned: update.Core.HasXeddsaSigned,
 			LastHeardAt:     update.Core.LastHeardAt,
 			RSSI:            update.Core.RSSI,
 			SNR:             update.Core.SNR,

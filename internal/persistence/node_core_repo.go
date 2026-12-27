@@ -28,6 +28,9 @@ func (r *NodeCoreRepo) Upsert(ctx context.Context, update domain.NodeCoreUpdate,
 	if nodeID == "" {
 		return nil
 	}
+	if update.Type == domain.NodeUpdateTypeSignedPacket {
+		return r.markSigned(ctx, nodeID, update.Core)
+	}
 
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -58,6 +61,7 @@ func (r *NodeCoreRepo) Upsert(ctx context.Context, update domain.NodeCoreUpdate,
 		channel         any
 		isFavorite      any
 		isUnmessageable any
+		hasXeddsaSigned any
 		rssi            any
 		snr             any
 	)
@@ -81,6 +85,10 @@ func (r *NodeCoreRepo) Upsert(ctx context.Context, update domain.NodeCoreUpdate,
 			isUnmessageable = int64(0)
 		}
 	}
+	// Never false, which would replace a stored true.
+	if core.HasXeddsaSigned != nil && *core.HasXeddsaSigned {
+		hasXeddsaSigned = int64(1)
+	}
 	if core.RSSI != nil {
 		rssi = *core.RSSI
 	}
@@ -89,8 +97,8 @@ func (r *NodeCoreRepo) Upsert(ctx context.Context, update domain.NodeCoreUpdate,
 	}
 
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO nodes(node_id, long_name, short_name, public_key, channel, board_model, firmware_version, device_role, is_favorite, is_unmessageable, last_heard_at, rssi, snr, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO nodes(node_id, long_name, short_name, public_key, channel, board_model, firmware_version, device_role, is_favorite, is_unmessageable, has_xeddsa_signed, last_heard_at, rssi, snr, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(node_id) DO UPDATE SET
 			long_name = CASE
 				WHEN excluded.long_name IS NOT NULL AND excluded.long_name <> '' THEN excluded.long_name
@@ -119,6 +127,11 @@ func (r *NodeCoreRepo) Upsert(ctx context.Context, update domain.NodeCoreUpdate,
 			END,
 			is_favorite = COALESCE(excluded.is_favorite, nodes.is_favorite),
 			is_unmessageable = COALESCE(excluded.is_unmessageable, nodes.is_unmessageable),
+			has_xeddsa_signed = CASE
+				WHEN length(excluded.public_key) > 0 AND length(nodes.public_key) > 0
+					AND excluded.public_key <> nodes.public_key THEN excluded.has_xeddsa_signed
+				ELSE COALESCE(excluded.has_xeddsa_signed, nodes.has_xeddsa_signed)
+			END,
 			last_heard_at = CASE
 				WHEN excluded.last_heard_at > nodes.last_heard_at THEN excluded.last_heard_at
 				ELSE nodes.last_heard_at
@@ -140,6 +153,7 @@ func (r *NodeCoreRepo) Upsert(ctx context.Context, update domain.NodeCoreUpdate,
 		nullableString(core.Role),
 		isFavorite,
 		isUnmessageable,
+		hasXeddsaSigned,
 		timeToUnixMillis(core.LastHeardAt),
 		rssi,
 		snr,
@@ -191,9 +205,24 @@ func (r *NodeCoreRepo) Upsert(ctx context.Context, update domain.NodeCoreUpdate,
 	return nil
 }
 
+// markSigned updates a stored node only, and adds no row for an unknown one.
+func (r *NodeCoreRepo) markSigned(ctx context.Context, nodeID string, core domain.NodeCore) error {
+	if core.HasXeddsaSigned == nil || !*core.HasXeddsaSigned {
+		return nil
+	}
+	if _, err := r.db.ExecContext(ctx, `
+		UPDATE nodes SET has_xeddsa_signed = 1, updated_at = max(updated_at, ?)
+		WHERE node_id = ? AND has_xeddsa_signed IS NULL
+	`, timeToUnixMillis(core.UpdatedAt), nodeID); err != nil {
+		return fmt.Errorf("mark node as signing: %w", err)
+	}
+
+	return nil
+}
+
 func (r *NodeCoreRepo) ListSortedByLastHeard(ctx context.Context) ([]domain.NodeCore, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT node_id, long_name, short_name, public_key, channel, board_model, firmware_version, device_role, is_favorite, is_unmessageable, last_heard_at, rssi, snr, updated_at
+		SELECT node_id, long_name, short_name, public_key, channel, board_model, firmware_version, device_role, is_favorite, is_unmessageable, has_xeddsa_signed, last_heard_at, rssi, snr, updated_at
 		FROM nodes
 		ORDER BY last_heard_at DESC, node_id
 	`)
@@ -221,7 +250,7 @@ func (r *NodeCoreRepo) ListSortedByLastHeard(ctx context.Context) ([]domain.Node
 
 func (r *NodeCoreRepo) GetByNodeID(ctx context.Context, nodeID string) (domain.NodeCore, bool, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT node_id, long_name, short_name, public_key, channel, board_model, firmware_version, device_role, is_favorite, is_unmessageable, last_heard_at, rssi, snr, updated_at
+		SELECT node_id, long_name, short_name, public_key, channel, board_model, firmware_version, device_role, is_favorite, is_unmessageable, has_xeddsa_signed, last_heard_at, rssi, snr, updated_at
 		FROM nodes
 		WHERE node_id = ?
 		LIMIT 1
@@ -255,12 +284,13 @@ func scanNodeCore(scanner interface{ Scan(dest ...any) error }) (domain.NodeCore
 		role          sql.NullString
 		favorite      sql.NullInt64
 		unmessageable sql.NullInt64
+		signed        sql.NullInt64
 		heardMS       int64
 		rssi          sql.NullInt64
 		snr           sql.NullFloat64
 		updatedMS     int64
 	)
-	if err := scanner.Scan(&item.NodeID, &longName, &shortName, &publicKey, &channel, &board, &firmware, &role, &favorite, &unmessageable, &heardMS, &rssi, &snr, &updatedMS); err != nil {
+	if err := scanner.Scan(&item.NodeID, &longName, &shortName, &publicKey, &channel, &board, &firmware, &role, &favorite, &unmessageable, &signed, &heardMS, &rssi, &snr, &updatedMS); err != nil {
 		return domain.NodeCore{}, fmt.Errorf("scan node core row: %w", err)
 	}
 	if longName.Valid {
@@ -294,6 +324,10 @@ func scanNodeCore(scanner interface{ Scan(dest ...any) error }) (domain.NodeCore
 	if unmessageable.Valid {
 		v := unmessageable.Int64 != 0
 		item.IsUnmessageable = &v
+	}
+	if signed.Valid {
+		v := signed.Int64 != 0
+		item.HasXeddsaSigned = &v
 	}
 	item.LastHeardAt = unixMillisToTime(heardMS)
 	if rssi.Valid {

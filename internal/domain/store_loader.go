@@ -89,6 +89,7 @@ func nodeFromCore(core NodeCore) Node {
 		Role:            core.Role,
 		IsFavorite:      core.IsFavorite,
 		IsUnmessageable: core.IsUnmessageable,
+		HasXeddsaSigned: core.HasXeddsaSigned,
 		LastHeardAt:     core.LastHeardAt,
 		RSSI:            core.RSSI,
 		SNR:             core.SNR,

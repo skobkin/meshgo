@@ -126,11 +126,15 @@ type Node struct {
 	Role                  string
 	IsFavorite            *bool
 	IsUnmessageable       *bool
-	PositionUpdatedAt     time.Time
-	LastHeardAt           time.Time
-	RSSI                  *int
-	SNR                   *float64
-	UpdatedAt             time.Time
+	// HasXeddsaSigned tells that the connected node has seen a valid signature
+	// of this one. It is true or unknown: firmware which can't check leaves it
+	// unset, the same as for a node which never signed.
+	HasXeddsaSigned   *bool
+	PositionUpdatedAt time.Time
+	LastHeardAt       time.Time
+	RSSI              *int
+	SNR               *float64
+	UpdatedAt         time.Time
 }
 
 // NodeCore stores primary identity/activity snapshot fields.
@@ -145,6 +149,7 @@ type NodeCore struct {
 	Role            string
 	IsFavorite      *bool
 	IsUnmessageable *bool
+	HasXeddsaSigned *bool
 	LastHeardAt     time.Time
 	RSSI            *int
 	SNR             *float64
@@ -234,6 +239,9 @@ const (
 	NodeUpdateTypeTelemetryPacket  NodeUpdateType = "telemetry_packet"
 	NodeUpdateTypePositionPacket   NodeUpdateType = "position_packet"
 	NodeUpdateTypeMetadata         NodeUpdateType = "metadata"
+	// NodeUpdateTypeSignedPacket only marks a node which is already stored as
+	// one which signs.
+	NodeUpdateTypeSignedPacket NodeUpdateType = "signed_packet"
 )
 
 // NodeDiscovered is emitted when a previously unknown node is seen in live traffic.
