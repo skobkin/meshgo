@@ -7,6 +7,7 @@
 - `internal/ui`: tabs, widgets, and UI behavior tests.
 - `internal/radio`, `internal/transport`, `internal/connectors`: protocol decode, transport, and bus topics.
 - `internal/bluez`: BlueZ (D-Bus) Bluetooth client for Linux.
+- `internal/winble`: Bluetooth LE client for Windows (WinRT). Files without a build tag hold the decisions and are tested on any system.
 - `internal/domain`: in-memory stores/models and sync orchestration.
 - `internal/persistence`: SQLite schema, migrations, repositories, writer queue.
 - `internal/resources`: embedded icons.

@@ -9,8 +9,10 @@ require (
 	fyne.io/x/fyne v0.0.0-20261222103538-316a51df9f16
 	github.com/cskr/pubsub v1.0.2
 	github.com/eclipse/paho.mqtt.golang v1.5.2
+	github.com/go-ole/go-ole v1.3.0
 	github.com/go-text/typesetting v0.3.5
 	github.com/godbus/dbus/v5 v5.2.4
+	github.com/saltosystems/winrt-go v0.0.0-20261016124014-b298124d7472
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/skobkin/go4updates v0.2.0
 	github.com/skobkin/go4updates/ui/fyne v0.2.0
@@ -38,7 +40,6 @@ require (
 	github.com/fyne-io/oksvg v0.2.1-0.20260918172519-a9af55fa95d9 // indirect
 	github.com/go-gl/gl v0.0.0-20260331235117-4566fea9a276 // indirect
 	github.com/go-gl/glfw/v3.4/glfw v0.1.0-pre.2 // indirect
-	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/go-text/render v0.2.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/websocket v1.5.3 // indirect
@@ -54,7 +55,6 @@ require (
 	github.com/pmezard/go-difflib v1.0.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/rymdport/portal v0.4.2 // indirect
-	github.com/saltosystems/winrt-go v0.0.0-20261015065339-8ef619c103a3 // indirect
 	github.com/sirupsen/logrus v1.9.4 // indirect
 	github.com/soypat/cyw43439 v0.2.0 // indirect
 	github.com/soypat/lneto v0.4.0 // indirect
