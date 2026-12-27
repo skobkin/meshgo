@@ -109,6 +109,8 @@ type Service struct {
 	nodeNumbers nodeNumbers
 	proxyGate   proxyGate
 
+	activity bus.Activity
+
 	ackTrackMu sync.Mutex
 	ackTrack   map[string]ackTrackState
 }
@@ -188,6 +190,7 @@ func (s *Service) Start(ctx context.Context) {
 	// Before anything can be sent, which would otherwise pass for a service
 	// without connections.
 	s.link.Store(&linkState{})
+	s.activity.Start(ctx, s.bus)
 	go s.runOutbox(ctx)
 	go s.runTransport(ctx)
 }
@@ -594,8 +597,12 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 
 		return
 	}
-	if decoded.DownloadFrame {
-		s.download.progressed()
+	// Before the completion below, which ends the download.
+	if decoded.DownloadFrame && s.download.progressed(decoded.DownloadStart != nil) {
+		s.activity.Signal(busmsg.ActivityNodeDownload)
+	}
+	if decoded.NodeData {
+		s.activity.Signal(busmsg.ActivityNodeData)
 	}
 	if start := decoded.DownloadStart; start != nil && start.NodeID != "" {
 		s.node.identify(start.NodeID)

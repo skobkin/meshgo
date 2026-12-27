@@ -27,6 +27,7 @@ const (
 	transportOptionBluetooth = "Bluetooth LE"
 	autostartOptionNormal    = "Normal window"
 	autostartOptionTray      = "Background tray"
+	activityBlinkText        = "Blink on packet activity"
 )
 
 var defaultSerialBaudOptions = []string{"9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600"}
@@ -66,6 +67,8 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		"map_show_precision_circles", current.UI.MapDisplay.ShowPrecisionCircles,
 		"map_show_precision_circles_only_on_hover", current.UI.MapDisplay.ShowPrecisionCirclesOnlyOnHover,
 		"mqtt_allow_proxy", current.MQTT.AllowProxy,
+		"blink_connection_activity", current.UI.ActivityBlink.Connection,
+		"blink_mqtt_activity", current.UI.ActivityBlink.MQTT,
 	)
 
 	// Where Bluetooth isn't ready for everyone, it is hidden behind a testing flag.
@@ -138,6 +141,9 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 	mapLinkProviderSelect := widget.NewSelect(mapLinkProviderLabels(), nil)
 	mapLinkProviderSelect.SetSelected(mapLinkProviderLabel(current.UI.MapDisplay.MapLinkProvider))
 	mqttProxy := newMQTTProxySettings(dep.Data, current.MQTT.AllowProxy, scheduleOnUI)
+	mqttProxy.blink.SetChecked(current.UI.ActivityBlink.MQTT)
+	connectionBlink := widget.NewCheck(activityBlinkText, nil)
+	connectionBlink.SetChecked(current.UI.ActivityBlink.Connection)
 	historyLimitOptions := historyLimitOptionLabels()
 	historyPositionLimitSelect := widget.NewSelect(historyLimitOptions, nil)
 	historyTelemetryLimitSelect := widget.NewSelect(historyLimitOptions, nil)
@@ -362,6 +368,8 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		mapShowPrecisionCirclesOnlyOnHover.SetChecked(next.UI.MapDisplay.ShowPrecisionCirclesOnlyOnHover)
 		mapLinkProviderSelect.SetSelected(mapLinkProviderLabel(next.UI.MapDisplay.MapLinkProvider))
 		mqttProxy.allow.SetChecked(next.MQTT.AllowProxy)
+		connectionBlink.SetChecked(next.UI.ActivityBlink.Connection)
+		mqttProxy.blink.SetChecked(next.UI.ActivityBlink.MQTT)
 		historyPositionLimitSelect.SetSelected(historyLimitLabel(next.Persistence.HistoryLimits.Position, config.DefaultPositionHistoryLimit))
 		historyTelemetryLimitSelect.SetSelected(historyLimitLabel(next.Persistence.HistoryLimits.Telemetry, config.DefaultTelemetryHistoryLimit))
 		historyIdentityLimitSelect.SetSelected(historyLimitLabel(next.Persistence.HistoryLimits.Identity, config.DefaultIdentityHistoryLimit))
@@ -432,6 +440,8 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		cfg.UI.MapDisplay.ShowPrecisionCirclesOnlyOnHover = mapShowPrecisionCirclesOnlyOnHover.Checked
 		cfg.UI.MapDisplay.MapLinkProvider = parseMapLinkProviderLabel(mapLinkProviderSelect.Selected)
 		cfg.MQTT.AllowProxy = mqttProxy.allow.Checked
+		cfg.UI.ActivityBlink.Connection = connectionBlink.Checked
+		cfg.UI.ActivityBlink.MQTT = mqttProxy.blink.Checked
 		cfg.Persistence.HistoryLimits.Position = intPtr(positionHistoryLimit)
 		cfg.Persistence.HistoryLimits.Telemetry = intPtr(telemetryHistoryLimit)
 		cfg.Persistence.HistoryLimits.Identity = intPtr(identityHistoryLimit)
@@ -474,6 +484,15 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 			dep.Actions.OnApplicationIconChanged(icon)
 		}
 	}
+	// notifySaved hands the stored settings to those who show them.
+	notifySaved := func(cfg config.AppConfig) {
+		if dep.Actions.OnMapDisplayConfigChanged != nil {
+			dep.Actions.OnMapDisplayConfigChanged(cfg.UI.MapDisplay)
+		}
+		if dep.Actions.OnActivityBlinkChanged != nil {
+			dep.Actions.OnActivityBlinkChanged(cfg.UI.ActivityBlink)
+		}
+	}
 	showSaveResult := func(cfg config.AppConfig, err error) {
 		applyStoredIcon(&cfg, err)
 		if err != nil {
@@ -481,9 +500,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 			if errors.As(err, &devWarning) {
 				settingsLogger.Info("settings saved with dev-build autostart skip", "autostart_enabled", devWarning.Enabled)
 				applySavedConfigState(cfg, "Saved")
-				if dep.Actions.OnMapDisplayConfigChanged != nil {
-					dep.Actions.OnMapDisplayConfigChanged(cfg.UI.MapDisplay)
-				}
+				notifySaved(cfg)
 
 				if devWarning.Enabled {
 					window := currentWindowFn()
@@ -505,22 +522,23 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 			if errors.As(err, &warning) {
 				settingsLogger.Info("settings saved with warning", "warning", warning.Error())
 				applySavedConfigState(cfg, "Saved with warning: "+warning.Error())
-				if dep.Actions.OnMapDisplayConfigChanged != nil {
-					dep.Actions.OnMapDisplayConfigChanged(cfg.UI.MapDisplay)
-				}
+				notifySaved(cfg)
 
 				return
 			}
 			settingsLogger.Warn("settings save failed", "error", err)
 			status.SetText("Save failed: " + err.Error())
+			// The config may have been written all the same.
+			if dep.Data.CurrentConfig != nil && dep.Actions.OnActivityBlinkChanged != nil {
+				current.UI.ActivityBlink = dep.Data.CurrentConfig().UI.ActivityBlink
+				dep.Actions.OnActivityBlinkChanged(current.UI.ActivityBlink)
+			}
 
 			return
 		}
 		settingsLogger.Info("settings saved successfully", "transport", cfg.Connection.Transport)
 		applySavedConfigState(cfg, "Saved")
-		if dep.Actions.OnMapDisplayConfigChanged != nil {
-			dep.Actions.OnMapDisplayConfigChanged(cfg.UI.MapDisplay)
-		}
+		notifySaved(cfg)
 	}
 
 	var saveButton, revertButton, clearDBButton *widget.Button
@@ -560,6 +578,8 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 			"map_show_precision_circles", mapShowPrecisionCircles.Checked,
 			"map_show_precision_circles_only_on_hover", mapShowPrecisionCirclesOnlyOnHover.Checked,
 			"mqtt_allow_proxy", mqttProxy.allow.Checked,
+			"blink_connection_activity", connectionBlink.Checked,
+			"blink_mqtt_activity", mqttProxy.blink.Checked,
 		)
 
 		cfg, err := formConfig()
@@ -742,6 +762,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 	connectionBlock := newSurfaceCard("Connection", container.NewVBox(
 		connStatus,
 		connectionFields,
+		connectionBlink,
 	))
 	iconHelp := widget.NewLabel(
 		"Changes the icon in About and the system tray. Window icons depend on your desktop.",

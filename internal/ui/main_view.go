@@ -13,6 +13,7 @@ import (
 	updates "github.com/skobkin/go4updates"
 	fyneupdate "github.com/skobkin/go4updates/ui/fyne/update"
 
+	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 	"github.com/skobkin/meshgo/internal/resources"
@@ -235,6 +236,9 @@ func buildMainView(
 		applyMapTheme = mapWidget.applyThemeVariant
 		dep.Actions.OnMapDisplayConfigChanged = mapWidget.applyMapDisplayConfig
 	}
+	// The header is made below. Saving is only possible once it is.
+	var header *windowHeader
+	dep.Actions.OnActivityBlinkChanged = func(cfg config.ActivityBlinkConfig) { header.SetActivityBlink(cfg) }
 	nodeSettingsTab := newNodeTabWithOnShow(dep)
 	settingsTab := newSettingsTab(dep, connectionPause.withButton(settingsConnStatus))
 
@@ -283,7 +287,7 @@ func buildMainView(
 	tooltipLayer := container.NewWithoutLayout()
 	tooltips := widgets.NewHoverTooltipManager(tooltipLayer)
 	sidebar.SetTooltips(tooltips)
-	header := newWindowHeader(window, tooltips, windowHeaderActions{
+	header = newWindowHeader(window, tooltips, windowHeaderActions{
 		OpenLocalNode: func(nodeID string, onClose func()) {
 			openLocalNodeOverview(window, dep, nodeNav(), nodeID, onClose)
 		},
@@ -291,6 +295,7 @@ func buildMainView(
 		Disconnect: dep.Actions.OnDisconnect,
 		Notices:    dep.Data.FirmwareNotices,
 	})
+	header.SetActivityBlink(dep.Data.Config.UI.ActivityBlink)
 	connStatusPresenter := newConnectionStatusPresenter(dep, window, settingsConnStatus, header)
 	connStatusPresenter.SetConnection(initialStatus)
 

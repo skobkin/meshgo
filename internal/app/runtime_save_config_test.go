@@ -3,17 +3,21 @@ package app
 import (
 	"context"
 	"log/slog"
+	"net"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/logging"
 	"github.com/skobkin/meshgo/internal/mqttproxy"
 	"github.com/skobkin/meshgo/internal/persistence"
+	"github.com/skobkin/meshgo/internal/radio"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
+	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
 func TestRuntimeSaveAndApplyConfig_TransportSwitchResetsInMemoryStores(t *testing.T) {
@@ -355,6 +359,72 @@ func TestRuntimeDeleteChat_RemovedChannel(t *testing.T) {
 	}
 	if _, ok := store.ChatByKey(key); ok {
 		t.Fatalf("expected the chat to leave the store")
+	}
+}
+
+func TestRuntimeSaveAndApplyConfig_ActivityBlinkRestartsNothing(t *testing.T) {
+	// A broker which never answers, so that a new session would connect again.
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	accepted := make(chan struct{}, 8)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { _ = conn.Close() })
+			accepted <- struct{}{}
+		}
+	}()
+
+	rt := newRuntimeForSaveConfigTests(t)
+	messageBus := bus.New(slog.New(slog.DiscardHandler))
+	t.Cleanup(messageBus.Close)
+	rt.Connectivity.MQTTProxy = mqttproxy.NewService(slog.New(slog.DiscardHandler), nil, true)
+	rt.Connectivity.MQTTProxy.Start(t.Context(), messageBus)
+	messageBus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected})
+	messageBus.Publish(bus.TopicRadioFrom, radio.DecodedFrame{MQTTProxySetup: &radio.MQTTProxySetup{
+		NodeNum: 1,
+		Config: &generated.ModuleConfig_MQTTConfig{
+			Enabled: true, ProxyToClientEnabled: true, Address: listener.Addr().String(),
+		},
+	}})
+	select {
+	case <-accepted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the proxy did not connect")
+	}
+	before := rt.Connectivity.ConnectionTransport.current()
+
+	for _, blink := range []config.ActivityBlinkConfig{
+		{},
+		{Connection: true},
+		{MQTT: true},
+		{Connection: true, MQTT: true},
+	} {
+		next := rt.CurrentConfig()
+		next.UI.ActivityBlink = blink
+		if err := rt.SaveAndApplyConfig(next); err != nil {
+			t.Fatalf("save and apply config: %v", err)
+		}
+		if got := rt.CurrentConfig(); got.UI.ActivityBlink != blink || !got.MQTT.AllowProxy {
+			t.Fatalf("applied %+v, proxy allowed %t", got.UI.ActivityBlink, got.MQTT.AllowProxy)
+		}
+		if rt.Connectivity.ConnectionTransport.current() != before {
+			t.Fatal("the transport was replaced")
+		}
+		if got := rt.Connectivity.MQTTProxy.Status().State; got != busmsg.MQTTProxyConnecting {
+			t.Fatalf("proxy state %q", got)
+		}
+	}
+	select {
+	case <-accepted:
+		t.Fatal("the proxy connected to the broker again")
+	case <-time.After(200 * time.Millisecond):
 	}
 }
 

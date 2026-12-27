@@ -16,8 +16,10 @@ const (
 // downloadState tracks whether data asked for with want_config is still awaited.
 // It is safe for concurrent use.
 type downloadState struct {
-	mu           sync.Mutex
-	pending      bool
+	mu      sync.Mutex
+	pending bool
+	// started is set while the node sends the download which was asked for last.
+	started      bool
 	lastActivity time.Time // the last request or part of a download
 	wait         time.Duration
 	// full makes the next requests ask for everything.
@@ -36,6 +38,7 @@ func (d *downloadState) reset() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.pending = false
+	d.started = false
 	d.full = false
 	d.wait = initialRepeatWait
 	d.id = 0
@@ -48,6 +51,7 @@ func (d *downloadState) requested(id uint32, epoch *atomic.Uint64) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.pending = true
+	d.started = false
 	d.lastActivity = time.Now()
 	d.id = id
 	d.epoch = epoch.Load()
@@ -82,6 +86,7 @@ func (d *downloadState) requireFull() {
 
 func (d *downloadState) expectLocked() {
 	d.pending = true
+	d.started = false
 	d.lastActivity = time.Now()
 	d.wait = initialRepeatWait
 }
@@ -94,10 +99,15 @@ func (d *downloadState) needsFull() bool {
 }
 
 // progressed postpones the repeat, because a part of a download has arrived.
-func (d *downloadState) progressed() {
+// starts is set on the first part. It reports whether the part belongs to the
+// download which is awaited.
+func (d *downloadState) progressed(starts bool) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.lastActivity = time.Now()
+	d.started = d.started || starts
+
+	return d.pending && d.started
 }
 
 // answered returns the number and channel epoch of the last request, if id is
@@ -127,6 +137,7 @@ func (d *downloadState) failed() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.pending = true
+	d.started = false
 }
 
 // repeatDue reports whether a pending download has stalled. If it has, the

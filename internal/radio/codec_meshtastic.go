@@ -336,6 +336,7 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 		}
 	}
 	out.MQTTProxyMessage = wire.GetMqttClientProxyMessage()
+	out.NodeData = wire.GetPacket() != nil || out.MQTTProxyMessage != nil
 
 	if nodeInfo := wire.GetNodeInfo(); nodeInfo != nil {
 		out.NodeInfo = NodeInfoOwnerOther

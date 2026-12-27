@@ -20,6 +20,7 @@ const mqttProxyHelp = "Lets a node without its own network use MQTT through this
 // broker itself is set on the node's MQTT page.
 type mqttProxySettings struct {
 	allow   *widget.Check
+	blink   *widget.Check
 	status  *widget.Label
 	content fyne.CanvasObject
 }
@@ -29,13 +30,14 @@ type mqttProxySettings struct {
 func newMQTTProxySettings(data DataDependencies, allowed bool, schedule func(func())) *mqttProxySettings {
 	form := &mqttProxySettings{
 		allow:  widget.NewCheck("Allow proxying MQTT for the node", nil),
+		blink:  widget.NewCheck(activityBlinkText, nil),
 		status: widget.NewLabel(""),
 	}
 	form.allow.SetChecked(allowed)
 	form.status.Wrapping = fyne.TextWrapWord
 	help := widget.NewLabel(mqttProxyHelp)
 	help.Wrapping = fyne.TextWrapWord
-	content := container.NewVBox(form.allow, help)
+	content := container.NewVBox(form.allow, help, form.blink)
 	if data.CurrentMQTTProxyStatus != nil {
 		content.Add(widget.NewForm(widget.NewFormItem("Status", form.status)))
 		showStatus := func() { form.status.SetText(describeMQTTProxyStatus(data.CurrentMQTTProxyStatus())) }

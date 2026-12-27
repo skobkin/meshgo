@@ -11,11 +11,13 @@ import (
 
 	"fyne.io/fyne/v2"
 	fynetest "fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	meshapp "github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/radio"
+	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 	"github.com/skobkin/meshgo/internal/radio/radiotest"
 	"github.com/skobkin/meshgo/internal/resources"
 )
@@ -266,4 +268,95 @@ func mustFindEntryByText(t *testing.T, root fyne.CanvasObject, text string) *wid
 	}
 
 	return found
+}
+
+// The node icon blinks for the download while syncing, and for mesh traffic once
+// ready, until the user turns that off.
+func TestMainViewPulsesOnPacketActivity(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	ui := useQueuedUI(t)
+	node := &addressedNode{Node: radiotest.NewNode("Alpha")}
+	target := "192.0.2.10"
+	node.target.Store(&target)
+	node.SetNodes(5, radiotest.PeerNum, 3)
+	node.Hold()
+	var window fyne.Window
+	app := startMainViewApp(t, ui, node,
+		func(_ *meshapp.Runtime, _ *radio.Service, dep *RuntimeDependencies) {
+			dep.Data.Config.UI.ActivityBlink = config.ActivityBlinkConfig{Connection: true, MQTT: true}
+			dep.Actions.OnSave = func(config.AppConfig) error { return nil }
+			dep.UIHooks = synchronousUIHooks()
+			dep.UIHooks.CurrentWindow = func() fyne.Window { return window }
+		})
+	window = app.window
+	header := app.view.header
+	pulse := &header.pulses[headerPulseNode]
+	// The test driver ends an animation at once, so the starts are what counts.
+	lastPulse := func() time.Time { return pulse.clock.last }
+	// What the radio reports reaches the UI within this.
+	settle := func() {
+		for range 10 {
+			time.Sleep(20 * time.Millisecond)
+			ui.run()
+		}
+	}
+	nodeInfo := &generated.FromRadio{PayloadVariant: &generated.FromRadio_NodeInfo{
+		NodeInfo: &generated.NodeInfo{Num: radiotest.PeerNum},
+	}}
+
+	ui.waitFor(t, func() bool { return header.State().syncing })
+	settle()
+	if !restsOn(header.glyph, resources.UIIconNodeSyncingIdle, theme.VariantDark) {
+		t.Fatalf("expected to rest on the syncing icon, got %v", header.glyph.Resource)
+	}
+	time.Sleep(headerPulseSpacing)
+	before := lastPulse()
+	node.Send(nodeInfo)
+	ui.waitFor(t, func() bool { return lastPulse().After(before) })
+
+	node.Release()
+	ui.waitFor(t, func() bool { return header.State().glyph == resources.UIIconConnected })
+	settle()
+	time.Sleep(headerPulseSpacing)
+	before = lastPulse()
+	// What a node answers to a heartbeat.
+	node.Send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_QueueStatus{
+		QueueStatus: &generated.QueueStatus{Free: 1},
+	}})
+	settle()
+	if lastPulse() != before {
+		t.Fatal("expected no pulse for a queue status")
+	}
+	node.Send(radiotest.Text(0, 900, "hello"))
+	ui.waitFor(t, func() bool { return lastPulse().After(before) })
+
+	var settings *settingsTabWidget
+	for _, tab := range app.view.rightStack.Objects {
+		if found, ok := tab.(*settingsTabWidget); ok {
+			settings = found
+		}
+	}
+	walkCanvasObjects(settings, func(object fyne.CanvasObject) bool {
+		if check, ok := object.(*widget.Check); ok && check.Text == activityBlinkText {
+			check.SetChecked(false)
+		}
+
+		return false
+	})
+	fynetest.Tap(mustFindButtonByText(t, settings, "Save"))
+	ui.waitFor(t, func() bool {
+		return restsOn(header.glyph, resources.UIIconConnected, theme.VariantDark)
+	})
+	time.Sleep(headerPulseSpacing)
+	before = lastPulse()
+	node.Send(radiotest.Text(0, 901, "hello again"))
+	settle()
+	if lastPulse() != before {
+		t.Fatal("expected no pulse with blinking turned off")
+	}
+	if got := node.connects.Load(); got != 1 {
+		t.Fatalf("expected the connection to stay, got %d", got)
+	}
 }

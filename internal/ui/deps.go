@@ -164,6 +164,9 @@ type ActionDependencies struct {
 
 	// OnApplicationIconChanged gets the stored icon after each save, on the UI thread.
 	OnApplicationIconChanged func(icon config.ApplicationIcon)
+	// OnActivityBlinkChanged gets the stored preference after each save, on the
+	// UI thread.
+	OnActivityBlinkChanged func(cfg config.ActivityBlinkConfig)
 }
 
 // PlatformDependencies contains OS-specific helpers used by UI actions.

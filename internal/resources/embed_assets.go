@@ -65,6 +65,24 @@ var uiDarkMQTTProxyRetrying []byte
 //go:embed ui/dark/mqtt_proxy_failed.svg
 var uiDarkMQTTProxyFailed []byte
 
+//go:embed ui/dark/node_connected_idle.svg
+var uiDarkNodeConnectedIdle []byte
+
+//go:embed ui/dark/node_connected_active.svg
+var uiDarkNodeConnectedActive []byte
+
+//go:embed ui/dark/node_syncing_idle.svg
+var uiDarkNodeSyncingIdle []byte
+
+//go:embed ui/dark/node_syncing_active.svg
+var uiDarkNodeSyncingActive []byte
+
+//go:embed ui/dark/mqtt_proxy_connected_idle.svg
+var uiDarkMQTTProxyConnectedIdle []byte
+
+//go:embed ui/dark/mqtt_proxy_connected_active.svg
+var uiDarkMQTTProxyConnectedActive []byte
+
 //go:embed ui/dark/map_node_marker.svg
 var uiDarkMapNodeMarker []byte
 
@@ -157,6 +175,24 @@ var uiLightMQTTProxyRetrying []byte
 
 //go:embed ui/light/mqtt_proxy_failed.svg
 var uiLightMQTTProxyFailed []byte
+
+//go:embed ui/light/node_connected_idle.svg
+var uiLightNodeConnectedIdle []byte
+
+//go:embed ui/light/node_connected_active.svg
+var uiLightNodeConnectedActive []byte
+
+//go:embed ui/light/node_syncing_idle.svg
+var uiLightNodeSyncingIdle []byte
+
+//go:embed ui/light/node_syncing_active.svg
+var uiLightNodeSyncingActive []byte
+
+//go:embed ui/light/mqtt_proxy_connected_idle.svg
+var uiLightMQTTProxyConnectedIdle []byte
+
+//go:embed ui/light/mqtt_proxy_connected_active.svg
+var uiLightMQTTProxyConnectedActive []byte
 
 //go:embed ui/light/map_node_marker.svg
 var uiLightMapNodeMarker []byte

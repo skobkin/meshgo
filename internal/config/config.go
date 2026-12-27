@@ -67,6 +67,15 @@ type UIConfig struct {
 	MapDisplay       MapDisplayConfig   `json:"map_display"`
 	Notifications    NotificationConfig `json:"notifications"`
 	ApplicationIcon  ApplicationIcon    `json:"application_icon"`
+	// ActivityBlink is on unless the user has turned it off. Default sets that, so
+	// a config from before it gets it too.
+	ActivityBlink ActivityBlinkConfig `json:"activity_blink"`
+}
+
+// ActivityBlinkConfig tells which header icons blink on packet activity.
+type ActivityBlinkConfig struct {
+	Connection bool `json:"connection"`
+	MQTT       bool `json:"mqtt"`
 }
 
 // MessagingConfig stores outgoing-message UI preferences.
@@ -179,6 +188,7 @@ func Default() AppConfig {
 				},
 			},
 			ApplicationIcon: DefaultApplicationIcon,
+			ActivityBlink:   ActivityBlinkConfig{Connection: true, MQTT: true},
 		},
 		MQTT: MQTTConfig{AllowProxy: true},
 	}

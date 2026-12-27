@@ -67,6 +67,10 @@ type windowHeader struct {
 	// details is the open dialog of the status or the MQTT proxy, or nil.
 	details *headerDetails
 
+	// pulses are the icons which blink on packet activity, pictures their colors.
+	pulses   [headerPulseSlots]headerPulse
+	pictures map[resources.UIIcon]*headerPulsePictures
+
 	// animation moves fill over track, only while an endless bar is shown.
 	animation *fyne.Animation
 	chunkAt   float32 // from 0 to 1, the way of the chunk over the track
@@ -109,6 +113,10 @@ func newWindowHeader(
 		retryText:     text(widgets.WindowColorAccent, -2, true),
 		bell:          &canvas.Image{FillMode: canvas.ImageFillContain},
 		unreadText:    text(widgets.WindowColorWarn, -2, true),
+	}
+	h.pictures = map[resources.UIIcon]*headerPulsePictures{}
+	for i, image := range [headerPulseSlots]*canvas.Image{h.glyph, h.cloud} {
+		h.pulses[i] = headerPulse{image: image, clock: headerPulseClock{now: time.Now}}
 	}
 	h.transportText.Truncate = true
 	h.targetText.Truncate = true
@@ -181,8 +189,9 @@ func (h *windowHeader) State() windowHeaderState { return h.state }
 // ApplyTheme redraws the glyphs and colors after a theme change.
 func (h *windowHeader) ApplyTheme() { h.Refresh() }
 
-// Hide also ends the animation, which Show starts again.
+// Hide also ends the pulses, and the animation which Show starts again.
 func (h *windowHeader) Hide() {
+	h.endPulses()
 	h.stopAnimation()
 	h.BaseWidget.Hide()
 }
@@ -192,9 +201,10 @@ func (h *windowHeader) Show() {
 	h.layout(h.Size())
 }
 
-// stop ends the animation for good.
+// stop ends the animations for good.
 func (h *windowHeader) stop() {
 	h.stopped = true
+	h.endPulses()
 	h.stopAnimation()
 }
 
@@ -230,24 +240,42 @@ func (h *windowHeader) apply() {
 }
 
 // drawIcons is the only place which picks the glyphs of the node and the cloud.
-// A change of them needs no layout.
+// A change of them needs no layout. A running pulse keeps its icon unless the
+// glyph changes or it may no longer blink.
 func (h *windowHeader) drawIcons() {
 	variant := theme.VariantLight
 	if widgets.IsDarkTheme(h.Theme()) {
 		variant = theme.VariantDark
 	}
-	draw := func(image *canvas.Image, icon resources.UIIcon) {
+	animations := fyne.CurrentApp().Settings().ShowAnimations()
+	for i, glyph := range [headerPulseSlots]resources.UIIcon{h.state.glyph, h.state.cloud} {
+		pulse := &h.pulses[i]
+		if glyph != pulse.glyph {
+			stopPulse(pulse)
+			pulse.glyph = glyph
+			pulse.clock.since = pulse.clock.now()
+		}
+		// A blinking icon rests on its idle color.
+		icon := glyph
+		if blinking, ok := headerPulseIcons[glyph]; ok && pulse.blink && animations {
+			icon = blinking.idle
+		} else {
+			stopPulse(pulse)
+		}
+		if pulse.animation != nil {
+			continue
+		}
 		var resource fyne.Resource
 		if icon != "" {
 			resource = resources.UIIconResource(icon, variant)
 		}
-		if image.Resource != resource {
-			image.Resource = resource
+		image := pulse.image
+		if image.Resource != resource || (resource == nil && image.Image != nil) {
+			// Without the picture which a pulse may have left.
+			image.Resource, image.Image = resource, nil
 			image.Refresh()
 		}
 	}
-	draw(h.glyph, h.state.glyph)
-	draw(h.cloud, h.state.cloud)
 }
 
 // widths measures the parts of the current state.
@@ -602,8 +630,11 @@ func (r *windowHeaderRenderer) MinSize() fyne.Size {
 
 func (r *windowHeaderRenderer) Layout(size fyne.Size) { r.header.layout(size) }
 
+// Refresh follows a change of the theme or of Fyne's settings, which ends the
+// pulses.
 func (r *windowHeaderRenderer) Refresh() {
 	h := r.header
+	h.endPulses()
 	h.apply()
 	h.layout(h.Size())
 	for _, object := range h.objects {

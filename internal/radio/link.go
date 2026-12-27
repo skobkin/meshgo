@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
 
 // ErrNotConnected refuses a frame whose connection is gone or which there is no
@@ -128,6 +130,13 @@ func (s *Service) linkError(ticket linkTicket, err error) error {
 func (s *Service) writeFrame(ctx context.Context, ticket linkTicket, payload []byte, kind frameKind) error {
 	ctx, release := s.boundToLink(ctx)
 	defer release()
+	var sent bool
+	// Deferred before the gate is taken, to run once it is free.
+	defer func() {
+		if sent && kind == dataFrame {
+			s.activity.Signal(busmsg.ActivityNodeData)
+		}
+	}()
 	if !s.writeGate.lock(ctx) {
 		return s.linkError(ticket, ctx.Err())
 	}
@@ -144,6 +153,7 @@ func (s *Service) writeFrame(ctx context.Context, ticket linkTicket, payload []b
 
 		return err
 	}
+	sent = true
 
 	return nil
 }

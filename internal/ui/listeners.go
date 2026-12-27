@@ -120,6 +120,54 @@ func listenChangesOn(
 	})
 }
 
+// listenActivity calls onActivity on the UI thread for packet activity. At most
+// one call per kind is pending, and it gets the latest event, so that a flood of
+// events or a slow UI thread makes no backlog. The bus is never held up.
+//
+// stop behaves like the one of listenNodeStoreChanges.
+func listenActivity(
+	messageBus bus.MessageBus,
+	schedule func(func()),
+	onActivity func(busmsg.PacketActivity),
+) (stop func()) {
+	if messageBus == nil || onActivity == nil {
+		return func() {}
+	}
+
+	const kinds = busmsg.ActivityBrokerData + 1
+	var (
+		mu      sync.Mutex
+		latest  [kinds]busmsg.PacketActivity
+		pending [kinds]bool
+		stopped atomic.Bool
+	)
+
+	return drainTopic(messageBus, bus.TopicPacketActivity, &stopped, func(raw any) {
+		activity, ok := raw.(busmsg.PacketActivity)
+		if !ok || activity.Kind >= kinds {
+			return
+		}
+		kind := activity.Kind
+		mu.Lock()
+		latest[kind] = activity
+		waiting := pending[kind]
+		pending[kind] = true
+		mu.Unlock()
+		if waiting {
+			return
+		}
+		schedule(func() {
+			mu.Lock()
+			activity := latest[kind]
+			pending[kind] = false
+			mu.Unlock()
+			if !stopped.Load() {
+				onActivity(activity)
+			}
+		})
+	})
+}
+
 // listenTracerouteUpdates calls onUpdate on the UI thread for every update of one
 // request, in the order they arrive: unlike node store notifications they can't
 // be merged, because the last one must not be lost. The subscription exists when

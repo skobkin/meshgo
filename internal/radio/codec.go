@@ -28,6 +28,9 @@ type DecodedFrame struct {
 	ChannelDownload *ChannelDownload
 	// DownloadFrame marks a part of the data sent in reply to want_config.
 	DownloadFrame bool
+	// NodeData marks data from the mesh or for the MQTT broker, also if it can't
+	// be read.
+	NodeData bool
 	// DownloadStart is set on MyInfo, with which a node starts a download.
 	DownloadStart *DownloadStart
 	// NodeInfo tells whose entry of the node database the frame has, if any.

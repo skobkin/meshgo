@@ -31,7 +31,9 @@ type fakeConn struct {
 	// Guarded by the broker's mutex.
 	published []brokerMessage
 	broken    bool // but not reported as lost yet
-	closed    bool
+	// publishErr fails every publish, if it is set.
+	publishErr error
+	closed     bool
 }
 
 func (c *fakeConn) Subscribe(ctx context.Context, _ []string) (int, error) {
@@ -52,6 +54,9 @@ func (c *fakeConn) Publish(_ context.Context, message brokerMessage) error {
 	defer c.broker.mu.Unlock()
 	if c.broken {
 		return errNotConnected
+	}
+	if c.publishErr != nil {
+		return c.publishErr
 	}
 	c.published = append(c.published, message)
 

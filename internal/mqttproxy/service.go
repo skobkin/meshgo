@@ -30,6 +30,8 @@ type Service struct {
 	// changes asks to announce the status, and wake to look at current again.
 	changes chan struct{}
 	wake    chan struct{}
+	// activity tells about the data which goes to and from the broker.
+	activity bus.Activity
 
 	mu        sync.Mutex
 	allowed   bool
@@ -61,6 +63,7 @@ func (s *Service) Start(ctx context.Context, messageBus bus.MessageBus) {
 	// One subscription keeps the order of publishing, so that a message of one
 	// node can't be taken for one of the next.
 	sub := messageBus.Subscribe(bus.TopicRadioFrom, bus.TopicConnStatus)
+	s.activity.Start(ctx, messageBus)
 	// Publishing from the handler below could deadlock the bus.
 	go func() {
 		for {
@@ -219,7 +222,8 @@ func (s *Service) reconcile() {
 		return
 	}
 	var next *session
-	next = newSession(s.logger, settings, s.node, s.dial, func(status busmsg.MQTTProxyStatus) {
+	onData := func() { s.activity.Signal(busmsg.ActivityBrokerData) }
+	next = newSession(s.logger, settings, s.node, s.dial, onData, func(status busmsg.MQTTProxyStatus) {
 		s.update(func() {
 			// A session which is being stopped has nothing to tell any more.
 			if s.current == next {

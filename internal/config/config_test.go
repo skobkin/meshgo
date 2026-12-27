@@ -537,3 +537,56 @@ func TestLoadMQTTProxySetting(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadActivityBlink(t *testing.T) {
+	tests := []struct {
+		name string
+		json string
+		want ActivityBlinkConfig
+	}{
+		{"no ui settings", `{}`, ActivityBlinkConfig{Connection: true, MQTT: true}},
+		{"older config", `{"ui":{"autostart":{"enabled":true}}}`, ActivityBlinkConfig{Connection: true, MQTT: true}},
+		{"empty", `{"ui":{"activity_blink":{}}}`, ActivityBlinkConfig{Connection: true, MQTT: true}},
+		{"connection off", `{"ui":{"activity_blink":{"connection":false}}}`, ActivityBlinkConfig{MQTT: true}},
+		{"mqtt off", `{"ui":{"activity_blink":{"mqtt":false}}}`, ActivityBlinkConfig{Connection: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(path, []byte(tt.json), 0o600); err != nil {
+				t.Fatalf("write config: %v", err)
+			}
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatalf("load: %v", err)
+			}
+			if cfg.UI.ActivityBlink != tt.want {
+				t.Fatalf("got %+v, want %+v", cfg.UI.ActivityBlink, tt.want)
+			}
+		})
+	}
+}
+
+func TestSaveKeepsActivityBlink(t *testing.T) {
+	for _, want := range []ActivityBlinkConfig{
+		{Connection: true, MQTT: true},
+		{Connection: true},
+		{MQTT: true},
+		{},
+	} {
+		path := filepath.Join(t.TempDir(), "config.json")
+		cfg := Default()
+		cfg.Connection.Host = "192.0.2.10"
+		cfg.UI.ActivityBlink = want
+		if err := Save(path, cfg); err != nil {
+			t.Fatalf("save: %v", err)
+		}
+		loaded, err := Load(path)
+		if err != nil {
+			t.Fatalf("load: %v", err)
+		}
+		if loaded.UI.ActivityBlink != want {
+			t.Fatalf("got %+v, want %+v", loaded.UI.ActivityBlink, want)
+		}
+	}
+}

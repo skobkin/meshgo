@@ -121,6 +121,10 @@ func bindPresentationListeners(
 	if dep.Data.CurrentMQTTProxyStatus != nil {
 		stopProxy = listenChangesOn(dep.Data.Bus, bus.TopicMQTTProxyStatus, callbackGate.Do, refreshPresenter)
 	}
+	stopActivity := func() {}
+	if connStatusPresenter != nil {
+		stopActivity = listenActivity(dep.Data.Bus, callbackGate.Do, connStatusPresenter.header.Pulse)
+	}
 	// Read only now that the listeners are subscribed, so no change is missed.
 	if status, ok := currentConnStatus(dep); ok {
 		setStatus(status)
@@ -144,6 +148,7 @@ func bindPresentationListeners(
 			stopUIListeners()
 			stopNotices()
 			stopProxy()
+			stopActivity()
 			if connStatusPresenter != nil {
 				connStatusPresenter.stop()
 			}

@@ -13,6 +13,7 @@ import (
 	updates "github.com/skobkin/go4updates"
 
 	"github.com/skobkin/meshgo/internal/bus"
+	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 	"github.com/skobkin/meshgo/internal/resources"
 )
@@ -289,4 +290,49 @@ func TestBindPresentationListenersFeedsTheSendGate(t *testing.T) {
 
 	messageBus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{State: busmsg.ConnectionStateReconnecting})
 	ui.waitFor(t, func() bool { return gate.Reason("channel:0") == gateOfflineReason })
+}
+
+func TestBindPresentationListenersShowsPacketActivity(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	ui := useQueuedUI(t)
+	messageBus := newListenerTestBus()
+	defer messageBus.Close()
+	dep := RuntimeDependencies{Data: DataDependencies{
+		Bus: messageBus,
+		CurrentConnStatus: func() (busmsg.ConnectionStatus, bool) {
+			return busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected}, true
+		},
+	}}
+	window := fyne.CurrentApp().NewWindow("")
+	header := newWindowHeader(window, nil, windowHeaderActions{})
+	window.SetContent(header)
+	window.Resize(fyne.NewSize(998, headerHeight))
+	header.SetActivityBlink(config.ActivityBlinkConfig{Connection: true})
+	presenter := newConnectionStatusPresenter(dep, window, widget.NewLabel(""), header)
+	stopUI, stopUpdates := bindPresentationListeners(dep, presenter, nil, nil, nil, nil)
+	defer stopUpdates()
+	pulse := &header.pulses[headerPulseNode]
+	publish := func() time.Time {
+		at := time.Now()
+		messageBus.Publish(bus.TopicPacketActivity, busmsg.PacketActivity{Kind: busmsg.ActivityNodeData, At: at})
+
+		return at
+	}
+
+	at := publish()
+	ui.waitFor(t, func() bool { return pulse.clock.last.Equal(at) })
+
+	// Nothing after the shutdown, also not an event which already waits for the UI.
+	time.Sleep(headerPulseSpacing)
+	publish()
+	time.Sleep(20 * time.Millisecond)
+	stopUI()
+	publish()
+	time.Sleep(20 * time.Millisecond)
+	ui.run()
+	if !pulse.clock.last.Equal(at) || pulse.animation != nil {
+		t.Fatal("expected no pulse after stop")
+	}
 }

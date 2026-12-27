@@ -234,3 +234,23 @@ type MQTTProxyStatus struct {
 // MQTTProxyStatusChanged tells that the status has to be read again. It carries
 // no value, because events may be merged or arrive late.
 type MQTTProxyStatusChanged struct{}
+
+// ActivityKind tells which way data has just gone.
+type ActivityKind uint8
+
+const (
+	// ActivityNodeDownload is a part of the download which is awaited.
+	ActivityNodeDownload ActivityKind = iota
+	// ActivityNodeData is mesh or MQTT proxy data to or from the node.
+	ActivityNodeData
+	// ActivityBrokerData is data to or from the MQTT broker.
+	ActivityBrokerData
+)
+
+// PacketActivity tells that data has just gone through. It only drives
+// indicators: events which follow closely on each other are merged.
+type PacketActivity struct {
+	Kind ActivityKind
+	// At is when it happened.
+	At time.Time
+}

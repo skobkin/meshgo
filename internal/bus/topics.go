@@ -28,4 +28,6 @@ const (
 	TopicFirmwareAlerts     = "app.firmware_alerts"
 	// TopicMQTTProxyStatus carries busmsg.MQTTProxyStatusChanged.
 	TopicMQTTProxyStatus = "mqtt_proxy.status"
+	// TopicPacketActivity carries busmsg.PacketActivity.
+	TopicPacketActivity = "packet.activity"
 )

@@ -32,6 +32,9 @@ type session struct {
 	settings brokerSettings
 	node     NodeSender
 	dial     dialFunc
+	// onData is called for a message which the broker has taken from us, and for
+	// one of its own which the node wants. It must not block.
+	onData func()
 	// report tells about a new status.
 	report func(busmsg.MQTTProxyStatus)
 
@@ -40,12 +43,13 @@ type session struct {
 }
 
 func newSession(
-	logger *slog.Logger, settings brokerSettings, node NodeSender, dial dialFunc, report func(busmsg.MQTTProxyStatus),
+	logger *slog.Logger, settings brokerSettings, node NodeSender, dial dialFunc,
+	onData func(), report func(busmsg.MQTTProxyStatus),
 ) *session {
 	logger = logger.With("broker", settings.Address)
 
 	return &session{
-		logger: logger, settings: settings, node: node, dial: dial, report: report,
+		logger: logger, settings: settings, node: node, dial: dial, onData: onData, report: report,
 		toBroker: newQueue[brokerMessage](logger, "to the broker"),
 		toNode:   newQueue[*generated.MqttClientProxyMessage](logger, "to the node"),
 	}
@@ -133,6 +137,7 @@ func (s *session) fromBroker(message brokerMessage) {
 		Topic: message.Topic, Retained: message.Retained,
 		PayloadVariant: &generated.MqttClientProxyMessage_Data{Data: message.Payload},
 	})
+	s.onData()
 }
 
 // feedBroker publishes until connCtx ends or the connection breaks. What was not
@@ -151,6 +156,9 @@ func (s *session) feedBroker(ctx, connCtx context.Context, conn brokerConn) {
 			s.toBroker.putBack(message)
 
 			return
+		}
+		if err == nil {
+			s.onData()
 		}
 		if err != nil && ctx.Err() == nil {
 			s.logger.Warn("message was not published to the MQTT broker", "error", err)
