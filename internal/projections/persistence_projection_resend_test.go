@@ -192,3 +192,21 @@ func TestPersistenceProjectionAppliesAStatusWhichOvertookItsMessage(t *testing.T
 		}
 	})
 }
+
+func TestPersistenceProjectionAnswerToAnEarlierAttemptFollowsTheMessage(t *testing.T) {
+	p := newResendProjection(t)
+	at := time.UnixMilli(1_700_000_000_000)
+	p.publish(bus.TopicTextMessage, attempt("10", "", at))
+	p.publish(bus.TopicMessageStatus, failure("10"))
+	p.publish(bus.TopicTextMessage, attempt("20", "10", at.Add(time.Hour)))
+
+	p.publish(bus.TopicTextMessage, domain.ChatMessage{
+		ChatKey: resendChat, DeviceMessageID: "11", ReplyToDeviceMessageID: "10", Emoji: 1,
+		Direction: domain.MessageDirectionIn, Body: "👍", Status: domain.MessageStatusSent, At: at.Add(2 * time.Hour),
+	})
+
+	msgs := p.stored()
+	if len(msgs) != 2 || msgs[1].DeviceMessageID != "11" || msgs[1].ReplyToDeviceMessageID != "20" {
+		t.Fatalf("unexpected messages: %+v", msgs)
+	}
+}

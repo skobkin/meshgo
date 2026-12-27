@@ -154,3 +154,27 @@ func TestChatStore_ResendFollowsAMovedChannel(t *testing.T) {
 		t.Fatalf("unexpected messages: %+v", msgs)
 	}
 }
+
+// Others may have received the attempt which failed, and answer that one.
+func TestChatStore_AnswersToAnEarlierAttemptFollowTheMessage(t *testing.T) {
+	s, at := resendStore(t)
+	s.AppendMessage(resentMessage(at))
+	s.UpdateMessageStatusByDeviceID("20", MessageStatusFailed, "TIMEOUT")
+	again := resentMessage(at)
+	again.DeviceMessageID, again.ReplacesDeviceMessageID = "30", "20"
+	s.AppendMessage(again)
+
+	for id, target := range map[string]string{"41": "10", "42": "20", "43": "30", "44": "5"} {
+		s.AppendMessage(ChatMessage{
+			ChatKey: resendChat, DeviceMessageID: id, ReplyToDeviceMessageID: target,
+			Direction: MessageDirectionIn, Body: "late", At: at.Add(2 * time.Hour),
+		})
+	}
+
+	want := map[string]string{"41": "30", "42": "30", "43": "30", "44": "5"}
+	for _, m := range s.Messages(resendChat) {
+		if target, ok := want[m.DeviceMessageID]; ok && m.ReplyToDeviceMessageID != target {
+			t.Errorf("message %s answers %q, want %q", m.DeviceMessageID, m.ReplyToDeviceMessageID, target)
+		}
+	}
+}

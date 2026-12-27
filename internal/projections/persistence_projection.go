@@ -137,6 +137,9 @@ func StartPersistenceProjection(
 	// early has the statuses which came before their message. Only the writer
 	// uses it.
 	early := domain.NewStatusBuffer(time.Now)
+	// replacedPackets has the packets of failed messages which were sent again. Only the
+	// writer uses it.
+	var replacedPackets domain.ReplacedPackets
 
 	go func() {
 		defer b.Unsubscribe(messageSub, bus.TopicTextMessage, bus.TopicMessageStatus)
@@ -154,6 +157,7 @@ func StartPersistenceProjection(
 						// Resolved on the writer, where the channels are moved too: the
 						// message may have been waiting since before a move.
 						msg, title := resolveChat(keys, event)
+						replacedPackets.Follow(&msg)
 						early.Apply(&msg)
 						replaced, err := msgRepo.ReplaceFailed(writeCtx, msg)
 						if err != nil {
@@ -161,6 +165,7 @@ func StartPersistenceProjection(
 						}
 						// The row keeps its time, so the chat stays as it is.
 						if replaced {
+							replacedPackets.Add(msg.ReplacesDeviceMessageID, msg.DeviceMessageID)
 							early.Forget(msg.DeviceMessageID)
 
 							return nil

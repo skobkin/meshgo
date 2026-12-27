@@ -24,6 +24,8 @@ type ChatStore struct {
 	tokenBySlot map[int]string
 	// early has the statuses which came before their message.
 	early *StatusBuffer
+	// replaced has the packets of failed messages which were sent again.
+	replaced ReplacedPackets
 }
 
 func NewChatStore() *ChatStore {
@@ -108,6 +110,7 @@ func (s *ChatStore) AppendMessage(msg ChatMessage) {
 	if msg.At.IsZero() {
 		msg.At = time.Now()
 	}
+	s.replaced.Follow(&msg)
 	s.early.Apply(&msg)
 	// Whatever becomes of msg, its status is with it from here on.
 	defer s.early.Forget(msg.DeviceMessageID)
@@ -213,7 +216,8 @@ func (s *ChatStore) replaceFailedLocked(msg ChatMessage) bool {
 	row.DeviceMessageID = msg.DeviceMessageID
 	row.Status, row.StatusReason = msg.Status, msg.StatusReason
 	row.MetaJSON = msg.MetaJSON
-	// Replies and reactions follow the message.
+	// Replies and reactions follow the message, also those which are yet to come.
+	s.replaced.Add(old, msg.DeviceMessageID)
 	for i := range msgs {
 		if msgs[i].ReplyToDeviceMessageID == old {
 			msgs[i].ReplyToDeviceMessageID = msg.DeviceMessageID
