@@ -148,3 +148,52 @@ type ClientNotification struct {
 	// KeyProblem is set if it carries the data of a duplicated or weak key.
 	KeyProblem bool
 }
+
+// MQTTProxyState tells what the MQTT proxy is doing.
+type MQTTProxyState string
+
+const (
+	// MQTTProxyDisallowed means that the user has turned it off in the app.
+	MQTTProxyDisallowed MQTTProxyState = "disallowed"
+	MQTTProxyNoNode     MQTTProxyState = "no_node"
+	// MQTTProxyLoading means that the node hasn't sent its settings yet.
+	MQTTProxyLoading      MQTTProxyState = "loading"
+	MQTTProxyNotRequested MQTTProxyState = "not_requested"
+	MQTTProxyConnecting   MQTTProxyState = "connecting"
+	MQTTProxyConnected    MQTTProxyState = "connected"
+	// MQTTProxyRetrying lasts until the next attempt succeeds.
+	MQTTProxyRetrying MQTTProxyState = "retrying"
+	// MQTTProxyFailed lasts until the node's settings change or it reconnects.
+	MQTTProxyFailed MQTTProxyState = "failed"
+)
+
+// MQTTProxyProblem is a reason for a failure which the user can do something about.
+type MQTTProxyProblem string
+
+const (
+	MQTTProxyProblemNone        MQTTProxyProblem = ""
+	MQTTProxyProblemLogin       MQTTProxyProblem = "login"
+	MQTTProxyProblemCertificate MQTTProxyProblem = "certificate"
+	MQTTProxyProblemAddress     MQTTProxyProblem = "address"
+	MQTTProxyProblemRootTopic   MQTTProxyProblem = "root_topic"
+)
+
+// MQTTProxyStatus describes the connection to the node's broker.
+type MQTTProxyStatus struct {
+	State MQTTProxyState
+	// Broker is its host and port, once they are known.
+	Broker  string
+	Problem MQTTProxyProblem
+	// Err has the details of the last failure.
+	Err string
+	// Subscriptions are those which the broker has accepted, and Refused the others.
+	Subscriptions int
+	Refused       int
+	// Skipped counts the channels whose name isn't known or can't be used in a
+	// topic.
+	Skipped int
+}
+
+// MQTTProxyStatusChanged tells that the status has to be read again. It carries
+// no value, because events may be merged or arrive late.
+type MQTTProxyStatusChanged struct{}

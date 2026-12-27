@@ -26,4 +26,6 @@ const (
 	TopicRawFrameOut        = "raw.frame.out"
 	TopicFirmwareNotices    = "app.firmware_notices"
 	TopicFirmwareAlerts     = "app.firmware_alerts"
+	// TopicMQTTProxyStatus carries busmsg.MQTTProxyStatusChanged.
+	TopicMQTTProxyStatus = "mqtt_proxy.status"
 )
