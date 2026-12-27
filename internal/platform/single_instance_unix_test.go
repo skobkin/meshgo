@@ -178,5 +178,7 @@ func runInstanceLockHelperProcess() {
 	}()
 
 	_, _ = fmt.Fprintln(os.Stdout, "ready")
-	select {}
+	// The parent kills this process. A sleep, unlike `select {}`, isn't taken for a deadlock
+	// by the runtime, and it is limited so that the helper doesn't outlive a parent which died.
+	time.Sleep(time.Minute)
 }
