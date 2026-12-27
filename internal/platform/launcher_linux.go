@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,13 +19,15 @@ type linuxLauncherManager struct {
 	env launcherEnv
 	// beforeCommit lets tests change a target right before it is written.
 	beforeCommit func(path string)
+	// iconChanged tells running programs to look for icons again. nil skips it.
+	iconChanged func() error
 }
 
 func newLauncherManager() LauncherManager {
 	// Without a home directory the decision skips.
 	home, _ := os.UserHomeDir()
 
-	return linuxLauncherManager{env: launcherEnv{
+	return linuxLauncherManager{iconChanged: announceIconChange, env: launcherEnv{
 		Getenv:      os.Getenv,
 		Home:        home,
 		UID:         os.Geteuid(),
@@ -83,6 +86,12 @@ func (m linuxLauncherManager) Sync(req LauncherRequest) (LauncherResult, error) 
 			// unchanged. Failing to touch it only delays the icon.
 			now := time.Now()
 			_ = os.Chtimes(filepath.Join(facts.DataDir, "icons", "hicolor"), now, now)
+		}
+		// Before the entry, so that the desktop finds the icon it names.
+		if m.iconChanged != nil {
+			if err := m.iconChanged(); err != nil {
+				slog.Debug("announce menu icon change", "path", icon.path, "error", err)
+			}
 		}
 	}
 

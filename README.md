@@ -53,7 +53,7 @@ cache, temporary and build folders, or when a system package already has a `mesh
   to the entry instead: MeshGo leaves an edited entry and its icon alone.
 - With several copies, the entry belongs to the one which created it, for as long as that program exists. An icon
   chosen in another copy shows in the menu when the menu's own copy starts next.
-- The desktop may show a new icon late.
+- The desktop may show a new icon late; KDE is told about it at once.
 - On Wayland, windows get their icon from this entry, not from the program.
 
 Packagers: see [`packaging/linux`](packaging/linux) for a sample desktop entry and icon.

@@ -473,6 +473,70 @@ func TestLauncherOwnDataDirInSystemDirs(t *testing.T) {
 	f.expect(t, LauncherResult{})
 }
 
+// Running desktops see a new or replaced icon only when told about it.
+func TestLauncherAnnouncesWrittenIcon(t *testing.T) {
+	f := newLauncherFixture(t)
+	calls := 0
+	var iconThen string
+	var entryThen []byte
+	manager := linuxLauncherManager{env: f.env, iconChanged: func() error {
+		calls++
+		iconThen = readTestFile(t, f.icon)
+		// #nosec G304 -- test paths are below a temporary directory.
+		entryThen, _ = os.ReadFile(f.entry)
+
+		return nil
+	}}
+	run := func(want LauncherResult, wantCalls int) {
+		t.Helper()
+		calls = 0
+		if got, err := manager.Sync(f.req); err != nil || got != want {
+			t.Fatalf("got %+v, %v, want %+v", got, err, want)
+		}
+		if calls != wantCalls {
+			t.Fatalf("got %d notifications, want %d", calls, wantCalls)
+		}
+	}
+
+	run(launcherCreated, 1)
+	if iconThen != string(testIconA) || entryThen != nil {
+		t.Fatalf("at creation: icon %q, entry %q", iconThen, entryThen)
+	}
+	run(LauncherResult{}, 0)
+
+	f.req.Icon = testIconB
+	run(launcherCreated, 1)
+	if iconThen != string(testIconB) {
+		t.Fatalf("at replacement: icon %q", iconThen)
+	}
+
+	removeTestFile(t, f.req.Executable)
+	f.req.Executable = f.executable(t, "bin/meshgo")
+	run(LauncherResult{EntryWritten: true}, 0)
+
+	f.req.Release = false
+	f.req.Icon = testIconC
+	run(LauncherResult{Skipped: LauncherSkipNotRelease}, 0)
+
+	f.req.Release = true
+	writeTestFile(t, f.icon, "mine", 0o644)
+	run(LauncherResult{Skipped: LauncherSkipForeignIcon}, 0)
+}
+
+func TestLauncherFailedIconNotificationKeepsEntry(t *testing.T) {
+	f := newLauncherFixture(t)
+	manager := linuxLauncherManager{env: f.env, iconChanged: func() error { return errors.New("no bus") }}
+
+	result, err := manager.Sync(f.req)
+
+	if err != nil || result != launcherCreated {
+		t.Fatalf("got %+v, %v", result, err)
+	}
+	if got := readTestFile(t, f.entry); got != string(renderLauncherEntry(f.req.Executable, sha256Hex(testIconA))) {
+		t.Fatalf("entry: %q", got)
+	}
+}
+
 // A failed entry write is the same state as a crash between the two writes.
 func TestLauncherRepairsAfterFailedEntryWrite(t *testing.T) {
 	if os.Getuid() == 0 {
@@ -551,7 +615,13 @@ func TestLauncherFailedIconWriteKeepsEntryAway(t *testing.T) {
 	// #nosec G302 -- test folder.
 	t.Cleanup(func() { _ = os.Chmod(icons, 0o700) })
 
-	result, err := linuxLauncherManager{env: f.env}.Sync(f.req)
+	manager := linuxLauncherManager{env: f.env, iconChanged: func() error {
+		t.Error("announced an icon which was not written")
+
+		return nil
+	}}
+
+	result, err := manager.Sync(f.req)
 
 	if err == nil || result != (LauncherResult{}) {
 		t.Fatalf("expected a failed icon write, got %+v, %v", result, err)
@@ -583,10 +653,15 @@ func TestLauncherKeepsFilesWhichAppearMeanwhile(t *testing.T) {
 				f.req.Icon = testIconB
 			}
 			target := tc.target(f)
+			announced := false
 			manager := linuxLauncherManager{env: f.env, beforeCommit: func(path string) {
 				if path == target {
 					writeTestFile(t, path, "theirs", 0o644)
 				}
+			}, iconChanged: func() error {
+				announced = true
+
+				return nil
 			}}
 
 			result, err := manager.Sync(f.req)
@@ -594,6 +669,9 @@ func TestLauncherKeepsFilesWhichAppearMeanwhile(t *testing.T) {
 			tc.want.Skipped = LauncherSkipTargetChanged
 			if err != nil || result != tc.want {
 				t.Fatalf("got %+v, %v, want %+v", result, err, tc.want)
+			}
+			if announced != tc.want.IconWritten {
+				t.Fatalf("announced: %v", announced)
 			}
 			if got := readTestFile(t, target); got != "theirs" {
 				t.Fatalf("replaced a file which appeared meanwhile: %q", got)
