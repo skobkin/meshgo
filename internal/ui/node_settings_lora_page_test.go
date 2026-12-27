@@ -518,13 +518,9 @@ func TestNodeLoRaPageIsDisabledWhileSaving(t *testing.T) {
 	node.awaitSave(t)
 	close(node.hold)
 	waitForCondition(t, func() bool { return hasVisibleText(page, "Saved LoRa settings.") })
-	fyne.DoAndWait(func() {
-		for _, label := range labels {
-			if disabled(label) {
-				t.Errorf("%q stays disabled after the save", label)
-			}
-		}
-	})
+	// The page enables its fields right after that text, and the test driver doesn't
+	// run both sides on one thread.
+	waitForCondition(t, func() bool { return !slices.ContainsFunc(labels, disabled) })
 }
 
 func TestNodeLoRaPageUses2_8MathWithoutAVersion(t *testing.T) {
