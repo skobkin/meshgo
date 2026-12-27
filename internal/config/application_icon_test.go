@@ -15,6 +15,7 @@ func TestApplicationIcons_Table(t *testing.T) {
 		{ID: "antenna", Name: "Antenna"},
 		{ID: "wave", Name: "Wave"},
 		{ID: "cell", Name: "Cell"},
+		{ID: "signal", Name: "Signal"},
 	}
 	if got := ApplicationIcons(); !slices.Equal(got, want) {
 		t.Fatalf("expected %v, got %v", want, got)

@@ -10,6 +10,7 @@ const (
 	ApplicationIconAntenna  ApplicationIcon = "antenna"
 	ApplicationIconWave     ApplicationIcon = "wave"
 	ApplicationIconCell     ApplicationIcon = "cell"
+	ApplicationIconSignal   ApplicationIcon = "signal"
 
 	DefaultApplicationIcon = ApplicationIconReceiver
 )
@@ -27,6 +28,7 @@ var applicationIcons = []ApplicationIconInfo{
 	{ID: ApplicationIconAntenna, Name: "Antenna"},
 	{ID: ApplicationIconWave, Name: "Wave"},
 	{ID: ApplicationIconCell, Name: "Cell"},
+	{ID: ApplicationIconSignal, Name: "Signal"},
 }
 
 // ApplicationIcons returns the selectable icons in display order.
