@@ -71,13 +71,21 @@ func ReportSkipped(ctx context.Context, skipped ...NodeProfileSkip) {
 	r.skipped = append(r.skipped, skipped...)
 }
 
-func (r *SaveReport) add(text string) {
+// cleanNodeText makes a text from the node fit to be shown: a single line of
+// printable characters, cut after maxRunes.
+func cleanNodeText(text string, maxRunes int) string {
 	text = strings.Join(strings.FieldsFunc(strings.ToValidUTF8(text, ""), func(c rune) bool {
 		return unicode.IsSpace(c) || !unicode.IsPrint(c)
 	}), " ")
-	if utf8.RuneCountInString(text) > saveWarningMaxRunes {
-		text = string([]rune(text)[:saveWarningMaxRunes]) + "…"
+	if utf8.RuneCountInString(text) > maxRunes {
+		text = string([]rune(text)[:maxRunes]) + "…"
 	}
+
+	return text
+}
+
+func (r *SaveReport) add(text string) {
+	text = cleanNodeText(text, saveWarningMaxRunes)
 
 	r.mu.Lock()
 	defer r.mu.Unlock()

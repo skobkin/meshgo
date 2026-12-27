@@ -1422,6 +1422,20 @@ func TestMeshtasticCodecDecodesNodeNumberAndClientNotification(t *testing.T) {
 	if frame.DownloadFrame {
 		t.Fatal("a notification is not a part of a download")
 	}
+
+	notice := &generated.ClientNotification{
+		Type: generated.ClientNotification_DUPLICATED_PUBLIC_KEY, Time: 1700000000, Message: "duplicate",
+		PayloadVariant: &generated.ClientNotification_DuplicatedPublicKey{DuplicatedPublicKey: &generated.DuplicatedPublicKey{}},
+	}
+	got := decode(&generated.FromRadio{PayloadVariant: &generated.FromRadio_ClientNotification{ClientNotification: notice}}).ClientNotification
+	if got == nil || got.Type != notice.Type || got.Time != 1700000000 || !got.KeyProblem {
+		t.Fatalf("typed notification: %+v", got)
+	}
+	notice.PayloadVariant = &generated.ClientNotification_LowEntropyKey{LowEntropyKey: &generated.LowEntropyKey{}}
+	got = decode(&generated.FromRadio{PayloadVariant: &generated.FromRadio_ClientNotification{ClientNotification: notice}}).ClientNotification
+	if got == nil || !got.KeyProblem {
+		t.Fatalf("low entropy key: %+v", got)
+	}
 }
 
 // Only the firmware's own flags count. It never tells "not signed" apart from

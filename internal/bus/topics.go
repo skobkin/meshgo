@@ -24,4 +24,6 @@ const (
 	TopicTracerouteUpdate   = "traceroute.update"
 	TopicRawFrameIn         = "raw.frame.in"
 	TopicRawFrameOut        = "raw.frame.out"
+	TopicFirmwareNotices    = "app.firmware_notices"
+	TopicFirmwareAlerts     = "app.firmware_alerts"
 )

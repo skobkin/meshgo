@@ -141,4 +141,10 @@ type ClientNotification struct {
 	Message string
 	// ReplyID is the ID of the message which caused it, or zero.
 	ReplyID uint32
+	// Type is unset by firmware before 2.8, and for some notifications.
+	Type generated.ClientNotification_NotificationType
+	// Time is in Unix seconds, or zero if the node has no clock.
+	Time uint32
+	// KeyProblem is set if it carries the data of a duplicated or weak key.
+	KeyProblem bool
 }

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	updates "github.com/skobkin/go4updates"
 
@@ -21,6 +22,9 @@ const (
 	notificationTitleNodeDiscovered = "New node discovered"
 	notificationTitleUpdatePrefix   = "Update available: "
 	notificationCurrentVersionLabel = "Current version: "
+	notificationTitleNodeWarning    = "Node warning"
+	// The firmware repeats a warning for every packet which it affects.
+	nodeWarningInterval = time.Hour
 )
 
 // NotificationService listens to bus events and emits user-facing notifications.
@@ -39,6 +43,16 @@ type NotificationService struct {
 
 	updateMu            sync.Mutex
 	lastNotifiedVersion string
+
+	// now and notifiedNotices are only used by the goroutine of Start.
+	now             func() time.Time
+	notifiedNotices map[notifiedNotice]time.Time
+}
+
+// notifiedNotice is a node warning which the limit is counted for.
+type notifiedNotice struct {
+	node uint64
+	key  firmwareNoticeKey
 }
 
 type messageMeta struct {
@@ -66,6 +80,9 @@ func NewNotificationService(
 		isForeground:  isForeground,
 		sender:        sender,
 		logger:        logger,
+
+		now:             time.Now,
+		notifiedNotices: make(map[notifiedNotice]time.Time),
 	}
 }
 
@@ -78,12 +95,14 @@ func (s *NotificationService) Start(ctx context.Context) {
 	nodeSub := s.bus.Subscribe(bus.TopicNodeDiscovered)
 	connSub := s.bus.Subscribe(bus.TopicConnStatus)
 	updateSub := s.bus.Subscribe(bus.TopicUpdateSnapshot)
+	alertSub := s.bus.Subscribe(bus.TopicFirmwareAlerts)
 
 	go func() {
 		defer s.bus.Unsubscribe(textSub, bus.TopicTextMessage)
 		defer s.bus.Unsubscribe(nodeSub, bus.TopicNodeDiscovered)
 		defer s.bus.Unsubscribe(connSub, bus.TopicConnStatus)
 		defer s.bus.Unsubscribe(updateSub, bus.TopicUpdateSnapshot)
+		defer s.bus.Unsubscribe(alertSub, bus.TopicFirmwareAlerts)
 
 		for {
 			select {
@@ -125,6 +144,15 @@ func (s *NotificationService) Start(ctx context.Context) {
 					continue
 				}
 				s.handleUpdateSnapshot(snapshot)
+			case raw, ok := <-alertSub:
+				if !ok {
+					return
+				}
+				alert, ok := raw.(firmwareAlert)
+				if !ok {
+					continue
+				}
+				s.handleFirmwareAlert(alert)
 			}
 		}
 	}()
@@ -258,6 +286,31 @@ func (s *NotificationService) handleUpdateSnapshot(snapshot updates.Result) {
 		Title:   notificationTitleUpdatePrefix + latestVersion,
 		Content: notificationCurrentVersionLabel + currentVersion,
 	})
+}
+
+// handleFirmwareAlert shows key problems and the duty cycle limit. Other
+// warnings of the node are only shown in the app. The alerts come from
+// FirmwareNoticeCollector, which knows the node they belong to.
+func (s *NotificationService) handleFirmwareAlert(alert firmwareAlert) {
+	prefs := s.notificationPrefs()
+	if !s.shouldNotify(prefs, prefs.Events.NodeWarnings) {
+		return
+	}
+
+	now := s.now()
+	for notice, at := range s.notifiedNotices {
+		if now.Sub(at) >= nodeWarningInterval {
+			delete(s.notifiedNotices, notice)
+		}
+	}
+	notice := notifiedNotice{node: alert.node, key: alert.key}
+	if _, ok := s.notifiedNotices[notice]; ok {
+		return
+	}
+	// Only what is sent counts: one kept back above must not silence the next.
+	s.notifiedNotices[notice] = now
+
+	s.send(notifications.Payload{Title: notificationTitleNodeWarning, Content: alert.text})
 }
 
 func (s *NotificationService) shouldNotify(prefs config.NotificationConfig, kindEnabled bool) bool {

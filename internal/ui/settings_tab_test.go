@@ -258,6 +258,9 @@ func TestSettingsTabNotificationDefaults(t *testing.T) {
 	if checkbox := mustFindCheckByText(t, tab, "Update available"); !checkbox.Checked {
 		t.Fatalf("expected update notifications to be enabled by default")
 	}
+	if checkbox := mustFindCheckByText(t, tab, "Node warnings"); !checkbox.Checked {
+		t.Fatalf("expected node warnings to be enabled by default")
+	}
 }
 
 func TestSettingsTabMapDisplayDefaults(t *testing.T) {
@@ -374,6 +377,7 @@ func TestSettingsTabSavePersistsNotificationSettings(t *testing.T) {
 	fynetest.Tap(nodeCheckbox)
 	fynetest.Tap(connCheckbox)
 	fynetest.Tap(updateCheckbox)
+	fynetest.Tap(mustFindCheckByText(t, tab, "Node warnings"))
 
 	saveButton := mustFindButtonByText(t, tab, "Save")
 	fynetest.Tap(saveButton)
@@ -392,6 +396,9 @@ func TestSettingsTabSavePersistsNotificationSettings(t *testing.T) {
 	}
 	if saved.UI.Notifications.Events.UpdateAvailable {
 		t.Fatalf("expected update notifications to be saved as disabled")
+	}
+	if saved.UI.Notifications.Events.NodeWarnings {
+		t.Fatalf("expected node warnings to be saved as disabled")
 	}
 }
 

@@ -311,6 +311,8 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 	if notification := wire.GetClientNotification(); notification != nil {
 		out.ClientNotification = &busmsg.ClientNotification{
 			Level: notification.GetLevel(), Message: notification.GetMessage(), ReplyID: notification.GetReplyId(),
+			Type: notification.GetType(), Time: notification.GetTime(),
+			KeyProblem: notification.GetDuplicatedPublicKey() != nil || notification.GetLowEntropyKey() != nil,
 		}
 	}
 	if lora := wire.GetConfig().GetLora(); lora != nil {
