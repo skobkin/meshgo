@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -704,4 +705,35 @@ func TestLauncherIsIndependentFromAutostart(t *testing.T) {
 		!strings.Contains(entry, "\nExec="+quoteDesktopExecArg(f.req.Executable)+"\n") {
 		t.Fatalf("Exec must have no arguments: %q", entry)
 	}
+}
+
+func TestLauncherWithoutHardLinks(t *testing.T) {
+	noLinks := func(oldname, newname string) error {
+		return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: syscall.EPERM}
+	}
+
+	t.Run("creates both files", func(t *testing.T) {
+		f := newLauncherFixture(t)
+		result, err := linuxLauncherManager{env: f.env, link: noLinks}.Sync(f.req)
+		if err != nil || result != launcherCreated {
+			t.Fatalf("got %+v, %v", result, err)
+		}
+		f.assertNoLeftovers(t)
+		f.expect(t, LauncherResult{})
+	})
+
+	t.Run("keeps a file which appears meanwhile", func(t *testing.T) {
+		f := newLauncherFixture(t)
+		manager := linuxLauncherManager{env: f.env, link: noLinks, beforeCommit: func(path string) {
+			writeTestFile(t, path, "theirs", 0o644)
+		}}
+		result, err := manager.Sync(f.req)
+		if err != nil || result != (LauncherResult{Skipped: LauncherSkipTargetChanged}) {
+			t.Fatalf("got %+v, %v", result, err)
+		}
+		if got := readTestFile(t, f.icon); got != "theirs" {
+			t.Fatalf("icon: %q", got)
+		}
+		f.assertNoLeftovers(t)
+	})
 }

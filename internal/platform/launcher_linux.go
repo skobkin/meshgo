@@ -19,6 +19,8 @@ type linuxLauncherManager struct {
 	env launcherEnv
 	// beforeCommit lets tests change a target right before it is written.
 	beforeCommit func(path string)
+	// link replaces os.Link in tests. nil means os.Link.
+	link func(oldname, newname string) error
 	// iconChanged tells running programs to look for icons again. nil skips it.
 	iconChanged func() error
 }
@@ -186,7 +188,8 @@ func readLauncherTarget(path string) (launcherTarget, error) {
 
 // write stores data if the target is still as it was read, and reports whether
 // it did. A missing target is created with a hard link, which never replaces a
-// file.
+// file. Where the file system has no hard links, it is checked again and renamed
+// like an existing one.
 func (m linuxLauncherManager) write(old launcherTarget, data []byte) (bool, error) {
 	tmpPath, err := writeTempFile(old.path, data, 0o644)
 	if err != nil {
@@ -200,15 +203,18 @@ func (m linuxLauncherManager) write(old launcherTarget, data []byte) (bool, erro
 	}
 
 	if !old.exists {
-		err := os.Link(tmpPath, old.path)
+		link := m.link
+		if link == nil {
+			link = os.Link
+		}
+		err := link(tmpPath, old.path)
+		if err == nil {
+			return true, nil
+		}
 		if errors.Is(err, fs.ErrExist) {
 			return false, nil
 		}
-		if err != nil {
-			return false, fmt.Errorf("link temp file: %w", err)
-		}
-
-		return true, nil
+		slog.Debug("link menu file, renaming instead", "path", old.path, "error", err)
 	}
 
 	current, err := readLauncherTarget(old.path)
