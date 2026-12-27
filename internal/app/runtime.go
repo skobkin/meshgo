@@ -76,6 +76,7 @@ type RuntimeDomain struct {
 	NodeDiscovery *projections.NodeDiscoveryProjection
 	NodeMetadata  *projections.NodeMetadataProjection
 	Capabilities  *NodeCapabilitiesTracker
+	LocalPosition *LocalPositionTracker
 }
 
 // RuntimeConnectivity contains transport and radio services used for device communication.
@@ -169,6 +170,8 @@ func Initialize(parent context.Context) (*Runtime, error) {
 	rt.Domain.NodeMetadata = nodeMetadata
 	rt.Domain.Capabilities = NewNodeCapabilitiesTracker()
 	rt.Domain.Capabilities.Start(ctx, b)
+	rt.Domain.LocalPosition = NewLocalPositionTracker()
+	rt.Domain.LocalPosition.Start(ctx, b)
 
 	writerQueue := persistence.NewWriterQueue(logMgr.Logger("persistence"), 512)
 	writerQueue.Start(ctx)

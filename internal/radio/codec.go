@@ -39,6 +39,8 @@ type DecodedFrame struct {
 	RegionPresets  *generated.LoRaRegionPresetMap
 	// LocalUser is the owner of the node which the app is connected to.
 	LocalUser *generated.User
+	// OwnPosition is where that node says it is, for app.LocalPositionTracker.
+	OwnPosition *OwnPosition
 }
 
 // MyInfo identifies the node which the app is connected to.

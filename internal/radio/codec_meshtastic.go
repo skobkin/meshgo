@@ -334,6 +334,7 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 		if nodeInfo.GetNum() == c.localNodeNum.Load() {
 			out.NodeInfo = NodeInfoOwnerLocal
 			out.LocalUser = nodeInfo.GetUser()
+			out.OwnPosition = ownPositionFromNodeInfo(nodeInfo, c.localNodeNum.Load())
 		}
 		nodeUpdate := decodeNodeInfo(nodeInfo, out.NodeInfo == NodeInfoOwnerLocal, now)
 		assignSplitNodeUpdates(&out, nodeUpdate)
@@ -443,6 +444,7 @@ func decodePacket(packet *generated.MeshPacket, now time.Time, localNode uint32,
 			assignSplitNodeUpdates(out, nodeUpdate)
 		}
 	case generated.PortNum_POSITION_APP:
+		out.OwnPosition = ownPositionFromPacket(packet, decoded.GetPayload(), localNode)
 		if nodeUpdate, ok := decodeNodePositionFromPacket(packet, decoded.GetPayload(), heardAt, positionAt, now); ok {
 			assignSplitNodeUpdates(out, nodeUpdate)
 		}
