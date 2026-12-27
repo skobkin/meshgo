@@ -173,8 +173,8 @@ func TestDialPahoReportsALostConnection(t *testing.T) {
 	if err := receive(t, conn.Lost()); err == nil {
 		t.Fatal("no reason")
 	}
-	if err := conn.Publish(t.Context(), brokerMessage{Topic: "a"}); err == nil {
-		t.Fatal("published without a connection")
+	if err := conn.Publish(t.Context(), brokerMessage{Topic: "a"}); !errors.Is(err, errNotConnected) {
+		t.Fatalf("publish without a connection: %v", err)
 	}
 }
 

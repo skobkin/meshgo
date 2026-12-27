@@ -29,6 +29,7 @@ type fakeConn struct {
 
 	// Guarded by the broker's mutex.
 	published []brokerMessage
+	broken    bool // but not reported as lost yet
 	closed    bool
 }
 
@@ -48,6 +49,9 @@ func (c *fakeConn) Subscribe(ctx context.Context, _ []string) (int, error) {
 func (c *fakeConn) Publish(_ context.Context, message brokerMessage) error {
 	c.broker.mu.Lock()
 	defer c.broker.mu.Unlock()
+	if c.broken {
+		return errNotConnected
+	}
 	c.published = append(c.published, message)
 
 	return nil
@@ -262,6 +266,9 @@ func TestServiceRelaysBothWays(t *testing.T) {
 		}})
 		run.fromNode("", "no topic")
 		run.fromNode("no/payload", "")
+		// A broker drops the connection because of these.
+		run.fromNode("msh/2/e/#local/!0000abcd", "channel with a wildcard")
+		run.fromNode("msh/2/e/a+b/!0000abcd", "channel with a wildcard")
 		published := run.broker.published(conn)
 		if len(published) != 2 {
 			t.Fatalf("published %+v", published)
@@ -582,6 +589,32 @@ func TestServiceKeepsTheLatestMessagesDuringAnOutage(t *testing.T) {
 			if want := strconv.Itoa(500 - queueSize + i); string(message.Payload) != want {
 				t.Fatalf("message %d is %s, want %s", i, message.Payload, want)
 			}
+		}
+	})
+}
+
+// The client knows of a loss a little earlier than the session does.
+func TestServiceKeepsWhatABrokenConnectionDidNotTake(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		run := startProxy(t, true)
+		run.connectNode(asking())
+		first := run.conn(1)
+		run.broker.mu.Lock()
+		first.broken = true
+		run.broker.mu.Unlock()
+		want := []string{"1", "2", "3"}
+		for _, body := range want {
+			run.fromNode("t", body)
+		}
+		synctest.Wait()
+		first.lost <- errTest
+		time.Sleep(initialRetryDelay)
+		var got []string
+		for _, message := range run.broker.published(run.conn(2)) {
+			got = append(got, string(message.Payload))
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("published %q, want %q", got, want)
 		}
 	})
 }

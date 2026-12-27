@@ -3,6 +3,7 @@ package mqttproxy
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 )
@@ -34,16 +35,31 @@ func (q *queue[T]) put(item T) {
 	defer q.mu.Unlock()
 	if len(q.items) == queueSize {
 		q.items = q.items[1:]
-		q.dropped++
-		if time.Since(q.loggedAt) >= dropLogInterval {
-			q.logger.Warn("MQTT proxy drops messages", "count", q.dropped, "queue", q.name)
-			q.dropped, q.loggedAt = 0, time.Now()
-		}
+		q.noteDrop()
 	}
 	q.items = append(q.items, item)
-	select {
-	case q.ready <- struct{}{}:
-	default:
+	signal(q.ready)
+}
+
+// putBack returns an item which was taken last, unless newer ones have filled the
+// queue.
+func (q *queue[T]) putBack(item T) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.items) == queueSize {
+		q.noteDrop()
+
+		return
+	}
+	q.items = slices.Insert(q.items, 0, item)
+	signal(q.ready)
+}
+
+func (q *queue[T]) noteDrop() {
+	q.dropped++
+	if time.Since(q.loggedAt) >= dropLogInterval {
+		q.logger.Warn("MQTT proxy drops messages", "count", q.dropped, "queue", q.name)
+		q.dropped, q.loggedAt = 0, time.Now()
 	}
 }
 

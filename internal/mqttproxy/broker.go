@@ -37,6 +37,7 @@ var (
 	errUntrustedCertificate = errors.New("broker's certificate is not trusted")
 	errNoAnswer             = errors.New("the broker doesn't answer")
 	errClosedByBroker       = errors.New("the broker closed the connection")
+	errNotConnected         = errors.New("not connected to the broker")
 )
 
 type brokerMessage struct {
@@ -49,7 +50,9 @@ type brokerMessage struct {
 type brokerConn interface {
 	// Subscribe returns how many of the filters the broker has refused.
 	Subscribe(ctx context.Context, filters []string) (refused int, err error)
-	// Publish waits until the broker confirms the message.
+	// Publish waits until the broker confirms the message. It returns
+	// errNotConnected if the message was not sent because the connection has
+	// broken. Lost tells about that as well, but maybe a little later.
 	Publish(ctx context.Context, message brokerMessage) error
 	// Lost gets one error when the connection breaks, but not after Close.
 	Lost() <-chan error
@@ -233,6 +236,9 @@ func (c *pahoConn) Publish(ctx context.Context, message brokerMessage) error {
 	_, err := await(ctx, func() mqtt.Token {
 		return c.client.Publish(message.Topic, atLeastOnce, message.Retained, message.Payload)
 	})
+	if errors.Is(err, mqtt.ErrNotConnected) {
+		err = errNotConnected
+	}
 	if err != nil {
 		return fmt.Errorf("publish: %w", err)
 	}

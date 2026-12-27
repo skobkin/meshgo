@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 
 	"github.com/skobkin/meshgo/internal/bus"
@@ -174,6 +175,14 @@ func (s *Service) fromNode(message *generated.MqttClientProxyMessage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.current == nil || s.serving.State == busmsg.MQTTProxyFailed {
+		return
+	}
+	if strings.ContainsAny(message.GetTopic(), wildcards) {
+		// A broker has to drop the connection because of such a topic. The name of
+		// a channel can cause it.
+		s.logger.Warn("message from the node has a wildcard in its topic, not publishing it")
+		s.logger.Debug("topic with a wildcard", "topic", message.GetTopic())
+
 		return
 	}
 	s.current.toBroker.put(brokerMessage{Topic: message.GetTopic(), Payload: payload, Retained: message.GetRetained()})

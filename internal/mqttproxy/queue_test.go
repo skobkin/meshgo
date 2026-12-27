@@ -41,6 +41,25 @@ func TestQueueTakeWaits(t *testing.T) {
 	})
 }
 
+func TestQueuePutBack(t *testing.T) {
+	q := newQueue[int](slog.New(slog.DiscardHandler), "test")
+	for i := range queueSize {
+		q.put(i)
+	}
+	first, _ := q.next()
+	q.putBack(first)
+	if len(q.items) != queueSize || q.items[0] != 0 || q.items[1] != 1 {
+		t.Fatalf("expected the item to be the first again, got %v", q.items)
+	}
+
+	first, _ = q.next()
+	q.put(queueSize)
+	q.putBack(first)
+	if len(q.items) != queueSize || q.items[0] != 1 {
+		t.Fatalf("expected newer items to be kept instead, got %v", q.items)
+	}
+}
+
 func TestQueueKeepsItemsFromACanceledReader(t *testing.T) {
 	q := newQueue[int](slog.New(slog.DiscardHandler), "test")
 	q.put(1)

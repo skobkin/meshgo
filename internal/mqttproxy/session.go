@@ -133,7 +133,8 @@ func (s *session) fromBroker(message brokerMessage) {
 	})
 }
 
-// feedBroker publishes until connCtx ends. A message which gets no confirmation is
+// feedBroker publishes until connCtx ends or the connection breaks. What was not
+// sent is left to the next connection. A message which gets no confirmation is
 // not repeated: a broker may drop the connection because of it, over and over.
 func (s *session) feedBroker(ctx, connCtx context.Context, conn brokerConn) {
 	for {
@@ -144,6 +145,11 @@ func (s *session) feedBroker(ctx, connCtx context.Context, conn brokerConn) {
 		publishCtx, cancel := context.WithTimeout(connCtx, publishTimeout)
 		err := conn.Publish(publishCtx, message)
 		cancel()
+		if errors.Is(err, errNotConnected) {
+			s.toBroker.putBack(message)
+
+			return
+		}
 		if err != nil && ctx.Err() == nil {
 			s.logger.Warn("message was not published to the MQTT broker", "error", err)
 		}
