@@ -41,6 +41,11 @@ type DecodedFrame struct {
 	LocalUser *generated.User
 	// OwnPosition is where that node says it is, for app.LocalPositionTracker.
 	OwnPosition *OwnPosition
+
+	// MQTTProxyMessage is what the node wants to be published to its broker.
+	MQTTProxyMessage *generated.MqttClientProxyMessage
+	// MQTTProxySetup is set on the frame which completes a requested download.
+	MQTTProxySetup *MQTTProxySetup
 }
 
 // MyInfo identifies the node which the app is connected to.
@@ -140,5 +145,6 @@ type Codec interface {
 	EncodeTraceroute(to uint32, channel uint32) (EncodedTraceroute, error)
 	EncodeNodeInfoRequest(to uint32, channel uint32, requester *generated.User) (EncodedNodeInfoRequest, error)
 	EncodeTelemetryRequest(to uint32, channel uint32, kind TelemetryRequestKind) (EncodedTelemetryRequest, error)
+	EncodeMQTTProxy(msg *generated.MqttClientProxyMessage) ([]byte, error)
 	DecodeFromRadio(payload []byte) (DecodedFrame, error)
 }

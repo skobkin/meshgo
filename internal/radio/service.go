@@ -79,6 +79,7 @@ type Service struct {
 	node    connectedNode
 
 	nodeNumbers nodeNumbers
+	proxyGate   proxyGate
 
 	ackTrackMu sync.Mutex
 	ackTrack   map[string]ackTrackState
@@ -294,6 +295,7 @@ func (s *Service) runTransport(ctx context.Context) {
 		go s.runRefresh(connCtx)
 		err := s.runReader(ctx)
 		cancelConn()
+		s.proxyGate.shut(0)
 		s.newEpoch()
 		// Before the status, so that no one learns of the next connection first.
 		s.nodeNumbers.forget()
@@ -411,6 +413,7 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 		if s.fullDownloadDone.CompareAndSwap(false, true) {
 			s.logger.Debug("full download completed")
 		}
+		s.proxyGate.answered(decoded.ConfigCompleteID)
 		// Before the completion is published and the next frame is read, so that
 		// whatever follows finds the chats in step with the channels.
 		s.finishDownload(ctx, decoded)
@@ -657,6 +660,7 @@ func (s *Service) sendWantConfig(ctx context.Context) error {
 	// Before writing, so that a quick reply can't come first. A failed write is
 	// repeated like a lost request.
 	s.download.requested(id, &s.channels.epoch)
+	s.proxyGate.shut(id)
 	writeCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	if err := s.transport.WriteFrame(writeCtx, payload); err != nil {

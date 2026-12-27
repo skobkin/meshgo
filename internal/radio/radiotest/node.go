@@ -44,6 +44,10 @@ type Node struct {
 	heldID   uint32
 	requests []uint32
 	texts    []*generated.MeshPacket
+	// mqtt is left out of downloads while it is nil.
+	mqtt     *generated.ModuleConfig_MQTTConfig
+	downlink []int
+	proxied  []*generated.MqttClientProxyMessage
 	// num is the current number, and renumber the one which the next
 	// set_config changes it to.
 	num      uint32
@@ -87,6 +91,11 @@ func (n *Node) WriteFrame(_ context.Context, payload []byte) error {
 	if id := wire.GetWantConfigId(); id != 0 {
 		n.download(id)
 	}
+	if message := wire.GetMqttClientProxyMessage(); message != nil {
+		n.mu.Lock()
+		n.proxied = append(n.proxied, message)
+		n.mu.Unlock()
+	}
 	packet := wire.GetPacket()
 	switch packet.GetDecoded().GetPortnum() {
 	case generated.PortNum_TEXT_MESSAGE_APP:
@@ -112,6 +121,20 @@ func (n *Node) SetPreset(preset generated.Config_LoRaConfig_ModemPreset) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.preset = preset
+}
+
+// SetMQTT gives downloads an MQTT config.
+func (n *Node) SetMQTT(config *generated.ModuleConfig_MQTTConfig) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.mqtt = config
+}
+
+// SetDownlink sets which channels have downlink enabled, by their index.
+func (n *Node) SetDownlink(channels ...int) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.downlink = channels
 }
 
 // AfterDownload queues frames which follow the next completed download.
@@ -199,6 +222,14 @@ func (n *Node) Texts() []*generated.MeshPacket {
 	return slices.Clone(n.texts)
 }
 
+// ProxyMessages returns the MQTT messages written to the node.
+func (n *Node) ProxyMessages() []*generated.MqttClientProxyMessage {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	return slices.Clone(n.proxied)
+}
+
 // Text makes a channel message from another node.
 func Text(channel, id uint32, body string) *generated.FromRadio {
 	return &generated.FromRadio{PayloadVariant: &generated.FromRadio_Packet{Packet: &generated.MeshPacket{
@@ -216,7 +247,9 @@ func (n *Node) channelLocked(index int) *generated.Channel {
 		if index == 0 {
 			channel.Role = generated.Channel_PRIMARY
 		}
-		channel.Settings = &generated.ChannelSettings{Name: n.channels[index], Psk: []byte{1}}
+		channel.Settings = &generated.ChannelSettings{
+			Name: n.channels[index], Psk: []byte{1}, DownlinkEnabled: slices.Contains(n.downlink, index),
+		}
 	}
 
 	return channel
@@ -238,6 +271,11 @@ func (n *Node) download(id uint32) {
 		n.Send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_Channel{Channel: n.channelLocked(index)}})
 	}
 	n.Send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_Config{Config: n.loraLocked()}})
+	if n.mqtt != nil {
+		n.Send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_ModuleConfig{ModuleConfig: &generated.ModuleConfig{
+			PayloadVariant: &generated.ModuleConfig_Mqtt{Mqtt: n.mqtt},
+		}}})
+	}
 	if n.nodeCount > 0 {
 		for _, peer := range n.peers {
 			n.sendNodeInfo(peer)

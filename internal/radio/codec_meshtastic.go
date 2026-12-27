@@ -31,6 +31,7 @@ type MeshtasticCodec struct {
 	localNodeNum atomic.Uint32
 	heartbeatID  atomic.Uint32
 	channels     *channelTitles
+	mqttProxy    mqttProxyCollector
 }
 
 func NewMeshtasticCodec() (*MeshtasticCodec, error) {
@@ -40,6 +41,7 @@ func NewMeshtasticCodec() (*MeshtasticCodec, error) {
 	}
 	seed := binary.BigEndian.Uint32(seedRaw[:])
 	c := &MeshtasticCodec{channels: newChannelTitles()}
+	c.mqttProxy.reset()
 	c.packetID.Store(seed)
 
 	return c, nil
@@ -300,6 +302,7 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 	if my := wire.GetMyInfo(); my != nil {
 		// A node starts sending its config with this.
 		c.channels.reset()
+		c.mqttProxy.reset()
 		out.DownloadStart = &DownloadStart{NodesTotal: int(my.GetNodedbCount())}
 		if my.GetMyNodeNum() != 0 {
 			c.localNodeNum.Store(my.GetMyNodeNum())
@@ -308,6 +311,7 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 		}
 		out.MyInfo = &MyInfo{NodeNum: my.GetMyNodeNum(), DeviceID: my.GetDeviceId()}
 	}
+	c.mqttProxy.apply(&wire)
 	if notification := wire.GetClientNotification(); notification != nil {
 		out.ClientNotification = &busmsg.ClientNotification{
 			Level: notification.GetLevel(), Message: notification.GetMessage(), ReplyID: notification.GetReplyId(),
@@ -328,8 +332,10 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 		if expected != 0 && configID == expected {
 			out.WantConfigReady = true
 			out.ChannelDownload = download
+			out.MQTTProxySetup = c.mqttProxy.setup(c.localNodeNum.Load())
 		}
 	}
+	out.MQTTProxyMessage = wire.GetMqttClientProxyMessage()
 
 	if nodeInfo := wire.GetNodeInfo(); nodeInfo != nil {
 		out.NodeInfo = NodeInfoOwnerOther
