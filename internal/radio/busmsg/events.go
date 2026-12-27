@@ -34,6 +34,7 @@ const (
 	ConnectionPauseNone     ConnectionPause = ""
 	ConnectionPauseFailed   ConnectionPause = "failed"
 	ConnectionPauseCanceled ConnectionPause = "canceled" // by the user
+	ConnectionPauseManual   ConnectionPause = "manual"   // disconnected by the user
 )
 
 // ConnectionStatus is a bus event snapshot of current transport status.

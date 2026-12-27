@@ -1,13 +1,20 @@
 package ui
 
 import (
+	"context"
+	"io"
+	"log/slog"
 	"reflect"
 	"testing"
+	"time"
 
 	meshapp "github.com/skobkin/meshgo/internal/app"
+	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio"
+	"github.com/skobkin/meshgo/internal/radio/busmsg"
+	"github.com/skobkin/meshgo/internal/radio/radiotest"
 )
 
 func TestBuildRuntimeDependencies_MapsRuntimeAndLaunch(t *testing.T) {
@@ -149,6 +156,43 @@ func TestBuildRuntimeDependencies_ConnectsPositionTracker(t *testing.T) {
 	tracker := reflect.ValueOf(dep.Actions.NodeSettings).Elem().FieldByName("position")
 	if tracker.Pointer() != reflect.ValueOf(rt.Domain.LocalPosition).Pointer() {
 		t.Fatal("the node settings service doesn't follow the position tracker")
+	}
+}
+
+// Disconnect of the dialog reaches the radio service, which then stays offline.
+func TestBuildRuntimeDependencies_ConnectsDisconnect(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	messageBus := bus.New(logger)
+	codec, err := radio.NewMeshtasticCodec()
+	if err != nil {
+		t.Fatalf("create codec: %v", err)
+	}
+	service := radio.NewService(logger, messageBus, radiotest.NewNode("Alpha"), codec)
+	statuses := messageBus.Subscribe(bus.TopicConnStatus)
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(func() {
+		cancel()
+		messageBus.Close()
+	})
+	dep := BuildRuntimeDependencies(&meshapp.Runtime{
+		Domain:       meshapp.RuntimeDomain{NodeStore: domain.NewNodeStore()},
+		Connectivity: meshapp.RuntimeConnectivity{Radio: service},
+	}, LaunchOptions{}, func() {})
+	if dep.Actions.OnDisconnect == nil {
+		t.Fatal("expected a disconnect action")
+	}
+
+	// Before the start, so that no connection is made at all.
+	dep.Actions.OnDisconnect()
+	service.Start(ctx)
+
+	select {
+	case raw := <-statuses:
+		if status, ok := raw.(busmsg.ConnectionStatus); !ok || status.Paused != busmsg.ConnectionPauseManual {
+			t.Fatalf("expected a manual disconnect, got %+v", raw)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no status")
 	}
 }
 

@@ -152,6 +152,7 @@ type ActionDependencies struct {
 	OnMapViewportChanged      func(zoom, x, y int)
 	OnMapDisplayConfigChanged func(cfg config.MapDisplayConfig)
 	OnRetryConnection         func()
+	OnDisconnect              func()
 	SetBluetoothPrompter      func(prompter transport.BluetoothPrompter)
 	OnClearDB                 func() error
 	OnClearCache              func() error

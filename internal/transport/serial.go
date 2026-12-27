@@ -18,10 +18,25 @@ type SerialTransport struct {
 	portName string
 	baudRate int
 
-	mu      sync.Mutex
-	port    serial.Port
-	writeMu sync.Mutex
+	mu   sync.Mutex
+	port serial.Port
+	// writes belongs to port, and is replaced with it.
+	writes *serialWrites
 }
+
+// serialWrites orders the writes to one opened port. A write to a port which
+// takes no data blocks, and closing the port doesn't wake it, so callers give up
+// on it instead. It keeps the turn, so that nothing gets mixed with its frame.
+type serialWrites struct {
+	turn   chan struct{}
+	closed chan struct{}
+}
+
+func newSerialWrites() *serialWrites {
+	return &serialWrites{turn: make(chan struct{}, 1), closed: make(chan struct{})}
+}
+
+var errSerialClosed = errors.New("serial port was closed")
 
 func NewSerialTransport(portName string, baudRate int) *SerialTransport {
 	return &SerialTransport{
@@ -109,7 +124,7 @@ func (t *SerialTransport) Connect(ctx context.Context) error {
 
 		return fmt.Errorf("set serial read timeout: %w", err)
 	}
-	t.port = port
+	t.port, t.writes = port, newSerialWrites()
 	logger.Info("connected")
 
 	return nil
@@ -124,8 +139,12 @@ func (t *SerialTransport) Close() error {
 
 		return nil
 	}
+	// First, so that no writer goes on with a descriptor which may be reused.
+	if t.writes != nil {
+		close(t.writes.closed)
+	}
 	err := t.port.Close()
-	t.port = nil
+	t.port, t.writes = nil, nil
 	if err != nil {
 		logger.Warn("close failed", "error", err)
 
@@ -168,7 +187,7 @@ func (t *SerialTransport) ReadFrame(ctx context.Context) ([]byte, error) {
 
 func (t *SerialTransport) WriteFrame(ctx context.Context, payload []byte) error {
 	logger := transportLogger("serial")
-	port, err := t.currentPort()
+	port, writes, err := t.currentWrites()
 	if err != nil {
 		logger.Debug("write frame failed: not connected", "error", err)
 
@@ -182,10 +201,7 @@ func (t *SerialTransport) WriteFrame(ctx context.Context, payload []byte) error 
 		return err
 	}
 
-	t.writeMu.Lock()
-	defer t.writeMu.Unlock()
-
-	if err := writeFull(ctx, port, frame); err != nil {
+	if err := writes.write(ctx, port, frame); err != nil {
 		logger.Warn("write frame failed", "payload_len", len(payload), "frame_len", len(frame), "error", err)
 
 		return fmt.Errorf("write frame: %w", err)
@@ -203,6 +219,60 @@ func (t *SerialTransport) currentPort() (serial.Port, error) {
 	}
 
 	return t.port, nil
+}
+
+func (t *SerialTransport) currentWrites() (serial.Port, *serialWrites, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.port == nil {
+		return nil, nil, errors.New("transport is not connected")
+	}
+	if t.writes == nil {
+		t.writes = newSerialWrites()
+	}
+
+	return t.port, t.writes, nil
+}
+
+// write returns when the frame is written, ctx ends or the port is closed,
+// even if the port still holds on to the frame.
+func (w *serialWrites) write(ctx context.Context, port io.Writer, frame []byte) error {
+	select {
+	case w.turn <- struct{}{}:
+	case <-ctx.Done():
+		return fmt.Errorf("wait for an earlier write: %w", ctx.Err())
+	case <-w.closed:
+		return errSerialClosed
+	}
+	done := make(chan error, 1)
+	go func() {
+		err := writeFull(ctx, writerUntil{Writer: port, closed: w.closed}, frame)
+		<-w.turn
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-w.closed:
+		return errSerialClosed
+	}
+}
+
+// writerUntil stops writing once closed is closed.
+type writerUntil struct {
+	io.Writer
+	closed <-chan struct{}
+}
+
+func (w writerUntil) Write(p []byte) (int, error) {
+	select {
+	case <-w.closed:
+		return 0, errSerialClosed
+	default:
+		return w.Writer.Write(p)
+	}
 }
 
 // frameCheck tells when to give up a frame which has begun: on cancellation or

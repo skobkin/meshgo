@@ -246,6 +246,14 @@ func sendFailure(req chatSendRequest, err error) chatNoticeEntry {
 		text: req.action + " was not sent.", attempt: req.attempt,
 	}
 	switch {
+	case errors.Is(err, radio.ErrNotConnected):
+		// Nothing was transmitted. The sentinel only, as what it wraps tells
+		// the user nothing.
+		entry.retry = &req
+		entry.reason = chatNoticeSentence(radio.ErrNotConnected.Error())
+	case errors.Is(err, radio.ErrWriteInterrupted):
+		entry.text = req.action + " may not have been sent:"
+		entry.reason = chatNoticeSentence(radio.ErrWriteInterrupted.Error())
 	case errors.Is(err, radio.ErrChannelsUnknown):
 		// Nothing was transmitted, so it can be tried again as it is. No reason:
 		// the channel list was not there yet, which "Send paused" tells for as

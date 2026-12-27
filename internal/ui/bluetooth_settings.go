@@ -98,7 +98,7 @@ func newBluetoothSettingsForm(dep RuntimeDependencies, setStatus func(string)) *
 		showBluetoothNodeDialog(window, scan, runAsync, runOnUI, openSettings, func(device DiscoveredBluetoothDevice) {
 			settingsLogger.Info("Bluetooth node chosen", "address", device.Address, "name", device.Name)
 			f.setNode(device.Name, device.Address)
-			setStatus("Save the settings to connect to the node.")
+			setStatus(chosenNodeText(dep))
 		})
 	})
 	buttons := container.NewHBox(chooseButton)

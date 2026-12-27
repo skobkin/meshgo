@@ -21,6 +21,7 @@ import (
 const (
 	headerDetailsCopy  = "Copy"
 	headerDetailsClose = "Close"
+	headerDisconnect   = "Disconnect"
 	headerUnknown      = "Unknown"
 
 	// Geometry at the default text size.
@@ -29,6 +30,8 @@ const (
 	headerDetailsLabel       float32 = 151
 	headerDetailsRowGap      float32 = 6
 	headerDetailsButtonWidth float32 = 85
+	// That of an action on the left. The row still fits the narrowest window.
+	headerDetailsActionWidth float32 = 114
 	headerDetailsButtonGap   float32 = 10
 	// The dialog's padding. With that of a label it is the reference's inset.
 	headerDetailsPadding float32 = 12
@@ -46,7 +49,10 @@ type headerDetailRow struct {
 // left. It is there while the view has it.
 type headerDetailAction struct {
 	text string
-	run  func()
+	tone fyne.ThemeColorName // of the text
+	// closes marks an action which closes the dialog before it runs.
+	closes bool
+	run    func()
 }
 
 // headerDetailsView is what a details dialog shows for a state.
@@ -231,7 +237,7 @@ type headerDetails struct {
 type headerDetailButton struct {
 	button *headerDialogButton
 	object fyne.CanvasObject
-	run    func()
+	action headerDetailAction
 }
 
 type headerDetailCell struct {
@@ -245,7 +251,19 @@ func (h *windowHeader) showStatus(restore fyne.Focusable) {
 		return
 	}
 	h.tooltips.Hide(h.statusArea)
-	h.showDetails(headerStatusTitle, false, nodeDetails, restore)
+	h.showDetails(headerStatusTitle, false, h.statusDetails, restore)
+}
+
+// statusDetails is nodeDetails with what the user can do about the connection.
+func (h *windowHeader) statusDetails(state windowHeaderState) headerDetailsView {
+	view := nodeDetails(state)
+	if state.disconnect && h.actions.Disconnect != nil {
+		view.actions = []headerDetailAction{{
+			text: headerDisconnect, tone: widgets.WindowColorBad, closes: true, run: h.actions.Disconnect,
+		}}
+	}
+
+	return view
 }
 
 // showProxy opens the dialog of the MQTT proxy.
@@ -327,8 +345,8 @@ func (h *windowHeader) showDetails(
 	closeButton := newHeaderDialogButton(headerDetailsClose, nil, d.close, d.close)
 	d.fixed = []fyne.CanvasObject{
 		layout.NewSpacer(),
-		d.dialogButton(d.copyButton, widgets.WindowColorText),
-		d.dialogButton(closeButton, widgets.WindowColorAccent),
+		d.dialogButton(d.copyButton, headerDetailsButtonWidth, widgets.WindowColorText),
+		d.dialogButton(closeButton, headerDetailsButtonWidth, widgets.WindowColorAccent),
 	}
 	d.buttons = container.NewWithoutLayout(d.fixed...)
 	d.onScale(func(s float32) {
@@ -368,14 +386,18 @@ func (d *headerDetails) rescale(s float32) {
 }
 
 // dialogButton dresses a button of the dialog's bottom row.
-func (d *headerDetails) dialogButton(button *headerDialogButton, text fyne.ThemeColorName) fyne.CanvasObject {
-	width := canvas.NewRectangle(color.Transparent)
+func (d *headerDetails) dialogButton(
+	button *headerDialogButton,
+	width float32,
+	text fyne.ThemeColorName,
+) fyne.CanvasObject {
+	least := canvas.NewRectangle(color.Transparent)
 	d.onScale(func(s float32) {
-		width.SetMinSize(fyne.NewSize(headerDetailsButtonWidth*s, 0))
+		least.SetMinSize(fyne.NewSize(width*s, 0))
 		button.Refresh()
 	})
 
-	return container.NewThemeOverride(container.NewStack(width, button), recoloredTheme{
+	return container.NewThemeOverride(container.NewStack(least, button), recoloredTheme{
 		theme.ColorNameButton:     widgets.ChatColorDialogButton,
 		theme.ColorNameForeground: text,
 	})
@@ -389,10 +411,10 @@ func (d *headerDetails) applyActions(actions []headerDetailAction) {
 		button, ok := d.actions[action.text]
 		if !ok {
 			text := action.text
-			button.button = newHeaderDialogButton(text, nil, func() { d.actions[text].run() }, d.close)
-			button.object = d.dialogButton(button.button, widgets.WindowColorText)
+			button.button = newHeaderDialogButton(text, nil, func() { d.press(text) }, d.close)
+			button.object = d.dialogButton(button.button, headerDetailsActionWidth, action.tone)
 		}
-		button.run = action.run
+		button.action = action
 		d.actions[action.text] = button
 	}
 	if slices.Equal(texts, d.shownTexts) {
@@ -414,6 +436,18 @@ func (d *headerDetails) applyActions(actions []headerDetailAction) {
 	if lost {
 		canvas.Focus(d.copyButton)
 	}
+}
+
+// press runs the action of a button, unless its dialog is closed already.
+func (d *headerDetails) press(text string) {
+	if d.header.details != d {
+		return
+	}
+	action := d.actions[text].action
+	if action.closes {
+		d.close()
+	}
+	action.run()
 }
 
 // updateDetails shows the new state in the open dialog, or closes a dialog which

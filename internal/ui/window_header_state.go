@@ -75,6 +75,9 @@ type windowHeaderState struct {
 	canOpen  bool
 
 	retry bool
+	// disconnect marks that there is a connection, or an attempt at one, which
+	// the user can end.
+	disconnect bool
 
 	// cloud is empty while the MQTT proxy isn't shown, and proxy is zero then.
 	cloud resources.UIIcon
@@ -103,12 +106,20 @@ func describeWindowHeader(in windowHeaderInput) windowHeaderState {
 		state.stage, state.shortStage, state.shortestStage = stage, stage, shortest
 	}
 
+	offline := func() {
+		show(resources.UIIconDisconnected, widgets.WindowColorBad, "Disconnected")
+		center("Disconnected", "Offline")
+	}
+
 	switch {
 	case conn.Paused != busmsg.ConnectionPauseNone:
-		if conn.Paused == busmsg.ConnectionPauseCanceled {
+		switch conn.Paused {
+		case busmsg.ConnectionPauseCanceled:
 			show(resources.UIIconPaused, widgets.WindowColorMuted, "Paused")
 			center("Paused", "Paused")
-		} else {
+		case busmsg.ConnectionPauseManual:
+			offline()
+		default:
 			show(resources.UIIconDisconnected, widgets.WindowColorBad, "Connection failed")
 			center("Connection failed", "Failed")
 			state.errorLine = flattenLine(conn.Err)
@@ -118,6 +129,7 @@ func describeWindowHeader(in windowHeaderInput) windowHeaderState {
 		show(resources.UIIconNotConfigured, widgets.WindowColorMuted, "Not configured")
 		center("Not configured", "Not set up")
 	case conn.State == busmsg.ConnectionStateConnecting, conn.State == busmsg.ConnectionStateReconnecting:
+		state.disconnect = true
 		// A Reconnecting status without a failure is about another target, which
 		// gets its first attempt.
 		if in.FailedBefore {
@@ -134,7 +146,7 @@ func describeWindowHeader(in windowHeaderInput) windowHeaderState {
 			center("Connecting…", "Connecting…")
 		}
 	case conn.State == busmsg.ConnectionStateConnected:
-		state.connected = true
+		state.connected, state.disconnect = true, true
 		if in.Download.ChannelsReady {
 			show(resources.UIIconConnected, widgets.WindowColorGood, "Connected")
 		} else {
@@ -145,8 +157,7 @@ func describeWindowHeader(in windowHeaderInput) windowHeaderState {
 		state.setLocalNode(in.LocalNode)
 		state.setProxy(in.Proxy)
 	case conn.State == busmsg.ConnectionStateDisconnected:
-		show(resources.UIIconDisconnected, widgets.WindowColorBad, "Disconnected")
-		center("Disconnected", "Offline")
+		offline()
 	}
 
 	return state

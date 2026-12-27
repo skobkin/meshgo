@@ -36,6 +36,8 @@ type windowHeaderActions struct {
 	// OpenLocalNode opens the overview of the node; onClose runs when it is closed.
 	OpenLocalNode func(nodeID string, onClose func())
 	Retry         func()
+	// Disconnect ends the connection from the status dialog, or is nil.
+	Disconnect func()
 	// Notices is what the bell opens, or nil.
 	Notices FirmwareNoticeLog
 }

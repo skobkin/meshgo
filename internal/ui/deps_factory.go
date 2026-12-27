@@ -56,6 +56,7 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 
 	dep.Actions.OnSave = rt.SaveAndApplyConfig
 	dep.Actions.OnRetryConnection = rt.RetryConnection
+	dep.Actions.OnDisconnect = rt.DisconnectNode
 	if rt.Connectivity.ConnectionTransport != nil {
 		dep.Actions.SetBluetoothPrompter = rt.Connectivity.ConnectionTransport.BluetoothPrompts().SetPrompter
 	}

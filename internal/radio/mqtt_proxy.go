@@ -155,16 +155,21 @@ func (g *proxyGate) wait(ctx context.Context) error {
 // SendMQTTProxy hands a message from the broker to the node. It waits until the
 // node takes such messages, or until ctx ends.
 func (s *Service) SendMQTTProxy(ctx context.Context, msg *generated.MqttClientProxyMessage) error {
+	// Before any wait, so that a message can't get to a later connection.
+	ticket := s.ticketForNext()
 	payload, err := s.codec.EncodeMQTTProxy(msg)
 	if err != nil {
 		return err
+	}
+	if ticket.refused {
+		return ErrNotConnected
 	}
 	if err := s.proxyGate.wait(ctx); err != nil {
 		return fmt.Errorf("wait for the node: %w", err)
 	}
 	writeCtx, cancel := context.WithTimeout(ctx, mqttProxyWriteTimeout)
 	defer cancel()
-	if err := s.transport.WriteFrame(writeCtx, payload); err != nil {
+	if err := s.writeFrame(writeCtx, ticket, payload, dataFrame); err != nil {
 		return fmt.Errorf("send MQTT proxy frame: %w", err)
 	}
 	s.bus.Publish(bus.TopicRawFrameOut, busmsg.RawFrame{Hex: strings.ToUpper(hex.EncodeToString(payload)), Len: len(payload)})

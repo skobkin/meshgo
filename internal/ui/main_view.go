@@ -287,8 +287,9 @@ func buildMainView(
 		OpenLocalNode: func(nodeID string, onClose func()) {
 			openLocalNodeOverview(window, dep, nodeNav(), nodeID, onClose)
 		},
-		Retry:   connectionPause.retry,
-		Notices: dep.Data.FirmwareNotices,
+		Retry:      connectionPause.retry,
+		Disconnect: dep.Actions.OnDisconnect,
+		Notices:    dep.Data.FirmwareNotices,
 	})
 	connStatusPresenter := newConnectionStatusPresenter(dep, window, settingsConnStatus, header)
 	connStatusPresenter.SetConnection(initialStatus)

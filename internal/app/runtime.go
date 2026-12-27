@@ -358,14 +358,25 @@ func (r *Runtime) SaveAndApplyConfig(cfg config.AppConfig) error {
 	return nil
 }
 
-// RetryConnection connects again at the user's request. Unlike an automatic
-// attempt, it may ask for a Bluetooth PIN.
+// RetryConnection connects again at the user's request, also after
+// DisconnectNode. Unlike an automatic attempt, it may ask for a Bluetooth PIN.
 func (r *Runtime) RetryConnection() {
 	if r.Connectivity.ConnectionTransport == nil || r.Connectivity.Radio == nil {
 		return
 	}
-	r.Connectivity.ConnectionTransport.AllowPairing()
-	r.Connectivity.Radio.RetryNow()
+	// The radio calls it when it can't be used up by an earlier attempt which is
+	// still being canceled.
+	r.Connectivity.Radio.Connect(r.Connectivity.ConnectionTransport.AllowPairing)
+}
+
+// DisconnectNode ends the connection to the node and keeps it that way until
+// RetryConnection or the next start. It doesn't wait for the connection to close.
+func (r *Runtime) DisconnectNode() {
+	if r.Connectivity.Radio == nil {
+		return
+	}
+	slog.Info("node disconnect requested", "trigger", "user_action")
+	r.Connectivity.Radio.Disconnect()
 }
 
 // SelectedChat is the saved chat and the revision its key belongs to.

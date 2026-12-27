@@ -25,6 +25,8 @@ type headerCalls struct {
 	opened  []string
 	onClose func()
 	retries int
+
+	disconnects int
 }
 
 func (c *headerCalls) actions() windowHeaderActions {
@@ -32,7 +34,8 @@ func (c *headerCalls) actions() windowHeaderActions {
 		OpenLocalNode: func(nodeID string, onClose func()) {
 			c.opened, c.onClose = append(c.opened, nodeID), onClose
 		},
-		Retry: func() { c.retries++ },
+		Retry:      func() { c.retries++ },
+		Disconnect: func() { c.disconnects++ },
 	}
 }
 
@@ -126,6 +129,7 @@ func allHeaderStates() []windowHeaderState {
 		describeWindowHeader(windowHeaderInput{Conn: failing}),
 		headerNodesState(45, 120), headerNodesState(45, 0), headerReadyState("Demo Node"), headerReadyState(long),
 		headerPausedState(busmsg.ConnectionPauseCanceled), headerPausedState(busmsg.ConnectionPauseFailed),
+		headerPausedState(busmsg.ConnectionPauseManual),
 		describeWindowHeader(windowHeaderInput{Conn: failing, FailedBefore: true}),
 		headerProxyState(headerProxyStatus(busmsg.MQTTProxyConnected)),
 	}
@@ -649,8 +653,9 @@ func TestWindowHeaderStatusOpensDetailsOnly(t *testing.T) {
 		t.Fatalf("expected no action, got %v and %d retries", calls.opened, calls.retries)
 	}
 
-	// The cross is the first button, then Copy and Close.
+	// The cross is the first button, then Disconnect, Copy and Close.
 	fynetest.Tap(header.statusArea)
+	window.Canvas().FocusNext()
 	window.Canvas().FocusNext()
 	window.Canvas().FocusNext()
 	pressHeaderKey(window.Canvas(), fyne.KeySpace)
@@ -660,6 +665,7 @@ func TestWindowHeaderStatusOpensDetailsOnly(t *testing.T) {
 		t.Fatalf("expected the rows copied, got %q", got)
 	}
 	window.Canvas().Unfocus()
+	window.Canvas().FocusNext()
 	window.Canvas().FocusNext()
 	window.Canvas().FocusNext()
 	window.Canvas().FocusNext()

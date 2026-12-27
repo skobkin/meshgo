@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -189,6 +190,23 @@ func TestChatsTabRetriesARefusedMessage(t *testing.T) {
 	h.finish(t, again, nil)
 	if h.entry.Text != "" || h.replyShown() {
 		t.Fatal("expected the composer to be cleared")
+	}
+}
+
+// The radio service tells a message which never left from one which was cut off.
+func TestChatsTabNoticeOfAnEndedConnection(t *testing.T) {
+	h := newGateTestTab(t)
+	h.ready()
+	h.finish(t, h.sendDraft(t, "hello"), fmt.Errorf("x: %w: %w", radio.ErrNotConnected, context.Canceled))
+	expectNotices(t, h.tab, "Message was not sent. "+radio.ErrNotConnected.Error()+".")
+	if !h.retryShown(chatNoticeMessage) {
+		t.Fatal("expected Retry")
+	}
+
+	h.finish(t, h.sendDraft(t, "hello"), fmt.Errorf("x: %w: %w", radio.ErrWriteInterrupted, context.Canceled))
+	expectNotices(t, h.tab, "Message may not have been sent: "+radio.ErrWriteInterrupted.Error()+".")
+	if h.retryShown(chatNoticeMessage) {
+		t.Fatal("expected no Retry for a message which may have been sent")
 	}
 }
 

@@ -231,6 +231,11 @@ func (s *NotificationService) handleConnectionStatus(status busmsg.ConnectionSta
 		status.State != busmsg.ConnectionStateDisconnected {
 		return
 	}
+	// The user knows what they have just done. The state is noted above, so that
+	// what follows is told about.
+	if status.Paused == busmsg.ConnectionPauseManual {
+		return
+	}
 	if !s.shouldNotify(prefs, prefs.Events.ConnectionStatus) {
 		return
 	}

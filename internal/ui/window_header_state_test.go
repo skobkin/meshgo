@@ -61,10 +61,10 @@ func TestDescribeWindowHeader(t *testing.T) {
 		return state
 	}
 	readyState := with(base(resources.UIIconConnected, widgets.WindowColorGood, "Connected"),
-		func(s *windowHeaderState) { s.connected = true })
+		func(s *windowHeaderState) { s.connected, s.disconnect = true, true })
 	loading := func(stage, short, shortest string, bar progressBarKind, value float64, counts bool) windowHeaderState {
 		state := base(resources.UIIconConnecting, widgets.WindowColorWarn, "Connected")
-		state.connected, state.syncing = true, true
+		state.connected, state.syncing, state.disconnect = true, true, true
 		state.stage, state.shortStage, state.shortestStage = stage, short, shortest
 		state.bar, state.value, state.counts = bar, value, counts
 
@@ -83,10 +83,11 @@ func TestDescribeWindowHeader(t *testing.T) {
 	}
 	connecting := centered(base(resources.UIIconNodeConnecting, widgets.WindowColorAccent, "Connecting"),
 		"Connecting…", "Connecting…")
+	connecting.disconnect = true
 	reconnecting := func(line, full string) windowHeaderState {
 		state := centered(base(resources.UIIconNodeReconnecting, widgets.WindowColorWarn, "Reconnecting"),
 			"Reconnecting…", "Retrying…")
-		state.errorLine, state.fullError = line, full
+		state.errorLine, state.fullError, state.disconnect = line, full, true
 
 		return state
 	}
@@ -261,6 +262,18 @@ func TestDescribeWindowHeader(t *testing.T) {
 			},
 			want: centered(base(resources.UIIconDisconnected, widgets.WindowColorBad, "Disconnected"),
 				"Disconnected", "Offline"),
+		},
+		{
+			name: "disconnected by the user",
+			in: windowHeaderInput{
+				Conn: busmsg.ConnectionStatus{
+					State: busmsg.ConnectionStateDisconnected, TransportName: "bluetooth", Target: target,
+					Paused: busmsg.ConnectionPauseManual,
+				},
+				LocalNode: headerLocalSnapshot("Demo Node"), CanRetry: true, Proxy: proxyConnected,
+			},
+			want: with(centered(base(resources.UIIconDisconnected, widgets.WindowColorBad, "Disconnected"),
+				"Disconnected", "Offline"), func(s *windowHeaderState) { s.retry = true }),
 		},
 		{
 			name: "canceled",

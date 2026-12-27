@@ -35,6 +35,12 @@ func (n *connectedNode) identify(id string) {
 	n.id.Store(&id)
 }
 
+// drop makes the node unknown at once. forget has to follow, as it waits for a
+// message which is going out.
+func (n *connectedNode) drop() {
+	n.id.Store(nil)
+}
+
 // forget is called once the connection is closed, before another one is made.
 func (n *connectedNode) forget(ctx context.Context) {
 	// Without the lock the service is stopping, and nothing is connected again.

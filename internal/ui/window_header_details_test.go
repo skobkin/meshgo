@@ -644,7 +644,9 @@ func TestWindowHeaderDetailsActions(t *testing.T) {
 	header.showDetails(headerStatusTitle, false, func(state windowHeaderState) headerDetailsView {
 		view := nodeDetails(state)
 		if state.connected {
-			view.actions = []headerDetailAction{{text: "Act", run: func() { runs, ranFor = runs+1, state.nodeName }}}
+			view.actions = []headerDetailAction{{
+				text: "Act", tone: widgets.WindowColorText, run: func() { runs, ranFor = runs+1, state.nodeName },
+			}}
 		}
 
 		return view

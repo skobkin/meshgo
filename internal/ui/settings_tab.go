@@ -209,7 +209,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 			settingsLogger.Info("network node chosen", "address", node.Address, "id", node.ID)
 			// The address, as every node is called "Meshtastic".
 			hostEntry.SetText(node.Address.String())
-			status.SetText("Save the settings to connect to the node.")
+			status.SetText(chosenNodeText(dep))
 		})
 	})
 	hostRow := container.NewBorder(nil, nil, nil, findNodeButton, hostEntry)
@@ -620,9 +620,13 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 
 				return
 			}
+			warning := "Changing transport will clear the local database before reconnecting. Continue?"
+			if manuallyDisconnected(dep) {
+				warning = "Changing transport will clear the local database. Continue?"
+			}
 			dialog.ShowConfirm(
 				"Switch transport?",
-				"Changing transport will clear the local database before reconnecting. Continue?",
+				warning,
 				func(ok bool) {
 					if !ok {
 						settingsLogger.Info("transport switch canceled by user")

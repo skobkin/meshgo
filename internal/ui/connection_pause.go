@@ -15,7 +15,30 @@ import (
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
 
-const connectText = "Connect"
+const (
+	connectText = "Connect"
+	// What to do with a newly chosen node.
+	saveToConnectText = "Save the settings to connect to the node."
+	// Saving alone doesn't end a manual disconnect.
+	saveOfflineText = "Save the settings, then press " + connectText + " to use the node."
+)
+
+// manuallyDisconnected reports that the user has disconnected, so that saving
+// the settings connects to nothing.
+func manuallyDisconnected(dep RuntimeDependencies) bool {
+	status, ok := currentConnStatus(dep)
+
+	return ok && status.Paused == busmsg.ConnectionPauseManual
+}
+
+// chosenNodeText tells what to do after a node has been chosen in the settings.
+func chosenNodeText(dep RuntimeDependencies) string {
+	if manuallyDisconnected(dep) {
+		return saveOfflineText
+	}
+
+	return saveToConnectText
+}
 
 // connectionPauseNotice explains why connecting has stopped and offers to go on:
 // once in a dialog, and with a button for as long as the pause lasts. The button

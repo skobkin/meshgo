@@ -25,6 +25,7 @@ import (
 	"github.com/skobkin/meshgo/internal/radio"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 	"github.com/skobkin/meshgo/internal/radio/radiotest"
+	"github.com/skobkin/meshgo/internal/transport"
 )
 
 // startChannelApp wires a runtime and a radio service on node as
@@ -32,7 +33,7 @@ import (
 // runs before the service connects.
 func startChannelApp(
 	t *testing.T,
-	node *radiotest.Node,
+	node transport.Transport,
 	beforeStart ...func(*meshapp.Runtime),
 ) (*meshapp.Runtime, *radio.Service) {
 	t.Helper()
@@ -190,7 +191,12 @@ type mainViewApp struct {
 // startMainViewApp opens the main view with the history of an earlier run, which
 // is there before the node is: the channel chat "Alpha", which is open, and the
 // direct chat "Bob".
-func startMainViewApp(t *testing.T, ui *uiQueue, node *radiotest.Node) mainViewApp {
+func startMainViewApp(
+	t *testing.T,
+	ui *uiQueue,
+	node transport.Transport,
+	configure ...func(*meshapp.Runtime, *radio.Service, *RuntimeDependencies),
+) mainViewApp {
 	t.Helper()
 	var conn atomic.Pointer[busmsg.ConnectionStatus]
 	rt, service := startChannelApp(t, node, func(rt *meshapp.Runtime) {
@@ -234,6 +240,9 @@ func startMainViewApp(t *testing.T, ui *uiQueue, node *radiotest.Node) mainViewA
 			CurrentDownloadStatus: service.DownloadStatus,
 		},
 		Actions: ActionDependencies{Sender: service, OnChatSelected: rt.RememberSelectedChat},
+	}
+	for _, change := range configure {
+		change(rt, service, &dep)
 	}
 
 	window := fynetest.NewTempWindow(t, widget.NewLabel(""))

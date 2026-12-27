@@ -47,6 +47,8 @@ type sendRequest struct {
 	text    string
 	opts    TextSendOptions
 	result  chan SendResult
+	// link is the connection which was there when the message was queued.
+	link linkTicket
 }
 
 type ackTrackState struct {
@@ -64,10 +66,32 @@ type Service struct {
 	outbox    chan sendRequest
 	retryNow  chan struct{}
 
+	// connectingMu guards what the connection loop is doing and what the user
+	// wants from it.
 	connectingMu sync.Mutex
 	connecting   bool
-	// retryAsked is set by a RetryNow during the running or the last attempt.
+	// retryAsked is set by a RetryNow or Connect during the running or the last attempt.
 	retryAsked bool
+	linked     bool
+	// cancelRound is nil once Disconnect has used it, until the next round.
+	cancelRound context.CancelCauseFunc
+	prepare     func()
+	// stopped is set from Disconnect until Connect. It changes under connectingMu.
+	stopped atomic.Bool
+	// wake is signalled by Disconnect and Connect, see await.
+	wake chan struct{}
+
+	// Only the connection loop uses these: the status published last, whether it
+	// announces an attempt which is still to start, and the Disconnect which was
+	// last logged.
+	published   busmsg.ConnectionStatus
+	announced   bool
+	loggedStops uint64
+
+	// See writeFrame.
+	writeGate chanLock
+	link      atomic.Pointer[linkState]
+	stops     atomic.Uint64
 
 	// fullDownloadDone is true once the node has sent everything, including its
 	// node list, on the current connection.
@@ -102,10 +126,12 @@ func NewService(logger *slog.Logger, b bus.MessageBus, tr transport.Transport, c
 		outbox:    make(chan sendRequest, 128),
 		ackTrack:  make(map[string]ackTrackState),
 		retryNow:  make(chan struct{}, 1),
+		wake:      make(chan struct{}, 1),
 
 		channels:    channelState{lock: make(chanLock, 1)},
 		requestLock: make(chanLock, 1),
 		refresh:     make(chan struct{}, 1),
+		writeGate:   make(chanLock, 1),
 		node:        connectedNode{lock: make(chanLock, 1)},
 	}
 	s.newEpoch()
@@ -127,57 +153,8 @@ func (s *Service) RequestFullConfig() {
 	}
 }
 
-// RetryNow makes the service reconnect without waiting for the next attempt, for
-// example because the connection settings have changed.
-//
-// During an attempt it starts no other one. Otherwise there would be another one
-// right after this one, even if the user has just canceled it. Only an attempt
-// which fails with an offer to retry, or because a pairing is needed, is followed
-// at once: the request may have come too late for it.
-func (s *Service) RetryNow() {
-	s.connectingMu.Lock()
-	defer s.connectingMu.Unlock()
-	if s.connecting {
-		s.retryAsked = true
-
-		return
-	}
-	select {
-	case s.retryNow <- struct{}{}:
-	default:
-	}
-}
-
-// connect runs one connection attempt.
-func (s *Service) connect(ctx context.Context) error {
-	s.setConnecting(true)
-	defer s.setConnecting(false)
-
-	return s.transport.Connect(ctx)
-}
-
-func (s *Service) setConnecting(connecting bool) {
-	s.connectingMu.Lock()
-	defer s.connectingMu.Unlock()
-	s.connecting = connecting
-	if connecting {
-		s.retryAsked = false
-		// This attempt is what an earlier RetryNow has asked for.
-		select {
-		case <-s.retryNow:
-		default:
-		}
-	}
-}
-
-func (s *Service) retryWasAsked() bool {
-	s.connectingMu.Lock()
-	defer s.connectingMu.Unlock()
-
-	return s.retryAsked
-}
-
-// waitForUser waits until RetryNow is called. It reports false if ctx has ended.
+// waitForUser waits until RetryNow or Connect is called. It reports false if ctx
+// has ended.
 func (s *Service) waitForUser(ctx context.Context) bool {
 	select {
 	case <-ctx.Done():
@@ -208,6 +185,9 @@ func (s *Service) waitForRetry(ctx context.Context, backoff time.Duration) (time
 }
 
 func (s *Service) Start(ctx context.Context) {
+	// Before anything can be sent, which would otherwise pass for a service
+	// without connections.
+	s.link.Store(&linkState{})
 	go s.runOutbox(ctx)
 	go s.runTransport(ctx)
 }
@@ -234,7 +214,7 @@ func (s *Service) SendText(chatKey, text string, opts TextSendOptions) <-chan Se
 		return resCh
 	}
 
-	s.outbox <- sendRequest{chatKey: chatKey, text: text, opts: opts, result: resCh}
+	s.outbox <- sendRequest{chatKey: chatKey, text: text, opts: opts, result: resCh, link: s.ticket()}
 
 	return resCh
 }
@@ -249,110 +229,286 @@ func (s *Service) LocalNodeID() string {
 }
 
 func (s *Service) runTransport(ctx context.Context) {
-	backoff := initialRetryDelay
-	// carried is a failure which stays visible while connecting again: of a
-	// connection dropped because the node didn't answer, until it is heard, or of
-	// an attempt which offers a retry, which is hard to catch between attempts.
-	var carried busmsg.ConnectionStatus
-	for {
-		if err := ctx.Err(); err != nil {
-			return
-		}
-
-		status := s.connStatus(busmsg.ConnectionStateConnecting, nil)
-		// Another target has not failed yet.
-		if status.TransportName == carried.TransportName && status.Target == carried.Target {
-			status.Err, status.OfferRetry = carried.Err, carried.OfferRetry
-		}
-		s.bus.Publish(bus.TopicConnStatus, status)
-		if err := s.connect(ctx); err != nil {
-			carried = busmsg.ConnectionStatus{}
-			if errors.Is(err, transport.ErrReplaced) {
-				// RetryNow has no effect if the canceled attempt outlasts the change.
-				s.logger.Info("connection settings have changed, connecting again")
-				backoff = initialRetryDelay
-
-				continue
-			}
-			if userAction := new(transport.UserActionError); errors.As(err, &userAction) {
-				if errors.Is(err, transport.ErrPairingNeeded) && s.retryWasAsked() {
-					s.logger.Info("pairing is needed and was asked for, connecting again", "error", err)
-					backoff = initialRetryDelay
-
-					continue
-				}
-				s.logger.Warn("transport connect needs the user, pausing", "error", err)
-				s.publishPaused(err)
-				if !s.waitForUser(ctx) {
-					return
-				}
-				backoff = initialRetryDelay
-
-				continue
-			}
-			failed := s.connStatus(busmsg.ConnectionStateReconnecting, err)
-			s.bus.Publish(bus.TopicConnStatus, failed)
-			s.logger.Error("transport connect failed", "error", err)
-			if failed.OfferRetry {
-				carried = failed
-				if s.retryWasAsked() {
-					backoff = initialRetryDelay
-
-					continue
-				}
-			}
-			var ok bool
-			if backoff, ok = s.waitForRetry(ctx, backoff); !ok {
+	// From here on there are connections. Start has done it already, unless a test
+	// runs the loop alone.
+	s.link.CompareAndSwap(nil, &linkState{})
+	state := retryState{backoff: initialRetryDelay}
+	for ctx.Err() == nil {
+		round, cancel, ok := s.beginRound(ctx)
+		if !ok {
+			// Disconnect may have come right after a round which it didn't end.
+			state = retryState{backoff: initialRetryDelay}
+			// Nothing is in progress now, so the status can be asked for. It may
+			// differ from what was published while something was.
+			s.publishOffline(s.connStatus(busmsg.ConnectionStateDisconnected, nil))
+			select {
+			case <-ctx.Done():
 				return
+			case <-s.retryNow:
+				// Either Connect, or the settings have changed and the status with them.
 			}
 
 			continue
 		}
-
-		backoff = initialRetryDelay
-		// There is nothing to retry anymore, although the node isn't heard yet.
-		if carried.OfferRetry {
-			carried = busmsg.ConnectionStatus{}
-			s.publishConnStatus(busmsg.ConnectionStateConnecting, nil)
-		}
-		s.fullDownloadDone.Store(false)
-		s.download.reset()
-		s.newEpoch()
-		s.announceDownload()
-		s.channels.forgetWrites()
-		// Whatever was asked for before is covered by the request below.
-		select {
-		case <-s.refresh:
-		default:
-		}
-		s.requestConfig(ctx)
-
-		connCtx, cancelConn := context.WithCancel(ctx)
-		go s.runKeepAlive(connCtx)
-		go s.runRefresh(connCtx)
-		err := s.runReader(ctx)
-		cancelConn()
-		s.proxyGate.shut(0)
-		s.newEpoch()
-		// Before the status, so that no one learns of the next connection first.
-		s.nodeNumbers.forget()
-		_ = s.transport.Close()
-		s.node.forget(ctx)
-		dropped := s.connStatus(busmsg.ConnectionStateReconnecting, err)
-		carried = busmsg.ConnectionStatus{}
-		if errors.Is(err, errNodeNotResponding) {
-			carried = dropped
-		}
-		s.bus.Publish(bus.TopicConnStatus, dropped)
-		// After the status, so that the UI doesn't take the download which now
-		// has to be made for one which is under way.
-		s.announceDownload()
-
-		var ok bool
-		if backoff, ok = s.waitForRetry(ctx, backoff); !ok {
-			return
+		stopped := s.runRound(ctx, round, &state)
+		cancel(nil)
+		if stopped {
+			state = retryState{backoff: initialRetryDelay}
 		}
 	}
+}
+
+// retryState is what one round leaves to the next.
+type retryState struct {
+	backoff time.Duration
+	// carried is a failure which stays visible while connecting again: of a
+	// connection dropped because the node didn't answer, until it is heard, or of
+	// an attempt which offers a retry, which is hard to catch between attempts.
+	carried busmsg.ConnectionStatus
+}
+
+// runRound makes one connection attempt and serves the connection until it ends.
+// It reports whether the user has disconnected.
+func (s *Service) runRound(ctx, round context.Context, state *retryState) bool {
+	status := s.connStatus(busmsg.ConnectionStateConnecting, nil)
+	// Another target has not failed yet.
+	if status.TransportName == state.carried.TransportName && status.Target == state.carried.Target {
+		status.Err, status.OfferRetry = state.carried.Err, state.carried.OfferRetry
+	}
+	if !s.announced || !sameStatus(s.published, status) {
+		s.publishStatus(status)
+	}
+	s.announced = false
+	told, err := s.dial(ctx, round, status)
+	// Before the error is looked at, as it may only tell about the cancellation.
+	if stoppedByUser(round) {
+		if !told {
+			s.publishOffline(s.published)
+		}
+		s.finish(func() {
+			// Closed before writes are let through to the transport again.
+			if err == nil {
+				_ = s.transport.Close()
+			}
+			s.setDialing(ctx, false)
+		})
+
+		return true
+	}
+	if err != nil {
+		s.setDialing(ctx, false)
+		state.carried = busmsg.ConnectionStatus{}
+		if errors.Is(err, transport.ErrReplaced) {
+			// RetryNow has no effect if the canceled attempt outlasts the change.
+			s.logger.Info("connection settings have changed, connecting again")
+			state.backoff = initialRetryDelay
+
+			return false
+		}
+		if userAction := new(transport.UserActionError); errors.As(err, &userAction) {
+			if errors.Is(err, transport.ErrPairingNeeded) && s.retryWasAsked() {
+				s.logger.Info("pairing is needed and was asked for, connecting again", "error", err)
+				state.backoff = initialRetryDelay
+
+				return s.endStopped(round)
+			}
+			s.logger.Warn("transport connect needs the user, pausing", "error", err)
+			s.publishPaused(err)
+			if s.waitForUser(round) {
+				state.backoff = initialRetryDelay
+			}
+		} else {
+			failed := s.connStatus(busmsg.ConnectionStateReconnecting, err)
+			s.publishStatus(failed)
+			s.logger.Error("transport connect failed", "error", err)
+			if failed.OfferRetry {
+				state.carried = failed
+				if s.retryWasAsked() {
+					state.backoff = initialRetryDelay
+
+					return s.endStopped(round)
+				}
+			}
+			if backoff, ok := s.waitForRetry(round, state.backoff); ok {
+				state.backoff = backoff
+			}
+		}
+
+		return s.endStopped(round)
+	}
+
+	state.backoff = initialRetryDelay
+	// There is nothing to retry anymore, although the node isn't heard yet.
+	if state.carried.OfferRetry {
+		state.carried = busmsg.ConnectionStatus{}
+		s.publishConnStatus(busmsg.ConnectionStateConnecting, nil)
+	}
+
+	return s.runLink(ctx, round, state)
+}
+
+// dial connects the transport. Disconnect is told about at once, although the
+// attempt may take a while to end, as not every transport can be interrupted.
+// told reports whether that has happened.
+func (s *Service) dial(ctx, round context.Context, connecting busmsg.ConnectionStatus) (told bool, err error) {
+	defer s.setConnecting(false)
+	s.setDialing(ctx, true)
+	if prepare := s.takePrepare(round); prepare != nil {
+		prepare()
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		err = s.transport.Connect(round)
+	}()
+	select {
+	case <-done:
+	case <-round.Done():
+	}
+	if stoppedByUser(round) {
+		// The transport can't be asked for its target while it is connecting.
+		s.publishOffline(connecting)
+		told = true
+		s.await(done)
+	}
+	<-done
+
+	return told, err
+}
+
+// await waits for the end of a round. It can take seconds, so the status follows
+// what the user asks for meanwhile.
+func (s *Service) await(done <-chan struct{}) {
+	for {
+		s.followUser()
+		select {
+		case <-done:
+			return
+		case <-s.wake:
+		}
+	}
+}
+
+// finish is await for a function which may block.
+func (s *Service) finish(end func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		end()
+	}()
+	s.await(done)
+}
+
+// followUser publishes what Disconnect and Connect have changed while the
+// connection which they are about is still being ended.
+func (s *Service) followUser() {
+	switch {
+	case s.stopped.Load():
+		s.publishOffline(s.published)
+	case s.published.Paused == busmsg.ConnectionPauseManual:
+		status := s.published
+		status.State, status.Paused, status.Timestamp = busmsg.ConnectionStateConnecting, "", time.Now()
+		s.publishStatus(status)
+		s.announced = true
+	}
+}
+
+// runLink serves an established transport connection.
+func (s *Service) runLink(ctx, round context.Context, state *retryState) bool {
+	s.fullDownloadDone.Store(false)
+	s.download.reset()
+	s.newEpoch()
+	s.announceDownload()
+	s.channels.forgetWrites()
+	// Whatever was asked for before is covered by the request below.
+	select {
+	case <-s.refresh:
+	default:
+	}
+	linkCtx, cancelLink := context.WithCancel(round)
+	defer cancelLink()
+	s.startLink(ctx, round)
+	// Closing is what interrupts a transport which ignores its context.
+	closed := make(chan struct{})
+	closeTransport := func() {
+		defer close(closed)
+		_ = s.transport.Close()
+	}
+	stopClose := context.AfterFunc(round, closeTransport)
+	s.requestConfig(linkCtx)
+
+	var tasks sync.WaitGroup
+	tasks.Go(func() { s.runKeepAlive(linkCtx) })
+	tasks.Go(func() { s.runRefresh(linkCtx) })
+	err := s.runReader(linkCtx)
+	cancelLink()
+	// Before the transport is closed and before any wait, so that whoever comes
+	// next finds the node and the channels unknown.
+	s.node.drop()
+	s.proxyGate.shut(0)
+	s.newEpoch()
+	s.nodeNumbers.forget()
+	if stopClose() {
+		go closeTransport()
+	}
+	// A lost connection is closed before it is reported, but Disconnect is
+	// reported at once: closing Bluetooth takes seconds, and a write may hang.
+	select {
+	case <-closed:
+	case <-round.Done():
+	}
+	if stoppedByUser(round) {
+		s.publishOffline(s.published)
+	}
+	// Until the transport is closed, the link takes nothing more.
+	s.finish(func() { <-closed })
+	// At shutdown there is no next connection, and what is just being sent may
+	// still get out.
+	if ctx.Err() == nil {
+		s.endLink()
+	}
+	stopped := stoppedByUser(round)
+	state.carried = busmsg.ConnectionStatus{}
+	if !stopped {
+		dropped := s.connStatus(busmsg.ConnectionStateReconnecting, err)
+		if errors.Is(err, errNodeNotResponding) {
+			state.carried = dropped
+		}
+		s.publishStatus(dropped)
+	}
+	// After the status, so that the UI doesn't take the download which now
+	// has to be made for one which is under way.
+	s.announceDownload()
+	// So that nothing of this connection is left when the next one is made. Only
+	// after the status, as a write may never return.
+	s.finish(func() {
+		s.awaitWrite(ctx)
+		s.node.forget(ctx)
+		tasks.Wait()
+	})
+	if stopped {
+		return true
+	}
+
+	if backoff, ok := s.waitForRetry(round, state.backoff); ok {
+		state.backoff = backoff
+	}
+
+	return s.endStopped(round)
+}
+
+// endStopped publishes the status of a round which Disconnect has ended while it
+// was waiting. After followUser has announced the next attempt, the disconnect
+// has been told about already.
+func (s *Service) endStopped(round context.Context) bool {
+	if !stoppedByUser(round) {
+		return false
+	}
+	if !s.announced {
+		s.publishOffline(s.connStatus(busmsg.ConnectionStateDisconnected, nil))
+	}
+
+	return true
 }
 
 // runRefresh sends the requests of RequestFullConfig, because the reader may be
@@ -381,6 +537,11 @@ func (s *Service) runReader(ctx context.Context) error {
 		readCtx, cancel := context.WithTimeout(ctx, readTimeout)
 		payload, err := s.transport.ReadFrame(readCtx)
 		cancel()
+		// A frame which arrives while the connection is being ended is dropped, or
+		// it could report a connection which is gone.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		idle := errors.Is(err, transport.ErrIdle)
 		if idle {
 			idleReads++
@@ -389,9 +550,7 @@ func (s *Service) runReader(ctx context.Context) error {
 			}
 		}
 		if err != nil && !errors.Is(err, transport.ErrIdle) {
-			if ctx.Err() == nil {
-				s.logger.Warn("connection dropped", "error", err, "silence", time.Since(lastFrame), "frames", frames)
-			}
+			s.logger.Warn("connection dropped", "error", err, "silence", time.Since(lastFrame), "frames", frames)
 
 			return err
 		}
@@ -566,7 +725,7 @@ func (s *Service) runKeepAlive(ctx context.Context) {
 				continue
 			}
 			writeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			err = s.transport.WriteFrame(writeCtx, payload)
+			err = s.writeFrame(writeCtx, s.ticket(), payload, housekeepingFrame)
 			cancel()
 			if err != nil {
 				s.logger.Debug("heartbeat write failed", "error", err)
@@ -592,6 +751,11 @@ func (s *Service) runOutbox(ctx context.Context) {
 }
 
 func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
+	// Before the node and the channels, which are unknown for want of a
+	// connection. A message of a lost one is left to their checks.
+	if req.link.refused || req.link.stops != s.stops.Load() || s.linkNow().dialing {
+		return SendResult{Err: ErrNotConnected}
+	}
 	revision := s.channels.revision.Load()
 	// DM keys never move, so only channel messages depend on the channel list.
 	if s.channels.sync != nil && !domain.IsDMKey(req.chatKey) {
@@ -635,7 +799,7 @@ func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
 		s.markAckTracked(encoded.DeviceMessageID, encoded.TargetNodeNum)
 	}
 	writeCtx, cancel := context.WithTimeout(ctx, sendTimeout)
-	err = s.transport.WriteFrame(writeCtx, encoded.Payload)
+	err = s.writeFrame(writeCtx, req.link, encoded.Payload, dataFrame)
 	cancel()
 	if err != nil {
 		s.clearAckTracked(encoded.DeviceMessageID)
@@ -671,7 +835,8 @@ func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
 
 // requestConfig asks the node for its data and logs a failure.
 func (s *Service) requestConfig(ctx context.Context) {
-	if err := s.sendWantConfig(ctx); err != nil {
+	// A failure which only tells that the connection is being ended is no news.
+	if err := s.sendWantConfig(ctx); err != nil && ctx.Err() == nil {
 		s.logger.Warn("want_config send failed", "error", err)
 	}
 }
@@ -679,10 +844,15 @@ func (s *Service) requestConfig(ctx context.Context) {
 // sendWantConfig is the only place which chooses between a full download and the
 // config alone.
 func (s *Service) sendWantConfig(ctx context.Context) error {
+	ticket := s.ticket()
 	if !s.requestLock.lock(ctx) {
 		return ctx.Err()
 	}
 	defer s.requestLock.unlock()
+	// Before the state of the download changes for a connection which is gone.
+	if !s.liveLink(ticket) {
+		return ErrNotConnected
+	}
 
 	encode := s.codec.EncodeWantConfig
 	// A config-only id is the same every time, so a late answer to an earlier one
@@ -700,7 +870,7 @@ func (s *Service) sendWantConfig(ctx context.Context) error {
 	s.proxyGate.shut(id)
 	writeCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	if err := s.transport.WriteFrame(writeCtx, payload); err != nil {
+	if err := s.writeFrame(writeCtx, ticket, payload, housekeepingFrame); err != nil {
 		return err
 	}
 	s.bus.Publish(bus.TopicRawFrameOut, busmsg.RawFrame{Hex: strings.ToUpper(hex.EncodeToString(payload)), Len: len(payload)})
@@ -712,24 +882,28 @@ func (s *Service) SendAdmin(to uint32, channel uint32, wantResponse bool, payloa
 	if payload == nil {
 		return "", fmt.Errorf("admin payload is required")
 	}
+	ticket := s.ticket()
 	encoded, err := s.codec.EncodeAdmin(to, channel, wantResponse, payload)
 	if err != nil {
 		return "", fmt.Errorf("encode admin payload: %w", err)
 	}
-	writeCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	timeoutCtx, cancel := context.WithTimeout(context.Background(), sendTimeout)
 	defer cancel()
+	// The waits for the locks end with the connection too.
+	writeCtx, release := s.boundToLink(timeoutCtx)
+	defer release()
 	if payload.GetSetChannel() != nil {
 		// No want_config may be written between here and set_channel, or its
 		// answer would pass for a list from after the change.
 		if !s.requestLock.lock(writeCtx) {
-			return "", fmt.Errorf("send admin frame: %w", writeCtx.Err())
+			return "", fmt.Errorf("send admin frame: %w", s.linkError(ticket, writeCtx.Err()))
 		}
 		defer s.requestLock.unlock()
-		if err := s.invalidateChannels(writeCtx, encoded.DeviceMessageID); err != nil {
+		if err := s.invalidateChannels(writeCtx, ticket, encoded.DeviceMessageID); err != nil {
 			return "", fmt.Errorf("send admin frame: %w", err)
 		}
 	}
-	if err := s.transport.WriteFrame(writeCtx, encoded.Payload); err != nil {
+	if err := s.writeFrame(writeCtx, ticket, encoded.Payload, dataFrame); err != nil {
 		return "", fmt.Errorf("send admin frame: %w", err)
 	}
 	s.bus.Publish(bus.TopicRawFrameOut, busmsg.RawFrame{Hex: strings.ToUpper(hex.EncodeToString(encoded.Payload)), Len: len(encoded.Payload)})
@@ -739,13 +913,17 @@ func (s *Service) SendAdmin(to uint32, channel uint32, wantResponse bool, payloa
 
 // invalidateChannels makes the slots unknown because they are about to change.
 // It waits for a channel message which is going out, to keep it before the change.
-func (s *Service) invalidateChannels(ctx context.Context, writeID string) error {
+func (s *Service) invalidateChannels(ctx context.Context, ticket linkTicket, writeID string) error {
 	if !s.channels.lock.lock(ctx) {
-		return fmt.Errorf("wait for the channel list: %w", ctx.Err())
+		return fmt.Errorf("wait for the channel list: %w", s.linkError(ticket, ctx.Err()))
 	}
 	// Deferred first, to announce after the lock is free.
 	defer s.announceDownload()
 	defer s.channels.lock.unlock()
+	// The channels of another connection are none of this write's business.
+	if !s.liveLink(ticket) {
+		return ErrNotConnected
+	}
 	s.newEpoch()
 	// Should nobody ask for the new list, the request is repeated.
 	s.download.requireFull()
@@ -755,12 +933,13 @@ func (s *Service) invalidateChannels(ctx context.Context, writeID string) error 
 }
 
 func (s *Service) SendTraceroute(to uint32, channel uint32) (string, error) {
+	ticket := s.ticket()
 	encoded, err := s.codec.EncodeTraceroute(to, channel)
 	if err != nil {
 		return "", fmt.Errorf("encode traceroute packet: %w", err)
 	}
 	writeCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	err = s.transport.WriteFrame(writeCtx, encoded.Payload)
+	err = s.writeFrame(writeCtx, ticket, encoded.Payload, dataFrame)
 	cancel()
 	if err != nil {
 		return "", fmt.Errorf("send traceroute frame: %w", err)
@@ -771,12 +950,13 @@ func (s *Service) SendTraceroute(to uint32, channel uint32) (string, error) {
 }
 
 func (s *Service) SendNodeInfoRequest(to uint32, channel uint32, requester *generated.User) (string, error) {
+	ticket := s.ticket()
 	encoded, err := s.codec.EncodeNodeInfoRequest(to, channel, requester)
 	if err != nil {
 		return "", fmt.Errorf("encode node info request: %w", err)
 	}
 	writeCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	err = s.transport.WriteFrame(writeCtx, encoded.Payload)
+	err = s.writeFrame(writeCtx, ticket, encoded.Payload, dataFrame)
 	cancel()
 	if err != nil {
 		return "", fmt.Errorf("send node info request frame: %w", err)
@@ -787,12 +967,13 @@ func (s *Service) SendNodeInfoRequest(to uint32, channel uint32, requester *gene
 }
 
 func (s *Service) SendTelemetryRequest(to uint32, channel uint32, kind TelemetryRequestKind) (string, error) {
+	ticket := s.ticket()
 	encoded, err := s.codec.EncodeTelemetryRequest(to, channel, kind)
 	if err != nil {
 		return "", fmt.Errorf("encode telemetry request: %w", err)
 	}
 	writeCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	err = s.transport.WriteFrame(writeCtx, encoded.Payload)
+	err = s.writeFrame(writeCtx, ticket, encoded.Payload, dataFrame)
 	cancel()
 	if err != nil {
 		return "", fmt.Errorf("send telemetry request frame: %w", err)
@@ -803,7 +984,36 @@ func (s *Service) SendTelemetryRequest(to uint32, channel uint32, kind Telemetry
 }
 
 func (s *Service) publishConnStatus(state busmsg.ConnectionState, err error) {
-	s.bus.Publish(bus.TopicConnStatus, s.connStatus(state, err))
+	s.publishStatus(s.connStatus(state, err))
+}
+
+// publishStatus is only for the connection loop.
+func (s *Service) publishStatus(status busmsg.ConnectionStatus) {
+	s.published, s.announced = status, false
+	s.bus.Publish(bus.TopicConnStatus, status)
+}
+
+// publishOffline publishes that the user has ended the connection, unless the
+// last status tells exactly that. Transport and target are taken from from.
+func (s *Service) publishOffline(from busmsg.ConnectionStatus) {
+	status := from
+	status.State, status.Paused = busmsg.ConnectionStateDisconnected, busmsg.ConnectionPauseManual
+	status.Err, status.OfferRetry, status.Timestamp = "", false, time.Now()
+	if sameStatus(s.published, status) {
+		return
+	}
+	if stops := s.stops.Load(); stops != s.loggedStops {
+		s.loggedStops = stops
+		s.logger.Info("disconnected at the user's request", "transport", status.TransportName, "target", status.Target)
+	}
+	s.publishStatus(status)
+}
+
+// sameStatus tells whether two statuses differ in more than their time.
+func sameStatus(a, b busmsg.ConnectionStatus) bool {
+	a.Timestamp, b.Timestamp = time.Time{}, time.Time{}
+
+	return a == b
 }
 
 func (s *Service) publishPaused(err error) {
@@ -812,7 +1022,7 @@ func (s *Service) publishPaused(err error) {
 	if errors.Is(err, transport.ErrPairingCanceled) {
 		status.Paused = busmsg.ConnectionPauseCanceled
 	}
-	s.bus.Publish(bus.TopicConnStatus, status)
+	s.publishStatus(status)
 }
 
 func (s *Service) connStatus(state busmsg.ConnectionState, err error) busmsg.ConnectionStatus {
