@@ -234,6 +234,12 @@ func newBluetoothNodeRow() fyne.CanvasObject {
 }
 
 func updateBluetoothNodeRow(row fyne.CanvasObject, device DiscoveredBluetoothDevice) {
+	setNodeRow(row, bluetoothDeviceName(device), bluetoothSignalText(device.RSSI), device.Address)
+}
+
+// setNodeRow fills a row made by newBluetoothNodeRow: the name with a detail
+// next to it, and a line below.
+func setNodeRow(row fyne.CanvasObject, name, detail, below string) {
 	var labels []*widget.Label
 	var containers []*fyne.Container
 	var collect func(fyne.CanvasObject)
@@ -252,10 +258,10 @@ func updateBluetoothNodeRow(row fyne.CanvasObject, device DiscoveredBluetoothDev
 	if len(labels) != 3 {
 		return
 	}
-	labels[0].SetText(bluetoothDeviceName(device))
-	labels[1].SetText(bluetoothSignalText(device.RSSI))
-	labels[2].SetText(device.Address)
-	// The width of the signal text has changed.
+	labels[0].SetText(name)
+	labels[1].SetText(detail)
+	labels[2].SetText(below)
+	// The width of the detail text has changed.
 	for _, c := range containers {
 		c.Refresh()
 	}

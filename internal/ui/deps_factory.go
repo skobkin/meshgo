@@ -4,6 +4,7 @@ import (
 	"log/slog"
 
 	meshapp "github.com/skobkin/meshgo/internal/app"
+	"github.com/skobkin/meshgo/internal/landiscovery"
 	"github.com/skobkin/meshgo/internal/platform"
 )
 
@@ -42,6 +43,7 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 		BluetoothScanner:      NewTinyGoBluetoothScanner(),
 		ListBluetoothAdapters: listBluetoothAdapters,
 		OpenBluetoothSettings: systemActions.OpenBluetoothSettings,
+		ScanLAN:               landiscovery.Scan,
 	}
 
 	dep.Actions.OnSave = rt.SaveAndApplyConfig

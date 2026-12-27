@@ -115,6 +115,9 @@ func TestBuildRuntimeDependencies_MapsRuntimeAndLaunch(t *testing.T) {
 	if dep.Platform.OpenBluetoothSettings == nil {
 		t.Fatalf("expected bluetooth settings opener to be initialized")
 	}
+	if dep.Platform.ScanLAN == nil {
+		t.Fatalf("expected network search to be initialized")
+	}
 	if !dep.Launch.StartHidden {
 		t.Fatalf("expected launch options to be mapped")
 	}

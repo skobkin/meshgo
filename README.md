@@ -20,6 +20,12 @@ also use `libwayland-cursor`, `libwayland-egl` and `libxkbcommon`. Desktop distr
 > Releases are hosted on my private [Forgejo](https://en.wikipedia.org/wiki/Forgejo) instance,
 > Github is used only to mirror the source code for better availability.
 
+## Wi-Fi
+
+In **App** > **Connection** set **Transport** to **IP** and press **Find...** next to **IP Host** to search the local network for nodes.
+
+A firewall on the computer can hide the nodes' replies, which come to a random UDP port. Then enter the address by hand or allow the replies.
+
 ## Bluetooth
 
 Bluetooth works on Linux only and needs BlueZ, which desktop distributions normally include.

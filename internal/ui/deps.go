@@ -9,6 +9,7 @@ import (
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/domain"
+	"github.com/skobkin/meshgo/internal/landiscovery"
 	"github.com/skobkin/meshgo/internal/radio"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 	app_generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
@@ -154,6 +155,8 @@ type PlatformDependencies struct {
 	// ListBluetoothAdapters is nil where the system has no choice of adapters.
 	ListBluetoothAdapters func(ctx context.Context) ([]BluetoothAdapter, error)
 	OpenBluetoothSettings func() error
+	// ScanLAN searches the local network like landiscovery.Scan.
+	ScanLAN func(ctx context.Context, onNode func(landiscovery.Node)) error
 }
 
 // UIHooks overrides default UI interactions for tests and custom embedding.

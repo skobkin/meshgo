@@ -18,6 +18,7 @@ import (
 
 	"github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/config"
+	"github.com/skobkin/meshgo/internal/landiscovery"
 )
 
 const (
@@ -187,6 +188,27 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		showInfoDialogFn = dialog.ShowInformation
 	}
 
+	scanLAN := dep.Platform.ScanLAN
+	if scanLAN == nil {
+		scanLAN = landiscovery.Scan
+	}
+	findNodeButton := widget.NewButton(findLANNodeText, func() {
+		window := currentWindowFn()
+		if window == nil {
+			settingsLogger.Warn("network search dialog failed: active window unavailable")
+
+			return
+		}
+		settingsLogger.Info("searching for nodes in the local network")
+		showLANNodeDialog(window, scanLAN, runAsync, runOnUI, func(node landiscovery.Node) {
+			settingsLogger.Info("network node chosen", "address", node.Address, "id", node.ID)
+			// The address, as every node is called "Meshtastic".
+			hostEntry.SetText(node.Address.String())
+			status.SetText("Save the settings to connect to the node.")
+		})
+	})
+	hostRow := container.NewBorder(nil, nil, nil, findNodeButton, hostEntry)
+
 	refreshPorts := func() {
 		selectedPort := strings.TrimSpace(serialPortSelect.Selected)
 		settingsLogger.Debug("refreshing serial ports list", "selected_port", selectedPort)
@@ -236,7 +258,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 	connectionFields := container.New(layout.NewFormLayout(), append([]fyne.CanvasObject{
 		transportLabel, transportSelect,
 		bluetoothTestingEnabledLabel, bluetoothTestingEnabledCheck,
-		ipHostLabel, hostEntry,
+		ipHostLabel, hostRow,
 		serialPortLabel, serialPortRow,
 		serialBaudLabel, serialBaudSelect,
 	}, bluetoothForm.rows...)...)
@@ -246,7 +268,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		showSerial := transport == config.TransportSerial
 		showBluetooth := bluetoothAvailable(bluetoothTestingEnabled) && transport == config.TransportBluetooth
 
-		setVisible(showIP, ipHostLabel, hostEntry)
+		setVisible(showIP, ipHostLabel, hostRow)
 		setVisible(showSerial, serialPortLabel, serialPortRow, serialBaudLabel, serialBaudSelect)
 		bluetoothForm.setVisible(showBluetooth)
 	}
