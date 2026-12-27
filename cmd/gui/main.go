@@ -126,6 +126,8 @@ func run(executable string, executableErr error) (restart bool, err error) {
 		closeRuntime()
 	})
 
+	keepMenuEntry(&uiDeps, platform.NewLauncherManager(), executable, app.BuildVersion(), app.ManagedBuild)
+
 	restart, err = ui.Run(uiDeps)
 	if err != nil {
 		return false, fmt.Errorf("run ui: %w", err)

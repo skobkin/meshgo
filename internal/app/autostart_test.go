@@ -164,3 +164,15 @@ func (m *stubAutostartManager) Sync(cfg platform.AutostartConfig) error {
 
 	return nil
 }
+
+func TestIsReleaseVersion(t *testing.T) {
+	tests := map[string]bool{
+		"1.2.3": true, "v1.2.3": true, "0.25.0-rc.1": true,
+		"": false, DevBuildVersion: false, "1.2.3.4": false, "main-abc123": false,
+	}
+	for version, want := range tests {
+		if got := IsReleaseVersion(version); got != want {
+			t.Errorf("IsReleaseVersion(%q) = %t, want %t", version, got, want)
+		}
+	}
+}

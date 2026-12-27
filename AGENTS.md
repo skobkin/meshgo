@@ -25,6 +25,7 @@
 - Run `sh internal/resources/outline-icons.sh internal/resources/ui/app_icons/<id>` (needs Inkscape): Fyne doesn't scale `stroke-width` with the viewBox, so strokes must be converted to filled outlines.
 - Add one constant and one table line in `internal/config/application_icon.go`.
 - Extend the list in `TestApplicationIcons_Table`: it pins the order on purpose.
+- When redrawing a shipped `launcher.svg`, keep its old bytes among `KnownIcons` (`cmd/gui/menu_entry.go`), or an installed icon whose menu entry was deleted is taken for a foreign one.
 
 ## Windows Icon Regeneration
 - Source artwork: `internal/resources/ui/app_icons/receiver` (the default icon). The EXE icon doesn't follow the in-app setting.

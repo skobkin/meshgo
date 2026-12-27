@@ -31,6 +31,33 @@ Bluetooth works on Linux only and needs BlueZ, which desktop distributions norma
 Do not pair a node that uses a PIN in the system settings: such a pairing may skip the PIN, and the node then refuses
 to work. If MeshGo finds one, it offers to forget it and to pair again.
 
+## Application icon
+
+Choose the icon in **App** > **General**. On Windows, notifications keep the previous icon until MeshGo restarts.
+
+## Linux menu entry
+
+A release build started from `~/app`, `~/apps`, `~/Applications`, `~/opt`, `~/.local/opt`, `~/bin` or `~/.local/bin`
+(subfolders included) adds itself to the application menu. It writes two files below `$XDG_DATA_HOME`, which is
+`~/.local/share` by default:
+
+- `applications/meshgo.desktop`
+- `icons/hicolor/scalable/apps/meshgo.svg`, with the icon chosen in **App** > **General**
+
+No files are written by development and `no_selfupdate` builds, under Flatpak, Snap, AppImage or root, from download,
+cache, temporary and build folders, or when a system package already has a `meshgo.desktop`.
+
+- To remove the entry, delete both files. MeshGo doesn't do it when you delete the program, so do it then, and also
+  before switching to a distribution package: the files would hide its entry.
+- As long as you use such a build, the files come back at its next start. To keep it out of the menu, add `Hidden=true`
+  to the entry instead: MeshGo leaves an edited entry and its icon alone.
+- With several copies, the entry belongs to the one which created it, for as long as that program exists. An icon
+  chosen in another copy shows in the menu when the menu's own copy starts next.
+- The desktop may show a new icon late.
+- On Wayland, windows get their icon from this entry, not from the program.
+
+Packagers: see [`packaging/linux`](packaging/linux) for a sample desktop entry and icon.
+
 ## Updates
 
 Release builds check [Releases](https://git.skobk.in/skobkin/meshgo/releases) for a new version at start and every

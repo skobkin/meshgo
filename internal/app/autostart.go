@@ -60,7 +60,7 @@ func (r *Runtime) syncAutostart(cfg config.AppConfig, trigger string) error {
 	}
 
 	version := BuildVersion()
-	if !semver.IsValid(normalizeSemver(version)) {
+	if !IsReleaseVersion(version) {
 		allowDisableSync := trigger == "settings_save" && !cfg.UI.Autostart.Enabled
 		if !allowDisableSync {
 			slog.Info(
@@ -98,6 +98,11 @@ func (r *Runtime) syncAutostart(cfg config.AppConfig, trigger string) error {
 	slog.Info("autostart registration synced", "trigger", trigger, "enabled", cfg.UI.Autostart.Enabled, "mode", mode)
 
 	return nil
+}
+
+// IsReleaseVersion tells a release from a development build by its version.
+func IsReleaseVersion(version string) bool {
+	return semver.IsValid(normalizeSemver(version))
 }
 
 func normalizeSemver(version string) string {
