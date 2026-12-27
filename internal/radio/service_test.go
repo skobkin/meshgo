@@ -28,8 +28,61 @@ func TestNormalizeMessageStatus_BroadcastAckBecomesSent(t *testing.T) {
 	if got.Status != domain.MessageStatusSent {
 		t.Fatalf("expected sent status, got %v", got.Status)
 	}
-	if _, ok := svc.ackTrackStateFor("101"); ok {
-		t.Fatalf("expected broadcast message tracking to be cleared")
+	if _, ok := svc.ackTrackStateFor("101"); !ok {
+		t.Fatalf("expected broadcast message tracking to remain")
+	}
+}
+
+// With MQTT in between, firmware keeps repeating a broadcast and confirms every
+// echo from the broker.
+func TestNormalizeMessageStatus_RepeatedBroadcastAckStaysSent(t *testing.T) {
+	svc := &Service{ackTrack: map[string]ackTrackState{"123": {targetNodeNum: broadcastNodeNum}}}
+
+	for i := range 3 {
+		got := svc.normalizeMessageStatus(domain.MessageStatusUpdate{
+			DeviceMessageID: "123",
+			Status:          domain.MessageStatusAcked,
+			FromNodeNum:     1,
+		})
+		if got.Status != domain.MessageStatusSent {
+			t.Fatalf("confirmation %d: expected sent, got %v", i+1, got.Status)
+		}
+	}
+}
+
+// Firmware doesn't stop repeating a broadcast when an echo from the broker has
+// confirmed it, and reports a failure in the end.
+func TestNormalizeMessageStatus_FailureAfterBroadcastAckStaysSent(t *testing.T) {
+	svc := &Service{ackTrack: make(map[string]ackTrackState)}
+	svc.markAckTracked("123", broadcastNodeNum)
+	failed := domain.MessageStatusUpdate{
+		DeviceMessageID: "123",
+		Status:          domain.MessageStatusFailed,
+		Reason:          "MAX_RETRANSMIT",
+		FromNodeNum:     1,
+	}
+
+	svc.normalizeMessageStatus(domain.MessageStatusUpdate{
+		DeviceMessageID: "123",
+		Status:          domain.MessageStatusAcked,
+		FromNodeNum:     1,
+	})
+	if got := svc.normalizeMessageStatus(failed); got.Status != domain.MessageStatusSent || got.Reason != "" {
+		t.Fatalf("expected sent without a reason, got %v %q", got.Status, got.Reason)
+	}
+	lateEcho := svc.normalizeMessageStatus(domain.MessageStatusUpdate{
+		DeviceMessageID: "123",
+		Status:          domain.MessageStatusAcked,
+		FromNodeNum:     1,
+	})
+	if lateEcho.Status != domain.MessageStatusSent {
+		t.Fatalf("a last echo after the failure: expected sent, got %v", lateEcho.Status)
+	}
+
+	svc.markAckTracked("124", broadcastNodeNum)
+	failed.DeviceMessageID = "124"
+	if got := svc.normalizeMessageStatus(failed); got.Status != domain.MessageStatusFailed || got.Reason != "MAX_RETRANSMIT" {
+		t.Fatalf("without a confirmation: expected failed, got %v %q", got.Status, got.Reason)
 	}
 }
 
@@ -69,21 +122,33 @@ func TestNormalizeMessageStatus_DMDestinationAckStaysAckedAndClearsTracking(t *t
 	}
 }
 
-func TestNormalizeMessageStatus_FailedClearsTracking(t *testing.T) {
-	svc := &Service{ackTrack: make(map[string]ackTrackState)}
-	svc.markAckTracked("404", 0x0000cafe)
+// The echo of a message which waited for the broker comes after the node has
+// given up. Nobody but the broker has the message then.
+func TestNormalizeMessageStatus_EchoAfterFailureIsNoDelivery(t *testing.T) {
+	const local, target = 0x0000beef, 0x0000cafe
+	for name, to := range map[string]uint32{"broadcast": broadcastNodeNum, "direct": target} {
+		t.Run(name, func(t *testing.T) {
+			svc := &Service{ackTrack: make(map[string]ackTrackState)}
+			svc.markAckTracked("404", to)
+			update := func(status domain.MessageStatus, from uint32, reason string) domain.MessageStatusUpdate {
+				return svc.normalizeMessageStatus(domain.MessageStatusUpdate{
+					DeviceMessageID: "404", Status: status, FromNodeNum: from, Reason: reason,
+				})
+			}
 
-	got := svc.normalizeMessageStatus(domain.MessageStatusUpdate{
-		DeviceMessageID: "404",
-		Status:          domain.MessageStatusFailed,
-		Reason:          "NO_ROUTE",
-	})
-
-	if got.Status != domain.MessageStatusFailed {
-		t.Fatalf("expected failed status, got %v", got.Status)
-	}
-	if _, ok := svc.ackTrackStateFor("404"); ok {
-		t.Fatalf("expected tracking to be cleared on failure")
+			if got := update(domain.MessageStatusFailed, local, "MAX_RETRANSMIT"); got.Status != domain.MessageStatusFailed || got.Reason != "MAX_RETRANSMIT" {
+				t.Fatalf("expected failed, got %v %q", got.Status, got.Reason)
+			}
+			if got := update(domain.MessageStatusAcked, local, ""); got.Status != domain.MessageStatusSent {
+				t.Fatalf("echo: expected sent, got %v", got.Status)
+			}
+			if to != target {
+				return
+			}
+			if got := update(domain.MessageStatusAcked, target, ""); got.Status != domain.MessageStatusAcked {
+				t.Fatalf("answer of the target: expected acked, got %v", got.Status)
+			}
+		})
 	}
 }
 

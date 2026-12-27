@@ -51,6 +51,8 @@ type sendRequest struct {
 
 type ackTrackState struct {
 	targetNodeNum uint32
+	// confirmed is set once a broadcast was heard from somewhere else.
+	confirmed bool
 }
 
 // Service runs transport I/O, codec translation, and bus publication loops.
@@ -829,6 +831,16 @@ func (s *Service) clearAckTracked(deviceMessageID string) {
 	s.ackTrackMu.Unlock()
 }
 
+func (s *Service) confirmAckTracked(deviceMessageID string) {
+	deviceMessageID = strings.TrimSpace(deviceMessageID)
+	s.ackTrackMu.Lock()
+	defer s.ackTrackMu.Unlock()
+	if state, ok := s.ackTrack[deviceMessageID]; ok {
+		state.confirmed = true
+		s.ackTrack[deviceMessageID] = state
+	}
+}
+
 func (s *Service) ackTrackStateFor(deviceMessageID string) (ackTrackState, bool) {
 	deviceMessageID = strings.TrimSpace(deviceMessageID)
 	if deviceMessageID == "" {
@@ -851,8 +863,11 @@ func (s *Service) normalizeMessageStatus(update domain.MessageStatusUpdate) doma
 			return update
 		}
 		if state.targetNodeNum == broadcastNodeNum {
+			// Stays tracked: an echo through MQTT doesn't stop the node from
+			// repeating the broadcast. It confirms every repetition which comes
+			// back and reports a failure in the end.
+			s.confirmAckTracked(update.DeviceMessageID)
 			update.Status = domain.MessageStatusSent
-			s.clearAckTracked(update.DeviceMessageID)
 
 			return update
 		}
@@ -863,7 +878,11 @@ func (s *Service) normalizeMessageStatus(update domain.MessageStatusUpdate) doma
 		}
 		s.clearAckTracked(update.DeviceMessageID)
 	case domain.MessageStatusFailed:
-		s.clearAckTracked(update.DeviceMessageID)
+		if state, _ := s.ackTrackStateFor(update.DeviceMessageID); state.confirmed {
+			update.Status, update.Reason = domain.MessageStatusSent, ""
+		}
+		// Stays tracked: a message which waited for the MQTT broker is confirmed
+		// after the node has given up, and that is no delivery.
 	}
 
 	return update
