@@ -613,3 +613,21 @@ func TestDownloadStateKeepsAFullRequestWhichIsNotWrittenYet(t *testing.T) {
 		}
 	})
 }
+
+// A text with a line break is one message, not one for each line.
+func TestServiceSendsMultiLineTextAsOnePacket(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := newFakeNode()
+		node.onWantConfig = downloadAB
+		run := startSynced(t, node, nil)
+		synctest.Wait()
+
+		if err := run.send("dm:!00000002", "line one\nline two", 0); err != nil {
+			t.Fatalf("send: %v", err)
+		}
+
+		if got := node.texts(); !slices.Equal(got, []string{"line one\nline two"}) {
+			t.Fatalf("sent packets: %q", got)
+		}
+	})
+}
