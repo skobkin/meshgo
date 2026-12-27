@@ -108,6 +108,35 @@ func TestRunSaveFinishingAfterTheLoop(t *testing.T) {
 	r.spy.assertIconInUse(t, r.icon, bootstrapVariant)
 }
 
+// Quitting closes the tray's D-Bus connection while the loop still runs what is
+// queued, and setting the tray icon then panics.
+func TestRunSaveFinishingDuringQuit(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+
+	r := newIconRun(t, config.DefaultApplicationIcon)
+	hooks, finish := heldUIHooks()
+	r.dep.UIHooks = hooks
+	r.spy.run = func() {
+		tab := r.settings(t)
+		tapTile(t, mustFindObject[*appIconPicker](t, tab), r.next)
+		fynetest.Tap(mustFindButtonByText(t, tab, "Save"))
+		quit := r.spy.trayMenu.Items[len(r.spy.trayMenu.Items)-1]
+		if quit.Label != "Quit" {
+			t.Fatalf("last tray menu item is %q", quit.Label)
+		}
+		quit.Action()
+		finish()
+	}
+	r.run(t)
+
+	if r.stored.UI.ApplicationIcon != r.next {
+		t.Fatalf("stored %q", r.stored.UI.ApplicationIcon)
+	}
+	r.spy.assertIconInUse(t, r.icon, bootstrapVariant)
+}
+
 func TestRunAppliesApplicationIcon(t *testing.T) {
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")

@@ -14,7 +14,7 @@ type themeRuntime struct {
 	header          *windowHeader
 	setTrayIcon     func(config.ApplicationIcon, fyne.ThemeVariant)
 	applySettings   func(fyne.ThemeVariant)
-	loopEnded       func() bool
+	stopping        func() bool
 	// icon is the saved one, and variant the last applied.
 	icon    config.ApplicationIcon
 	variant fyne.ThemeVariant
@@ -40,7 +40,7 @@ func newThemeRuntime(
 		header:          header,
 		setTrayIcon:     func(config.ApplicationIcon, fyne.ThemeVariant) {},
 		applySettings:   func(fyne.ThemeVariant) {},
-		loopEnded:       func() bool { return false },
+		stopping:        func() bool { return false },
 		icon:            config.DefaultApplicationIcon,
 		variant:         fyApp.Settings().ThemeVariant(),
 		appIcon:         newAppIconHolder(fyApp.Icon()),
@@ -59,9 +59,9 @@ func (r *themeRuntime) SetSettingsTheme(apply func(fyne.ThemeVariant)) {
 	}
 }
 
-// SetLoopEnded tells whether Fyne's loop is over.
-func (r *themeRuntime) SetLoopEnded(ended func() bool) {
-	r.loopEnded = ended
+// SetStopping tells whether the UI is quitting or Fyne's loop is over.
+func (r *themeRuntime) SetStopping(stopping func() bool) {
+	r.stopping = stopping
 }
 
 // SetApplicationIcon puts a newly saved icon into use. UI thread only.
@@ -73,9 +73,10 @@ func (r *themeRuntime) SetApplicationIcon(icon config.ApplicationIcon) {
 // applyIcon updates the app icon, the open windows, which read it only when
 // they are created, and the tray.
 func (r *themeRuntime) applyIcon() {
-	// A save can finish during shutdown, when Fyne runs its callback directly.
-	// Setting a window icon then panics, as GLFW is terminated.
-	if r.loopEnded() {
+	// A save can finish during shutdown. Quitting closes the tray's D-Bus
+	// connection, and setting its icon then panics. After the loop, when Fyne runs
+	// the callback directly, so does a window icon, as GLFW is terminated.
+	if r.stopping() {
 		return
 	}
 	res := appIconImage(r.icon, r.variant)

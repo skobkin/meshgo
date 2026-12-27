@@ -113,7 +113,7 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err erro
 		stopUpdateSnapshots,
 		dep.Actions.OnQuit,
 	)
-	theming.SetLoopEnded(runtime.loopEnded.Load)
+	theming.SetStopping(runtime.stopping.Load)
 	runtime.guard = update.guard
 	runtime.cancelStartup = cancelStartup
 	runtime.BindCloseIntercept()

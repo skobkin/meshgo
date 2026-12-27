@@ -23,8 +23,9 @@ type uiRuntime struct {
 	cancelStartup func()
 
 	restartRequested bool
-	// loopEnded is read by callbacks which Fyne still runs after its loop.
-	loopEnded atomic.Bool
+	// stopping is set once the UI quits. It is read by callbacks which Fyne still
+	// runs then, and even after its loop.
+	stopping atomic.Bool
 
 	shutdownOnce sync.Once
 }
@@ -67,6 +68,7 @@ func (r *uiRuntime) Quit() {
 
 	r.shutdownOnce.Do(func() {
 		appLogger.Info("quitting UI runtime")
+		r.stopping.Store(true)
 		r.stop()
 		if r.fyApp != nil {
 			r.fyApp.Quit()
@@ -110,7 +112,8 @@ func (r *uiRuntime) Run(startHidden bool) {
 	if r.fyApp != nil {
 		r.fyApp.Run()
 	}
-	r.loopEnded.Store(true)
+	// Termination signals end the loop without Quit.
+	r.stopping.Store(true)
 	appLogger.Info("UI runtime stopped")
 	r.shutdownOnce.Do(func() {
 		r.stop()

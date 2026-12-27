@@ -231,7 +231,7 @@ func TestThemeRuntimeLeavesIconsAfterLoopEnded(t *testing.T) {
 	runtime.Apply(theme.VariantDark)
 
 	ui := newUIRuntime(app, nil, nil, nil, nil, nil)
-	runtime.SetLoopEnded(ui.loopEnded.Load)
+	runtime.SetStopping(ui.stopping.Load)
 	ui.Run(false)
 
 	runtime.SetApplicationIcon(otherIcons()[0])
