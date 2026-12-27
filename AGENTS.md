@@ -8,7 +8,7 @@
 - `internal/radio`, `internal/transport`, `internal/connectors`: protocol decode, transport, and bus topics.
 - `internal/domain`: in-memory stores/models and sync orchestration.
 - `internal/persistence`: SQLite schema, migrations, repositories, writer queue.
-- `internal/resources`: embedded icons and logo.
+- `internal/resources`: embedded icons.
 - `packaging/linux`: sample desktop entry and icon for distro packagers.
 - `internal/radio/meshtasticpb`: generated protobuf bindings used by codec logic.
 
