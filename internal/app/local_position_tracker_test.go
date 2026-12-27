@@ -26,8 +26,8 @@ type feedBarrier chan struct{}
 // forwardingBus hands the tracker its messages one at a time.
 type forwardingBus struct{ bus.MessageBus }
 
-func (b forwardingBus) Subscribe(topic string) bus.Subscription {
-	in := b.MessageBus.Subscribe(topic)
+func (b forwardingBus) Subscribe(topics ...string) bus.Subscription {
+	in := b.MessageBus.Subscribe(topics...)
 	out := make(bus.Subscription)
 	go func() {
 		for raw := range in {

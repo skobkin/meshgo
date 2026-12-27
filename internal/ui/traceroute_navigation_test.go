@@ -26,10 +26,10 @@ type subscriptionSpy struct {
 	open atomic.Int32
 }
 
-func (s *subscriptionSpy) Subscribe(topic string) bus.Subscription {
+func (s *subscriptionSpy) Subscribe(topics ...string) bus.Subscription {
 	s.open.Add(1)
 
-	return s.MessageBus.Subscribe(topic)
+	return s.MessageBus.Subscribe(topics...)
 }
 
 func (s *subscriptionSpy) Unsubscribe(sub bus.Subscription, topics ...string) {

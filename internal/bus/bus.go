@@ -13,7 +13,9 @@ type Subscription chan any
 // MessageBus defines publish/subscribe operations used across runtime components.
 type MessageBus interface {
 	Publish(topic string, msg any)
-	Subscribe(topic string) Subscription
+	// Subscribe delivers the messages of all topics in the order they were
+	// published.
+	Subscribe(topics ...string) Subscription
 	Unsubscribe(ch Subscription, topics ...string)
 	Close()
 }
@@ -36,9 +38,9 @@ func (b *PubSubBus) Publish(topic string, msg any) {
 	b.ps.Pub(msg, topic)
 }
 
-func (b *PubSubBus) Subscribe(topic string) Subscription {
-	ch := b.ps.Sub(topic)
-	b.logger.Debug("subscribe", "topic", topic)
+func (b *PubSubBus) Subscribe(topics ...string) Subscription {
+	ch := b.ps.Sub(topics...)
+	b.logger.Debug("subscribe", "topics", topics)
 
 	return ch
 }
