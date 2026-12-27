@@ -502,3 +502,38 @@ func TestLoadWithEmptyConnectionSection(t *testing.T) {
 		t.Fatalf("expected default transport %q, got %q", TransportIP, cfg.Connection.Transport)
 	}
 }
+
+func TestLoadMQTTProxySetting(t *testing.T) {
+	if !Default().MQTT.AllowProxy {
+		t.Error("the proxy is not allowed by default")
+	}
+	for name, tt := range map[string]struct {
+		file string
+		want bool
+	}{
+		"file from before the setting": {`{"logging": {"level": "info"}}`, true},
+		"empty section":                {`{"mqtt": {}}`, true},
+		"turned off":                   {`{"mqtt": {"allow_proxy": false}}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(path, []byte(tt.file), 0o600); err != nil {
+				t.Fatalf("write config: %v", err)
+			}
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatalf("load: %v", err)
+			}
+			if cfg.MQTT.AllowProxy != tt.want {
+				t.Fatalf("got %v, want %v", cfg.MQTT.AllowProxy, tt.want)
+			}
+			cfg.Connection.Host = "node.lan"
+			if err := Save(path, cfg); err != nil {
+				t.Fatalf("save: %v", err)
+			}
+			if cfg, err = Load(path); err != nil || cfg.MQTT.AllowProxy != tt.want {
+				t.Fatalf("loaded again: %v, %v", cfg.MQTT.AllowProxy, err)
+			}
+		})
+	}
+}

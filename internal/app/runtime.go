@@ -16,6 +16,7 @@ import (
 	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/logging"
+	"github.com/skobkin/meshgo/internal/mqttproxy"
 	"github.com/skobkin/meshgo/internal/persistence"
 	"github.com/skobkin/meshgo/internal/platform"
 	"github.com/skobkin/meshgo/internal/projections"
@@ -85,6 +86,7 @@ type RuntimeConnectivity struct {
 	ConnectionTransport *SwitchableTransport
 	Radio               *radio.Service
 	Traceroute          *TracerouteService
+	MQTTProxy           *mqttproxy.Service
 }
 
 func Initialize(parent context.Context) (*Runtime, error) {
@@ -213,6 +215,9 @@ func Initialize(parent context.Context) (*Runtime, error) {
 	rt.Connectivity.Radio = radio.NewService(
 		logMgr.Logger("radio"), b, rt.Connectivity.ConnectionTransport, codec, radio.WithChannelSync(channelSync),
 	)
+	// Before the radio, so that it doesn't miss what the node asks for.
+	rt.Connectivity.MQTTProxy = mqttproxy.NewService(logMgr.Logger("mqtt_proxy"), rt.Connectivity.Radio, cfg.MQTT.AllowProxy)
+	rt.Connectivity.MQTTProxy.Start(ctx, b)
 	rt.Connectivity.Radio.Start(ctx)
 	rt.Connectivity.Traceroute = NewTracerouteService(
 		b,
@@ -309,6 +314,9 @@ func (r *Runtime) SaveAndApplyConfig(cfg config.AppConfig) error {
 		return err
 	}
 	r.Core.Config = cfg
+	if r.Connectivity.MQTTProxy != nil {
+		r.Connectivity.MQTTProxy.SetAllowed(cfg.MQTT.AllowProxy)
+	}
 	r.mu.Unlock()
 
 	if err := r.Core.LogManager.Configure(cfg.Logging, r.Core.Paths.LogFile); err != nil {

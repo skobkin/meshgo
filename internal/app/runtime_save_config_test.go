@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,7 +11,9 @@ import (
 	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/logging"
+	"github.com/skobkin/meshgo/internal/mqttproxy"
 	"github.com/skobkin/meshgo/internal/persistence"
+	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
 
 func TestRuntimeSaveAndApplyConfig_TransportSwitchResetsInMemoryStores(t *testing.T) {
@@ -416,4 +419,30 @@ func newRuntimeForSaveConfigTests(t *testing.T) *Runtime {
 	}
 
 	return rt
+}
+
+func TestRuntimeSaveAndApplyConfig_AppliesTheMQTTProxySetting(t *testing.T) {
+	rt := newRuntimeForSaveConfigTests(t)
+	rt.Connectivity.MQTTProxy = mqttproxy.NewService(slog.New(slog.DiscardHandler), nil, true)
+
+	next := rt.Core.Config
+	next.MQTT.AllowProxy = false
+	// A step which comes after it fails.
+	next.Logging.LogToFile = true
+	rt.Core.Paths.LogFile = t.TempDir()
+	if err := rt.SaveAndApplyConfig(next); err == nil {
+		t.Fatal("a directory was taken for a log file")
+	}
+	if got := rt.Connectivity.MQTTProxy.Status().State; got != busmsg.MQTTProxyDisallowed {
+		t.Fatalf("the proxy is still allowed: %s", got)
+	}
+
+	next.Logging.LogToFile = false
+	next.MQTT.AllowProxy = true
+	if err := rt.SaveAndApplyConfig(next); err != nil {
+		t.Fatalf("save and apply config: %v", err)
+	}
+	if got := rt.Connectivity.MQTTProxy.Status().State; got != busmsg.MQTTProxyNoNode {
+		t.Fatalf("the proxy is still turned off: %s", got)
+	}
 }

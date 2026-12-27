@@ -129,6 +129,14 @@ type AppConfig struct {
 	Logging     LoggingConfig     `json:"logging"`
 	Persistence PersistenceConfig `json:"persistence"`
 	UI          UIConfig          `json:"ui"`
+	MQTT        MQTTConfig        `json:"mqtt"`
+}
+
+// MQTTConfig stores how the app takes part in the node's MQTT traffic. The
+// broker is set on the node.
+type MQTTConfig struct {
+	// AllowProxy lets the connected node use the app's network for MQTT.
+	AllowProxy bool `json:"allow_proxy"`
 }
 
 func Default() AppConfig {
@@ -172,6 +180,7 @@ func Default() AppConfig {
 			},
 			ApplicationIcon: DefaultApplicationIcon,
 		},
+		MQTT: MQTTConfig{AllowProxy: true},
 	}
 }
 
