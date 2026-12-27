@@ -42,6 +42,9 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 	if rt.Domain.Notices != nil {
 		dep.Data.FirmwareNotices = rt.Domain.Notices
 	}
+	if rt.Connectivity.MQTTProxy != nil {
+		dep.Data.CurrentMQTTProxyStatus = rt.Connectivity.MQTTProxy.Status
+	}
 
 	dep.Platform = PlatformDependencies{
 		BluetoothEnabled:      bluetoothEnabled,

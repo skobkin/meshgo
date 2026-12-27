@@ -124,6 +124,9 @@ type DataDependencies struct {
 	// FirmwareNotices is nil without a collector. bus.TopicFirmwareNotices tells
 	// when to read it again.
 	FirmwareNotices FirmwareNoticeLog
+	// CurrentMQTTProxyStatus is nil without a proxy. bus.TopicMQTTProxyStatus
+	// tells when to read it again.
+	CurrentMQTTProxyStatus func() busmsg.MQTTProxyStatus
 }
 
 // FirmwareNoticeLog keeps the notifications of the connected node.

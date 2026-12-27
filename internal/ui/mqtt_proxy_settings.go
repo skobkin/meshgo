@@ -1,0 +1,107 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/widget"
+
+	"github.com/skobkin/meshgo/internal/bus"
+	"github.com/skobkin/meshgo/internal/radio/busmsg"
+)
+
+const mqttProxyHelp = "Lets a node without its own network use MQTT through this computer. " +
+	"It works only while MeshGo is running and connected to the node, and only if the node's MQTT settings have " +
+	"\"MQTT enabled\" and \"Proxy to client enabled\" on."
+
+// mqttProxySettings is the card about relaying the node's MQTT traffic. The
+// broker itself is set on the node's MQTT page.
+type mqttProxySettings struct {
+	allow   *widget.Check
+	status  *widget.Label
+	content fyne.CanvasObject
+}
+
+// newMQTTProxySettings makes the card. It follows the proxy's status by means of
+// schedule, which must run its argument on the UI thread.
+func newMQTTProxySettings(data DataDependencies, allowed bool, schedule func(func())) *mqttProxySettings {
+	form := &mqttProxySettings{
+		allow:  widget.NewCheck("Allow proxying MQTT for the node", nil),
+		status: widget.NewLabel(""),
+	}
+	form.allow.SetChecked(allowed)
+	form.status.Wrapping = fyne.TextWrapWord
+	help := widget.NewLabel(mqttProxyHelp)
+	help.Wrapping = fyne.TextWrapWord
+	content := container.NewVBox(form.allow, help)
+	if data.CurrentMQTTProxyStatus != nil {
+		content.Add(widget.NewForm(widget.NewFormItem("Status", form.status)))
+		showStatus := func() { form.status.SetText(describeMQTTProxyStatus(data.CurrentMQTTProxyStatus())) }
+		// Before the first look, so that no change is missed.
+		listenChangesOn(data.Bus, bus.TopicMQTTProxyStatus, schedule, showStatus)
+		showStatus()
+	}
+	form.content = newSurfaceCard("MQTT proxy", content)
+
+	return form
+}
+
+func describeMQTTProxyStatus(status busmsg.MQTTProxyStatus) string {
+	switch status.State {
+	case busmsg.MQTTProxyDisallowed:
+		return "Off"
+	case busmsg.MQTTProxyNoNode:
+		return "Not connected to a node"
+	case busmsg.MQTTProxyLoading:
+		return "Loading the node's settings…"
+	case busmsg.MQTTProxyNotRequested:
+		return "The node doesn't ask for the proxy"
+	case busmsg.MQTTProxyConnecting:
+		return fmt.Sprintf("Connecting to %s…", status.Broker)
+	case busmsg.MQTTProxyConnected:
+		return describeMQTTProxyConnection(status)
+	case busmsg.MQTTProxyRetrying, busmsg.MQTTProxyFailed:
+		return describeMQTTProxyFailure(status)
+	default:
+		return ""
+	}
+}
+
+func describeMQTTProxyConnection(status busmsg.MQTTProxyStatus) string {
+	parts := []string{"Connected to " + status.Broker}
+	if status.Subscriptions == 0 && status.Refused == 0 && status.Skipped == 0 {
+		parts = append(parts, "Nothing is received: no channel has downlink enabled")
+	}
+	if status.Refused > 0 {
+		parts = append(parts, fmt.Sprintf(
+			"The broker refused %d of %d subscriptions", status.Refused, status.Subscriptions+status.Refused,
+		))
+	}
+	switch {
+	case status.Skipped == 1:
+		parts = append(parts, "1 channel can't be received because of its name")
+	case status.Skipped > 1:
+		parts = append(parts, fmt.Sprintf("%d channels can't be received because of their names", status.Skipped))
+	}
+
+	return strings.Join(parts, ". ")
+}
+
+func describeMQTTProxyFailure(status busmsg.MQTTProxyStatus) string {
+	switch status.Problem {
+	case busmsg.MQTTProxyProblemLogin:
+		return status.Broker + " refused the login. Check the username and password in the node's MQTT settings. " +
+			"If you change them on the broker instead, reconnect to the node"
+	case busmsg.MQTTProxyProblemCertificate:
+		return status.Broker + " has a certificate which this computer doesn't trust. " +
+			"The node itself doesn't check certificates, so it may work there without MeshGo"
+	case busmsg.MQTTProxyProblemAddress:
+		return "The broker address in the node's MQTT settings is not valid"
+	case busmsg.MQTTProxyProblemRootTopic:
+		return "The root topic in the node's MQTT settings must not contain + or #"
+	default:
+		return fmt.Sprintf("Can't connect to %s, trying again: %s", status.Broker, status.Err)
+	}
+}

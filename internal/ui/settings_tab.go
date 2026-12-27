@@ -65,6 +65,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		"notify_node_warnings", current.UI.Notifications.Events.NodeWarnings,
 		"map_show_precision_circles", current.UI.MapDisplay.ShowPrecisionCircles,
 		"map_show_precision_circles_only_on_hover", current.UI.MapDisplay.ShowPrecisionCirclesOnlyOnHover,
+		"mqtt_allow_proxy", current.MQTT.AllowProxy,
 	)
 
 	// Where Bluetooth isn't ready for everyone, it is hidden behind a testing flag.
@@ -136,6 +137,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 	mapShowPrecisionCirclesOnlyOnHover.SetChecked(current.UI.MapDisplay.ShowPrecisionCirclesOnlyOnHover)
 	mapLinkProviderSelect := widget.NewSelect(mapLinkProviderLabels(), nil)
 	mapLinkProviderSelect.SetSelected(mapLinkProviderLabel(current.UI.MapDisplay.MapLinkProvider))
+	mqttProxy := newMQTTProxySettings(dep.Data, current.MQTT.AllowProxy, scheduleOnUI)
 	historyLimitOptions := historyLimitOptionLabels()
 	historyPositionLimitSelect := widget.NewSelect(historyLimitOptions, nil)
 	historyTelemetryLimitSelect := widget.NewSelect(historyLimitOptions, nil)
@@ -359,6 +361,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		mapShowPrecisionCircles.SetChecked(next.UI.MapDisplay.ShowPrecisionCircles)
 		mapShowPrecisionCirclesOnlyOnHover.SetChecked(next.UI.MapDisplay.ShowPrecisionCirclesOnlyOnHover)
 		mapLinkProviderSelect.SetSelected(mapLinkProviderLabel(next.UI.MapDisplay.MapLinkProvider))
+		mqttProxy.allow.SetChecked(next.MQTT.AllowProxy)
 		historyPositionLimitSelect.SetSelected(historyLimitLabel(next.Persistence.HistoryLimits.Position, config.DefaultPositionHistoryLimit))
 		historyTelemetryLimitSelect.SetSelected(historyLimitLabel(next.Persistence.HistoryLimits.Telemetry, config.DefaultTelemetryHistoryLimit))
 		historyIdentityLimitSelect.SetSelected(historyLimitLabel(next.Persistence.HistoryLimits.Identity, config.DefaultIdentityHistoryLimit))
@@ -428,6 +431,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		cfg.UI.MapDisplay.ShowPrecisionCircles = mapShowPrecisionCircles.Checked
 		cfg.UI.MapDisplay.ShowPrecisionCirclesOnlyOnHover = mapShowPrecisionCirclesOnlyOnHover.Checked
 		cfg.UI.MapDisplay.MapLinkProvider = parseMapLinkProviderLabel(mapLinkProviderSelect.Selected)
+		cfg.MQTT.AllowProxy = mqttProxy.allow.Checked
 		cfg.Persistence.HistoryLimits.Position = intPtr(positionHistoryLimit)
 		cfg.Persistence.HistoryLimits.Telemetry = intPtr(telemetryHistoryLimit)
 		cfg.Persistence.HistoryLimits.Identity = intPtr(identityHistoryLimit)
@@ -555,6 +559,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 			"notify_update_available", notifyUpdateAvailable.Checked,
 			"map_show_precision_circles", mapShowPrecisionCircles.Checked,
 			"map_show_precision_circles_only_on_hover", mapShowPrecisionCirclesOnlyOnHover.Checked,
+			"mqtt_allow_proxy", mqttProxy.allow.Checked,
 		)
 
 		cfg, err := formConfig()
@@ -766,6 +771,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 	generalTab := newSettingsSubTabPage(iconBlock, startupBlock, messagingBlock)
 	connectionTab := newSettingsSubTabPage(connectionBlock)
 	mapTab := newSettingsSubTabPage(mapBlock)
+	mqttTab := newSettingsSubTabPage(mqttProxy.content)
 	historyTab := newSettingsSubTabPage(historyBlock)
 	notificationsTab := newSettingsSubTabPage(notificationsBlock)
 	maintenanceTab := newSettingsSubTabPage(loggingBlock, maintenanceBlock)
@@ -775,6 +781,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		container.NewTabItem("General", generalTab),
 		container.NewTabItem("Connection", connectionTab),
 		container.NewTabItem("Map", mapTab),
+		container.NewTabItem("MQTT", mqttTab),
 		container.NewTabItem("History", historyTab),
 		container.NewTabItem("Notifications", notificationsTab),
 		container.NewTabItem("Maintenance", maintenanceTab),
