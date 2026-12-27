@@ -1,0 +1,23 @@
+# Compiles both binaries with cgo, to check the real GUI driver. It is a workflow of its
+# own, so that `vet` and `test` in ci.yaml don't wait for it (issue #168). Tags don't need
+# it: there `release` builds the binaries.
+when:
+  - event: push
+    branch:
+      exclude: [master]
+
+clone:
+  git:
+    image: woodpeckerci/plugin-git
+    settings:
+      depth: 0
+
+steps:
+  build:
+    image: golang:1.27-alpine
+    commands:
+      - export PATH=/usr/local/go/bin:/go/bin:$PATH
+      - apk add --no-cache build-base pkgconf mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev wayland-dev libxkbcommon-dev
+      - mkdir -p dist
+      - go build -trimpath -o dist/meshgo-debug ./cmd/debug
+      - go build -trimpath -o dist/meshgo ./cmd/gui
