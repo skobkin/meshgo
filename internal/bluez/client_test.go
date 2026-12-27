@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -291,6 +292,24 @@ func TestDisconnectError(t *testing.T) {
 	}
 }
 
+// BlueZ has a D-Bus error of its own for ATT Request Not Supported.
+func TestGATTErrorRequestNotSupported(t *testing.T) {
+	for _, unsupported := range []dbus.Error{
+		{Name: "org.bluez.Error.NotSupported", Body: []any{"Operation is not supported"}},
+		{Name: errorFailed, Body: []any{"Operation failed with ATT error: 0x06"}},
+	} {
+		err := gattError("do it", unsupported)
+		if !errors.Is(err, ErrRequestNotSupported) || errors.Is(err, ErrAccessDenied) ||
+			!strings.Contains(err.Error(), unsupported.Error()) {
+			t.Errorf("%v: got %v", unsupported, err)
+		}
+		// Elsewhere these mean other things.
+		if err := describeError("do it", unsupported); errors.Is(err, ErrRequestNotSupported) {
+			t.Errorf("%v: got %v", unsupported, err)
+		}
+	}
+}
+
 func TestDescribeError(t *testing.T) {
 	tests := []struct {
 		err  error
@@ -314,6 +333,8 @@ func TestDescribeError(t *testing.T) {
 	known := []error{ErrAccessDenied, ErrAdapterOff, ErrDisconnected, ErrNotRunning}
 	for _, unrelated := range []dbus.Error{
 		{Name: errorFailed, Body: []any{"Operation failed with ATT error: 0x0e"}},
+		// Request Not Supported.
+		{Name: errorFailed, Body: []any{"Operation failed with ATT error: 0x06"}},
 		{Name: errorNotPermitted, Body: []any{"Notify acquired"}},
 		{Name: errorNotPermitted, Body: []any{"Write acquired"}},
 	} {

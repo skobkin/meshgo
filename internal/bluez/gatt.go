@@ -111,6 +111,9 @@ func gattError(operation string, err error) error {
 	if isGone(err) {
 		return ErrDisconnected
 	}
+	if isRequestNotSupported(err) {
+		return fmt.Errorf("%s: %w (%w)", operation, ErrRequestNotSupported, err)
+	}
 
 	return describeError(operation, err)
 }

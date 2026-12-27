@@ -75,6 +75,9 @@ type Node struct {
 	// LostWhileReading makes the connection time out while FromRadio is read. As in
 	// BlueZ, the read fails before the reason is reported.
 	LostWhileReading bool
+	// ReadNotSupported makes reads fail like BlueZ reports ATT Request Not
+	// Supported.
+	ReadNotSupported bool
 	// OnWrite returns the frames the node sends in reply to a write.
 	OnWrite func(payload []byte) [][]byte
 
@@ -531,6 +534,9 @@ func (m charMethods) ReadValue(_ props) ([]byte, *dbus.Error) {
 	}
 	if err := m.check(); err != nil {
 		return nil, err
+	}
+	if m.node.ReadNotSupported {
+		return nil, bluezError("NotSupported", "Operation is not supported")
 	}
 	if m.node.LostWhileReading && m.name == fromRadioChar {
 		time.AfterFunc(50*time.Millisecond, func() { m.s.DropFor(m.node, ReasonTimeout) })

@@ -135,6 +135,8 @@ func isLostDuringAccessCheck(err error) bool {
 	}
 	for _, other := range []error{
 		context.DeadlineExceeded, context.Canceled, bluez.ErrNotRunning, bluez.ErrAdapterOff, bluez.ErrDeviceNotFound,
+		// The node has answered.
+		bluez.ErrRequestNotSupported,
 	} {
 		if errors.Is(err, other) {
 			return false

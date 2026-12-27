@@ -20,6 +20,8 @@ var (
 	ErrDisconnected   = errors.New("the node disconnected")
 	// ErrAccessDenied means that the node wants a pairing it doesn't have.
 	ErrAccessDenied = errors.New("the node refused access without a valid pairing")
+	// ErrRequestNotSupported says nothing about the pairing.
+	ErrRequestNotSupported = errors.New("the node doesn't support this Bluetooth request")
 )
 
 // DisconnectError is ErrDisconnected with the reason reported by BlueZ 5.83 and
@@ -64,11 +66,12 @@ const (
 	errorNotPermitted     = "org.bluez.Error.NotPermitted"
 	errorNotAuthorized    = "org.bluez.Error.NotAuthorized"
 	errorDoesNotExist     = "org.bluez.Error.DoesNotExist"
+	errorNotSupported     = "org.bluez.Error.NotSupported"
 )
 
-// attAccessErrors are the ATT errors that BlueZ reports only as a number: a
-// missing key, insufficient authorization, key size and encryption.
-var attAccessErrors = []string{"0x05", "0x06", "0x08", "0x0c", "0x0f"}
+// attAccessErrors are the ATT errors that BlueZ reports only as a number:
+// insufficient authentication, authorization, key size and encryption.
+var attAccessErrors = []string{"0x05", "0x08", "0x0c", "0x0f"}
 
 func errorName(err error) string {
 	var value dbus.Error
@@ -136,12 +139,22 @@ func isKeyMissing(err error) bool {
 	return strings.Contains(err.Error(), "connection-key-missing")
 }
 
+// isRequestNotSupported recognizes ATT Request Not Supported. BlueZ reports it
+// with a D-Bus error of its own, which only for a characteristic means that.
+func isRequestNotSupported(err error) bool {
+	return isErrorName(err, errorNotSupported) ||
+		isErrorName(err, errorFailed) && strings.HasPrefix(attErrorCode(err), "0x06")
+}
+
+// attErrorCode returns the text after the ATT error of err, empty without one.
+func attErrorCode(err error) string {
+	_, code, _ := strings.Cut(strings.ToLower(err.Error()), "att error: ")
+
+	return code
+}
+
 func hasATTAccessError(err error) bool {
-	message := strings.ToLower(err.Error())
-	_, code, found := strings.Cut(message, "att error: ")
-	if !found {
-		return false
-	}
+	code := attErrorCode(err)
 	for _, accessError := range attAccessErrors {
 		if strings.HasPrefix(code, accessError) {
 			return true

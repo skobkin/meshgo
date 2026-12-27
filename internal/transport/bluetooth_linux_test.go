@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -378,6 +379,29 @@ func TestBluezTransportCountsOnlyConsecutiveLosses(t *testing.T) {
 	}
 }
 
+// ATT Request Not Supported says nothing about the pairing, however often it
+// comes.
+func TestBluezTransportRequestNotSupported(t *testing.T) {
+	service := bluezfake.Start(t)
+	node := newBluezNode()
+	node.PIN, node.PairedWithPIN, node.ReadNotSupported = "123456", true, true
+	service.AddNode(node)
+	prompter := &fakePrompter{forgetErr: ErrPairingCanceled}
+	tr := NewBluetoothTransport(bluetoothTestAddress, "", prompter)
+
+	for attempt := 1; attempt <= maxLostAccessChecks+2; attempt++ {
+		tr.AllowPairing()
+		err := tr.Connect(t.Context())
+		userAction := new(UserActionError)
+		if !errors.Is(err, bluez.ErrRequestNotSupported) || errors.As(err, &userAction) {
+			t.Fatalf("attempt %d: unexpected error %v", attempt, err)
+		}
+	}
+	if prompter.forgets != 0 {
+		t.Fatalf("asked to forget %d times", prompter.forgets)
+	}
+}
+
 func TestIsLostDuringAccessCheck(t *testing.T) {
 	tests := []struct {
 		err  error
@@ -392,6 +416,7 @@ func TestIsLostDuringAccessCheck(t *testing.T) {
 		{err: &accessCheckError{err: bluez.DisconnectError{Reason: "Timeout"}}},
 		{err: &accessCheckError{err: bluez.DisconnectError{Reason: "Suspend"}}},
 		{err: &accessCheckError{err: bluez.ErrAdapterOff}},
+		{err: &accessCheckError{err: fmt.Errorf("read: %w", bluez.ErrRequestNotSupported)}},
 		{err: &accessCheckError{err: bluez.ErrNotRunning}},
 		{err: &accessCheckError{err: context.Canceled}},
 		{err: describeTimeout(&accessCheckError{err: context.DeadlineExceeded}, "too slow")},
