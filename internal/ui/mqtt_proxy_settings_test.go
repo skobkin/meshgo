@@ -53,8 +53,15 @@ func TestDescribeMQTTProxyStatus(t *testing.T) {
 			"Connected to broker.lan:1883. The broker refused 1 of 1 subscriptions. 2 channels can't be received because of their names",
 		},
 		"retrying": {
-			busmsg.MQTTProxyStatus{State: busmsg.MQTTProxyRetrying, Broker: broker, Err: "no route"},
-			"Can't connect to broker.lan:1883, trying again: no route",
+			busmsg.MQTTProxyStatus{State: busmsg.MQTTProxyRetrying, Broker: broker, Err: "lookup on 192.0.2.53:53"},
+			"Can't connect to broker.lan:1883, trying again",
+		},
+		"retrying with a cause": {
+			busmsg.MQTTProxyStatus{
+				State: busmsg.MQTTProxyRetrying, Broker: broker, Cause: busmsg.MQTTProxyCauseRefused,
+				Err: "dial tcp 192.0.2.10:1883: connect: connection refused",
+			},
+			"Can't connect to broker.lan:1883, trying again: the connection is refused",
 		},
 		"certificate": {
 			busmsg.MQTTProxyStatus{

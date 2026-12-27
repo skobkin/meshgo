@@ -10,6 +10,7 @@ import (
 
 	"github.com/skobkin/meshgo/internal/domain"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
+	"github.com/skobkin/meshgo/internal/resources"
 )
 
 func TestFormatConnStatus_WithTargetAndLocalNodeName(t *testing.T) {
@@ -227,7 +228,7 @@ func TestConnectionStatusPresenterIgnoresALateDownloadAfterADisconnect(t *testin
 		for _, download := range []busmsg.DownloadStatus{presenterCounted, presenterReady} {
 			f.downloadChanges(download)
 			f.expectNode(t, string(state), "", "")
-			if got := f.header.State(); got.stage != "" || got.bar != progressBarNone {
+			if got := f.header.State(); got.syncing || got.bar != progressBarNone {
 				t.Fatalf("%s: expected no progress, got %q", state, got.stage)
 			}
 		}
@@ -267,7 +268,7 @@ func TestConnectionStatusPresenterChangesOnlyProgressWhileCounting(t *testing.T)
 	if f.label.Text != text || segment.Text != "not drawn anew" || len(f.window.titles) != titles {
 		t.Fatalf("expected Settings and title to stay, got %q and %v", f.label.Text, f.window.titles[titles:])
 	}
-	if got := f.header.State().stage; got != "Loading nodes · 4 / 4" {
+	if got := f.header.State().stage; got != "Syncing · 4 / 4 nodes" {
 		t.Fatalf("expected the count in the header, got %q", got)
 	}
 }
@@ -276,29 +277,29 @@ func TestConnectionStatusPresenterRemembersFailure(t *testing.T) {
 	app := fynetest.NewApp()
 	t.Cleanup(app.Quit)
 	f := newPresenterFixture(t)
-	expectBar := func(step string, want progressBarKind) {
+	expect := func(step, stage string) {
 		t.Helper()
-		if got := f.header.State().bar; got != want {
-			t.Fatalf("%s: expected bar %d, got %d", step, want, got)
+		if got := f.header.State(); got.stage != stage || got.bar != progressBarNone {
+			t.Fatalf("%s: expected %q without a bar, got %q and %d", step, stage, got.stage, got.bar)
 		}
 	}
 	connecting := func() { f.connect(busmsg.ConnectionStateConnecting, "node") }
 
 	connecting()
-	expectBar("first attempt", progressBarAnimated)
+	expect("first attempt", "Connecting…")
 	f.connect(busmsg.ConnectionStateReconnecting, "node")
-	expectBar("failure", progressBarNone)
+	expect("failure", "Reconnecting…")
 	connecting()
-	expectBar("second attempt", progressBarNone)
+	expect("second attempt", "Reconnecting…")
 	f.downloadChanges(busmsg.DownloadStatus{Stage: busmsg.DownloadStageRetry})
-	expectBar("download change during an attempt", progressBarNone)
+	expect("download change during an attempt", "Reconnecting…")
 	f.connect(busmsg.ConnectionStateDisconnected, "node")
 	connecting()
-	expectBar("attempt after a disconnect", progressBarAnimated)
+	expect("attempt after a disconnect", "Connecting…")
 	f.connect(busmsg.ConnectionStateReconnecting, "node")
 	f.connect(busmsg.ConnectionStateConnected, "node")
 	connecting()
-	expectBar("attempt after a connection", progressBarAnimated)
+	expect("attempt after a connection", "Connecting…")
 }
 
 func TestConnectionStatusPresenterForgetsFailureOfAnotherTarget(t *testing.T) {
@@ -309,12 +310,12 @@ func TestConnectionStatusPresenterForgetsFailureOfAnotherTarget(t *testing.T) {
 	f.connect(busmsg.ConnectionStateConnecting, "a")
 	f.connect(busmsg.ConnectionStateReconnecting, "a")
 	f.connect(busmsg.ConnectionStateConnecting, "a")
-	if got := f.header.State().bar; got != progressBarNone {
-		t.Fatalf("expected a static later attempt, got bar %d", got)
+	if got := f.header.State().glyph; got != resources.UIIconNodeReconnecting {
+		t.Fatalf("expected a later attempt, got %q", got)
 	}
 	f.connect(busmsg.ConnectionStateConnecting, "b")
-	if got := f.header.State().bar; got != progressBarAnimated {
-		t.Fatalf("expected an animated first attempt, got bar %d", got)
+	if got := f.header.State().glyph; got != resources.UIIconNodeConnecting {
+		t.Fatalf("expected a first attempt, got %q", got)
 	}
 }
 

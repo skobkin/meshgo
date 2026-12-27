@@ -27,6 +27,13 @@ const (
 	UIIconDisconnected         UIIcon = "disconnected"
 	UIIconConnecting           UIIcon = "connecting"
 	UIIconPaused               UIIcon = "paused"
+	UIIconNodeConnecting       UIIcon = "node_connecting"
+	UIIconNodeReconnecting     UIIcon = "node_reconnecting"
+	UIIconMQTTProxyConnecting  UIIcon = "mqtt_proxy_connecting"
+	UIIconMQTTProxyConnected   UIIcon = "mqtt_proxy_connected"
+	UIIconMQTTProxyLimited     UIIcon = "mqtt_proxy_limited"
+	UIIconMQTTProxyRetrying    UIIcon = "mqtt_proxy_retrying"
+	UIIconMQTTProxyFailed      UIIcon = "mqtt_proxy_failed"
 	UIIconNotConfigured        UIIcon = "not_configured"
 	UIIconMapNodeMarker        UIIcon = "map_node_marker"
 	UIIconUpdateAvailable      UIIcon = "update_available"
@@ -54,6 +61,13 @@ var uiDarkIconResources = map[UIIcon]fyne.Resource{
 	UIIconConnected:            fyne.NewStaticResource("resources/ui/dark/connected.svg", uiDarkConnected),
 	UIIconDisconnected:         fyne.NewStaticResource("resources/ui/dark/disconnected.svg", uiDarkDisconnected),
 	UIIconConnecting:           fyne.NewStaticResource("resources/ui/dark/connecting.svg", uiDarkConnecting),
+	UIIconNodeConnecting:       fyne.NewStaticResource("resources/ui/dark/node_connecting.svg", uiDarkNodeConnecting),
+	UIIconNodeReconnecting:     fyne.NewStaticResource("resources/ui/dark/node_reconnecting.svg", uiDarkNodeReconnecting),
+	UIIconMQTTProxyConnecting:  fyne.NewStaticResource("resources/ui/dark/mqtt_proxy_connecting.svg", uiDarkMQTTProxyConnecting),
+	UIIconMQTTProxyConnected:   fyne.NewStaticResource("resources/ui/dark/mqtt_proxy_connected.svg", uiDarkMQTTProxyConnected),
+	UIIconMQTTProxyLimited:     fyne.NewStaticResource("resources/ui/dark/mqtt_proxy_limited.svg", uiDarkMQTTProxyLimited),
+	UIIconMQTTProxyRetrying:    fyne.NewStaticResource("resources/ui/dark/mqtt_proxy_retrying.svg", uiDarkMQTTProxyRetrying),
+	UIIconMQTTProxyFailed:      fyne.NewStaticResource("resources/ui/dark/mqtt_proxy_failed.svg", uiDarkMQTTProxyFailed),
 	UIIconPaused:               fyne.NewStaticResource("resources/ui/dark/paused.svg", uiDarkPaused),
 	UIIconNotConfigured: RecoloredIcon(
 		fyne.NewStaticResource("resources/ui/dark/disconnected.svg", uiDarkDisconnected),
@@ -85,6 +99,13 @@ var uiLightIconResources = map[UIIcon]fyne.Resource{
 	UIIconConnected:            fyne.NewStaticResource("resources/ui/light/connected.svg", uiLightConnected),
 	UIIconDisconnected:         fyne.NewStaticResource("resources/ui/light/disconnected.svg", uiLightDisconnected),
 	UIIconConnecting:           fyne.NewStaticResource("resources/ui/light/connecting.svg", uiLightConnecting),
+	UIIconNodeConnecting:       fyne.NewStaticResource("resources/ui/light/node_connecting.svg", uiLightNodeConnecting),
+	UIIconNodeReconnecting:     fyne.NewStaticResource("resources/ui/light/node_reconnecting.svg", uiLightNodeReconnecting),
+	UIIconMQTTProxyConnecting:  fyne.NewStaticResource("resources/ui/light/mqtt_proxy_connecting.svg", uiLightMQTTProxyConnecting),
+	UIIconMQTTProxyConnected:   fyne.NewStaticResource("resources/ui/light/mqtt_proxy_connected.svg", uiLightMQTTProxyConnected),
+	UIIconMQTTProxyLimited:     fyne.NewStaticResource("resources/ui/light/mqtt_proxy_limited.svg", uiLightMQTTProxyLimited),
+	UIIconMQTTProxyRetrying:    fyne.NewStaticResource("resources/ui/light/mqtt_proxy_retrying.svg", uiLightMQTTProxyRetrying),
+	UIIconMQTTProxyFailed:      fyne.NewStaticResource("resources/ui/light/mqtt_proxy_failed.svg", uiLightMQTTProxyFailed),
 	UIIconPaused:               fyne.NewStaticResource("resources/ui/light/paused.svg", uiLightPaused),
 	UIIconNotConfigured: RecoloredIcon(
 		fyne.NewStaticResource("resources/ui/light/disconnected.svg", uiLightDisconnected),

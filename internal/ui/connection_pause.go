@@ -15,7 +15,7 @@ import (
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
 
-const connectAgainText = "Connect again"
+const connectText = "Connect"
 
 // connectionPauseNotice explains why connecting has stopped and offers to go on:
 // once in a dialog, and with a button for as long as the pause lasts. The button
@@ -36,7 +36,7 @@ func newConnectionPauseNotice(dep RuntimeDependencies) *connectionPauseNotice {
 		window:  func() fyne.Window { return currentRuntimeWindow(dep) },
 		onRetry: dep.Actions.OnRetryConnection,
 	}
-	n.button = widget.NewButton(connectAgainText, n.retry)
+	n.button = widget.NewButton(connectText, n.retry)
 	n.button.Hide()
 
 	return n
@@ -83,7 +83,7 @@ func (n *connectionPauseNotice) Update(status busmsg.ConnectionStatus) {
 	}
 	message := widget.NewLabel(sentence(status.Err))
 	message.Wrapping = fyne.TextWrapWord
-	n.current = dialog.NewCustomConfirm(title, connectAgainText, "Close", message, func(retry bool) {
+	n.current = dialog.NewCustomConfirm(title, connectText, "Close", message, func(retry bool) {
 		if retry {
 			n.retry()
 		}

@@ -56,10 +56,11 @@ func requested(setup *radio.MQTTProxySetup) bool {
 }
 
 // newBrokerSettings works out where to connect and what to subscribe to. It also
-// returns the number of downlink channels which can't be subscribed to.
-func newBrokerSettings(setup *radio.MQTTProxySetup) (brokerSettings, int, error) {
+// returns the effective root topic, which shows in the filters only if there are
+// any, and the number of downlink channels which can't be subscribed to.
+func newBrokerSettings(setup *radio.MQTTProxySetup) (settings brokerSettings, root string, skipped int, err error) {
 	config := setup.Config
-	settings := brokerSettings{
+	settings = brokerSettings{
 		Username: config.GetUsername(), Password: config.GetPassword(), NodeNum: setup.NodeNum,
 	}
 	address := config.GetAddress()
@@ -67,22 +68,20 @@ func newBrokerSettings(setup *radio.MQTTProxySetup) (brokerSettings, int, error)
 		address = defaultHost
 		settings.Username, settings.Password = defaultUsername, defaultPassword
 	}
-	var err error
 	if settings.Address, settings.TLS, err = parseAddress(address, config.GetTlsEnabled()); err != nil {
-		return brokerSettings{}, 0, err
+		return brokerSettings{}, "", 0, err
 	}
 
-	root := config.GetRoot()
+	root = config.GetRoot()
 	if root == "" {
 		root = defaultRoot
 	}
 	if strings.ContainsAny(root, wildcards) {
-		return brokerSettings{}, 0, errBadRootTopic
+		return brokerSettings{}, "", 0, errBadRootTopic
 	}
-	var skipped int
 	settings.Filters, skipped = topicFilters(root, setup.DownlinkChannels)
 
-	return settings, skipped, nil
+	return settings, root, skipped, nil
 }
 
 // parseAddress splits what the user has entered as the broker's address. A scheme

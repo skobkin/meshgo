@@ -8,7 +8,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -18,14 +17,14 @@ import (
 
 const (
 	headerStatusTitle = "Connection status"
+	mqttProxyTitle    = "MQTT Proxy"
 	headerLocalWord   = "Local"
+	headerDot         = "·"
 
-	headerButtonHeight     float32 = 25
-	headerSplitHeight      float32 = 16
-	headerAreaInset        float32 = 2
-	headerTooltipWidth     float32 = 420
-	headerDialogTextWidth  float32 = 360
-	headerDialogTextHeight float32 = 120
+	headerButtonHeight float32 = 25
+	headerSplitHeight  float32 = 16
+	headerAreaInset    float32 = 2
+	headerTooltipWidth float32 = 420
 	// Text given exactly its measured width can lose its end to float rounding.
 	headerTextSlack float32 = 0.5
 	// The moving chunk of an endless bar, as a part of the bar.
@@ -54,15 +53,17 @@ type windowHeader struct {
 	stopped bool
 
 	background, bottom, split, track, fill *canvas.Rectangle
-	glyph                                  *canvas.Image
+	glyph, cloud                           *canvas.Image
 	chevron                                [2]*canvas.Line
 	bell                                   *canvas.Image
 
-	stateText, transportText, targetText, stageText *themedText
-	wordText, nameText, idText, retryText           *themedText
-	unreadText                                      *themedText
+	transportText, dotText, targetText, stageText, detailText *themedText
+	wordText, nameText, idText, retryText                     *themedText
+	unreadText                                                *themedText
 
-	statusArea, bellArea, nodeArea, retryArea *headerArea
+	statusArea, cloudArea, bellArea, nodeArea, retryArea *headerArea
+	// details is the open dialog of the status or the MQTT proxy, or nil.
+	details *headerDetails
 
 	// animation moves fill over track, only while an endless bar is shown.
 	animation *fyne.Animation
@@ -93,11 +94,13 @@ func newWindowHeader(
 		track:         canvas.NewRectangle(color.Transparent),
 		fill:          canvas.NewRectangle(color.Transparent),
 		glyph:         &canvas.Image{FillMode: canvas.ImageFillContain},
+		cloud:         &canvas.Image{FillMode: canvas.ImageFillContain},
 		chevron:       [2]*canvas.Line{canvas.NewLine(color.Transparent), canvas.NewLine(color.Transparent)},
-		stateText:     text(widgets.WindowColorMuted, -1, true),
-		transportText: text(widgets.WindowColorText, -1, false),
-		targetText:    text(widgets.WindowColorMuted, -1, false),
+		transportText: text(widgets.WindowColorText, -1, true),
+		dotText:       text(widgets.WindowColorMuted, -1, false),
+		targetText:    text(widgets.WindowColorText, -1, false),
 		stageText:     text(widgets.WindowColorWarn, -1, true),
+		detailText:    text(widgets.WindowColorMuted, -1, false),
 		wordText:      text(widgets.WindowColorMuted, -2, false),
 		nameText:      text(widgets.WindowColorText, -1, true),
 		idText:        text(widgets.WindowColorMuted, -2, false),
@@ -105,17 +108,24 @@ func newWindowHeader(
 		bell:          &canvas.Image{FillMode: canvas.ImageFillContain},
 		unreadText:    text(widgets.WindowColorWarn, -2, true),
 	}
+	h.transportText.Truncate = true
 	h.targetText.Truncate = true
 	h.stageText.Truncate = true
+	h.detailText.Truncate = true
+	h.dotText.Text = headerDot
 	h.nameText.Truncate = true
 	h.retryText.Alignment = fyne.TextAlignCenter
-	h.retryText.Text = connectAgainText
+	h.retryText.Text = connectText
 	h.wordText.Text = headerLocalWord
 
 	h.statusArea = newHeaderArea(func() string {
 		return headerStatusTitle + ": " + strings.ReplaceAll(h.state.fullText(), "\n", ", ") + ". Show details"
 	}, h.showStatus)
 	h.withTooltip(h.statusArea, h.statusText)
+	h.cloudArea = newHeaderArea(func() string {
+		return h.cloudTooltipText() + ". Show details"
+	}, h.showProxy)
+	h.withTooltip(h.cloudArea, h.cloudTooltipText)
 	h.bellArea = newHeaderArea(func() string {
 		return "Node notices: " + h.state.noticesText() + ". Show details"
 	}, h.showNotices)
@@ -123,7 +133,7 @@ func newWindowHeader(
 	h.nodeArea = newHeaderArea(func() string {
 		return "Open local node " + h.state.nodeName + " " + h.state.nodeID
 	}, h.openNode)
-	h.retryArea = newHeaderArea(func() string { return connectAgainText }, func(fyne.Focusable) {
+	h.retryArea = newHeaderArea(func() string { return connectText }, func(fyne.Focusable) {
 		h.actions.Retry()
 	})
 	h.retryArea.button = true
@@ -131,9 +141,9 @@ func newWindowHeader(
 	h.objects = []fyne.CanvasObject{
 		h.background, h.bottom,
 		// The areas come before what is drawn over them. Their order is the focus order.
-		h.statusArea, h.bellArea, h.nodeArea, h.retryArea,
-		h.glyph, h.split, h.stateText, h.transportText, h.targetText, h.stageText,
-		h.track, h.fill,
+		h.statusArea, h.cloudArea, h.bellArea, h.nodeArea, h.retryArea,
+		h.glyph, h.transportText, h.dotText, h.targetText, h.split, h.cloud,
+		h.stageText, h.detailText, h.track, h.fill,
 		h.wordText, h.nameText, h.idText, h.chevron[0], h.chevron[1], h.retryText,
 		h.bell, h.unreadText,
 	}
@@ -152,8 +162,12 @@ func (h *windowHeader) SetState(state windowHeaderState) {
 	h.apply()
 	h.layout(h.Size())
 	h.rescueFocus()
+	h.updateDetails()
 	if h.statusArea.hovered {
 		h.changeTooltip(h.statusArea, h.statusText)
+	}
+	if h.cloudArea.hovered {
+		h.changeTooltip(h.cloudArea, h.cloudTooltipText)
 	}
 	if h.bellArea.hovered {
 		h.changeTooltip(h.bellArea, h.bellTooltipText)
@@ -162,7 +176,7 @@ func (h *windowHeader) SetState(state windowHeaderState) {
 
 func (h *windowHeader) State() windowHeaderState { return h.state }
 
-// ApplyTheme redraws the glyph and colors after a theme change.
+// ApplyTheme redraws the glyphs and colors after a theme change.
 func (h *windowHeader) ApplyTheme() { h.Refresh() }
 
 // Hide also ends the animation, which Show starts again.
@@ -182,7 +196,7 @@ func (h *windowHeader) stop() {
 	h.stopAnimation()
 }
 
-// apply takes colors, the glyph and fixed texts from the state and theme.
+// apply takes colors, the glyphs and fixed texts from the state and theme.
 func (h *windowHeader) apply() {
 	th := h.Theme()
 	h.background.FillColor = nodeThemeColor(th, widgets.WindowColorHeader)
@@ -196,19 +210,11 @@ func (h *windowHeader) apply() {
 	}
 
 	state := h.state
-	variant := theme.VariantLight
-	if widgets.IsDarkTheme(th) {
-		variant = theme.VariantDark
-	}
-	h.glyph.Resource = nil
-	if state.glyph != "" {
-		h.glyph.Resource = resources.UIIconResource(state.glyph, variant)
-	}
-	h.stateText.SetColorName(state.tone)
-	h.stateText.SetText(state.text)
+	h.drawIcons()
 	h.transportText.SetText(state.transport)
+	h.targetText.SetText(state.target)
 	h.stageText.SetColorName(state.tone)
-	h.stageText.Style.Bold = state.errorLine == ""
+	h.detailText.SetText(state.errorLine)
 	h.nameText.SetText(state.nodeName)
 	h.idText.SetText(state.nodeID)
 
@@ -219,6 +225,27 @@ func (h *windowHeader) apply() {
 	// A new one each time, as the theme may have changed.
 	h.bell.Resource = newNodeGlyph(resources.GlyphBell, bellColor)
 	h.unreadText.SetText(state.unreadText())
+}
+
+// drawIcons is the only place which picks the glyphs of the node and the cloud.
+// A change of them needs no layout.
+func (h *windowHeader) drawIcons() {
+	variant := theme.VariantLight
+	if widgets.IsDarkTheme(h.Theme()) {
+		variant = theme.VariantDark
+	}
+	draw := func(image *canvas.Image, icon resources.UIIcon) {
+		var resource fyne.Resource
+		if icon != "" {
+			resource = resources.UIIconResource(icon, variant)
+		}
+		if image.Resource != resource {
+			image.Resource = resource
+			image.Refresh()
+		}
+	}
+	draw(h.glyph, h.state.glyph)
+	draw(h.cloud, h.state.cloud)
 }
 
 // widths measures the parts of the current state.
@@ -233,23 +260,22 @@ func (h *windowHeader) widths(s float32) headerWidths {
 	}
 	state := h.state
 	w := headerWidths{
-		state:     measure(h.stateText, state.text),
-		transport: measure(h.transportText, state.transport),
+		glyph:     state.glyph != "",
+		transport: min(measure(h.transportText, state.transport), headerTransportMax*s),
+		dot:       measure(h.dotText, headerDot),
 		target:    measure(h.targetText, state.target),
-		dot:       measure(h.targetText, "· "),
+		cloud:     state.cloud != "",
+		detail:    measure(h.detailText, state.errorLine),
 		bar:       state.bar != progressBarNone,
 	}
-	switch {
-	case state.counts:
-		w.stage = measure(h.stageText, headerCountsTemplate)
-		w.shortStage = measure(h.stageText, headerShortCountsTemplate)
-	case state.errorLine != "":
-		full := measure(h.stageText, state.errorLine)
-		w.stage = min(full, (headerColumn-headerColumnGap)*s)
-		w.shortStage = min(full, headerErrorMin*s)
-	default:
-		w.stage = measure(h.stageText, state.stage)
-		w.shortStage = measure(h.stageText, state.shortStage)
+	forms := [headerStageForms]string{state.stage, state.shortStage, state.shortestStage}
+	if state.counts {
+		forms = [headerStageForms]string{
+			headerCountsTemplate, headerShortCountsTemplate, headerShortestCountsTemplate,
+		}
+	}
+	for i, form := range forms {
+		w.stage[i] = measure(h.stageText, form)
 	}
 	if state.nodeID != "" {
 		w.word = measure(h.wordText, headerLocalWord)
@@ -260,7 +286,7 @@ func (h *windowHeader) widths(s float32) headerWidths {
 		w.chevron = h.canOpen()
 	}
 	if h.canRetry() {
-		w.button = measure(h.retryText, connectAgainText) + 2*headerButtonPadding*s
+		w.button = measure(h.retryText, connectText) + 2*headerButtonPadding*s
 	}
 	if h.hasBell() {
 		w.bell = (headerBellSize + 2*headerBellPadding) * s
@@ -301,54 +327,35 @@ func (h *windowHeader) layout(size fyne.Size) {
 		place(object, span, (row-height)/2, height)
 	}
 
-	glyph := headerSpan{headerGlyphX * s, headerGlyphSize * s}
-	if h.glyph.Resource == nil {
-		glyph.w = 0
-	}
-	center(h.glyph, glyph, headerGlyphSize*s)
-	h.glyph.Refresh()
+	center(h.glyph, fit.glyph, headerIconSize*s)
+	center(h.cloud, fit.cloud, headerIconSize*s)
 	center(h.split, fit.divider, headerSplitHeight*s)
 
-	target := h.state.target
-	if fit.transport.w > 0 && target != "" {
-		target = "· " + target
-	}
-	h.targetText.SetText(target)
-	stage := h.state.stage
-	if fit.shortStage {
-		stage = h.state.shortStage
-	}
-	if h.state.errorLine != "" {
-		stage = h.state.errorLine
-	}
+	forms := [headerStageForms]string{h.state.stage, h.state.shortStage, h.state.shortestStage}
+	stage := forms[fit.stageForm]
 	if stage == "" {
 		fit.stage.w = 0
 	}
 	h.stageText.SetText(stage)
 
-	center(h.stateText, fit.state, row)
 	center(h.transportText, fit.transport, row)
+	center(h.dotText, fit.dot, row)
 	center(h.targetText, fit.target, row)
 	center(h.stageText, fit.stage, row)
+	center(h.detailText, fit.detail, row)
 	center(h.wordText, fit.word, row)
 	center(h.nameText, fit.name, row)
 	center(h.idText, fit.id, row)
 	h.layoutChevron(fit.chevron, row, s)
 
 	inset := headerAreaInset * s
-	place(h.statusArea, headerSpan{inset, max(fit.statusEnd-2*inset, 0)}, inset, row-2*inset)
-	node := headerSpan{}
-	if h.canOpen() {
-		node.x = fit.chevron.x
-		for _, span := range []headerSpan{fit.word, fit.name, fit.id} {
-			if span.w > 0 {
-				node.x = min(node.x, span.x)
-			}
-		}
-		node.x -= headerGap * s / 2
-		node.w = size.Width - inset - node.x
+	place(h.statusArea, fit.groupArea, inset, row-2*inset)
+	place(h.cloudArea, fit.cloudArea, inset, row-2*inset)
+	local := fit.localArea
+	if !h.canOpen() {
+		local = headerSpan{}
 	}
-	place(h.nodeArea, node, inset, row-2*inset)
+	place(h.nodeArea, local, inset, row-2*inset)
 	center(h.retryArea, fit.button, headerButtonHeight*s)
 	center(h.retryText, fit.button, headerButtonHeight*s)
 	h.layoutBell(fit.bell, row, s)
@@ -485,6 +492,15 @@ func (h *windowHeader) withTooltip(area *headerArea, text func() string) {
 
 func (h *windowHeader) statusText() string { return h.state.fullText() }
 
+func (h *windowHeader) cloudTooltipText() string {
+	if h.state.cloud == "" {
+		return ""
+	}
+	status, _ := mqttProxyStatusWord(h.state)
+
+	return mqttProxyTitle + ": " + status
+}
+
 func (h *windowHeader) bellTooltipText() string {
 	if !h.hasBell() {
 		return ""
@@ -531,35 +547,6 @@ func (h *windowHeader) tooltip(area *headerArea, text string) fyne.CanvasObject 
 	return container.NewGridWrap(fyne.NewSize(width, label.MinSize().Height), label)
 }
 
-// showStatus opens the full status in a dialog.
-func (h *windowHeader) showStatus(restore fyne.Focusable) {
-	if h.window == nil {
-		return
-	}
-	h.tooltips.Hide(h.statusArea)
-
-	text := h.state.fullText()
-	message := widget.NewLabel(text)
-	message.Wrapping = fyne.TextWrapWord
-	scroll := container.NewVScroll(message)
-	// The wrapped text has no width of its own, so this sizes the dialog.
-	scroll.SetMinSize(fyne.NewSize(headerDialogTextWidth, headerDialogTextHeight))
-	details := dialog.NewCustomWithoutButtons(headerStatusTitle, scroll, h.window)
-	// A selectable label would take the focus on a click and swallow Escape.
-	copyButton := newHeaderDialogButton("Copy", theme.ContentCopyIcon(), func() {
-		fyne.CurrentApp().Clipboard().SetContent(text)
-	}, details.Hide)
-	details.SetButtons([]fyne.CanvasObject{
-		copyButton, newHeaderDialogButton("Close", nil, details.Hide, details.Hide),
-	})
-	details.Show()
-	remove := addOverviewEscape(h.window.Canvas(), h.window.Canvas().Overlays().Top(), details.Hide)
-	details.SetOnClosed(func() {
-		remove()
-		h.restoreFocus(restore)
-	})
-}
-
 // headerDialogButton is a button which leaves Escape to its dialog. A focused
 // button otherwise keeps it from the canvas.
 type headerDialogButton struct {
@@ -574,6 +561,15 @@ func newHeaderDialogButton(label string, icon fyne.Resource, tapped, escape func
 	b.ExtendBaseWidget(b)
 
 	return b
+}
+
+// AccessibilityLabel names the cross, which has no text.
+func (b *headerDialogButton) AccessibilityLabel() string {
+	if b.Text == "" {
+		return headerDetailsClose
+	}
+
+	return b.Text
 }
 
 func (b *headerDialogButton) TypedKey(event *fyne.KeyEvent) {
@@ -611,4 +607,5 @@ func (r *windowHeaderRenderer) Refresh() {
 	for _, object := range h.objects {
 		object.Refresh()
 	}
+	h.updateDetails()
 }

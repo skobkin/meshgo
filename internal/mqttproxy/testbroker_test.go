@@ -25,6 +25,10 @@ type testBroker struct {
 	connack byte
 	// refused are the filters which it doesn't let anyone subscribe to.
 	refused []string
+	// ignorePings leaves pings without an answer.
+	ignorePings bool
+	// dropsSubscribers ends the connection instead of answering SUBSCRIBE.
+	dropsSubscribers bool
 
 	published chan *packets.PublishPacket
 	// left gets a value for each connection which has ended.
@@ -121,6 +125,9 @@ func (b *testBroker) serve(conn net.Conn) {
 			connack.ReturnCode = b.connack
 			answer = connack
 		case *packets.SubscribePacket:
+			if b.dropsSubscribers {
+				return
+			}
 			suback, _ := packets.NewControlPacket(packets.Suback).(*packets.SubackPacket)
 			suback.MessageID = packet.MessageID
 			b.mu.Lock()
@@ -141,6 +148,9 @@ func (b *testBroker) serve(conn net.Conn) {
 			puback.MessageID = packet.MessageID
 			answer = puback
 		case *packets.PingreqPacket:
+			if b.ignorePings {
+				continue
+			}
 			answer = packets.NewControlPacket(packets.Pingresp)
 		case *packets.DisconnectPacket:
 			return

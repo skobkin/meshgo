@@ -81,7 +81,7 @@ func TestNewBrokerSettings(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, _, err := newBrokerSettings(mqttSetup(&generated.ModuleConfig_MQTTConfig{
+			got, _, _, err := newBrokerSettings(mqttSetup(&generated.ModuleConfig_MQTTConfig{
 				Address: tt.address, TlsEnabled: tt.tls, Username: "me", Password: "mine",
 			}))
 			if tt.wantErr {
@@ -147,7 +147,7 @@ func TestTopicFilters(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, skipped, err := newBrokerSettings(mqttSetup(&generated.ModuleConfig_MQTTConfig{Root: tt.root}, tt.channels...))
+			got, root, skipped, err := newBrokerSettings(mqttSetup(&generated.ModuleConfig_MQTTConfig{Root: tt.root}, tt.channels...))
 			if tt.wantErr {
 				if !errors.Is(err, errBadRootTopic) {
 					t.Fatalf("got %v", err)
@@ -157,6 +157,13 @@ func TestTopicFilters(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatalf("settings: %v", err)
+			}
+			wantRoot := tt.root
+			if wantRoot == "" {
+				wantRoot = "msh"
+			}
+			if root != wantRoot {
+				t.Errorf("root: got %q, want %q", root, wantRoot)
 			}
 			if !slices.Equal(got.Filters, tt.want) || skipped != tt.skipped {
 				t.Fatalf("got %q, skipped %d; want %q, skipped %d", got.Filters, skipped, tt.want, tt.skipped)

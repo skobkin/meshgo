@@ -1,6 +1,7 @@
 package mqttproxy
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
@@ -11,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"strings"
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
@@ -21,6 +23,7 @@ import (
 const (
 	dialTimeout       = 15 * time.Second
 	brokerKeepAlive   = 30 * time.Second
+	brokerPingTimeout = 10 * time.Second
 	brokerWriteLimit  = 10 * time.Second
 	brokerPacketLimit = 1 << 20
 	// brokerCloseWait is how long closing waits for DISCONNECT to be written, in
@@ -38,6 +41,7 @@ var (
 	errNoAnswer             = errors.New("the broker doesn't answer")
 	errClosedByBroker       = errors.New("the broker closed the connection")
 	errNotConnected         = errors.New("not connected to the broker")
+	errHandshake            = errors.New("TLS")
 )
 
 type brokerMessage struct {
@@ -63,6 +67,8 @@ type pahoDialer struct {
 	timeout time.Duration // of a whole attempt
 	// rootCAs are those of the system if nil. Only tests set it.
 	rootCAs *x509.CertPool
+	// keepAlive and pingTimeout are the usual ones if zero. Only tests set them.
+	keepAlive, pingTimeout time.Duration
 }
 
 // dial connects to a broker. onMessage must not block.
@@ -93,7 +99,8 @@ func (d pahoDialer) dial(ctx context.Context, settings brokerSettings, onMessage
 		SetConnectRetry(false).
 		// Only a second limit, because the attempt ends by its context.
 		SetConnectTimeout(2 * d.timeout).
-		SetKeepAlive(brokerKeepAlive).
+		SetKeepAlive(cmp.Or(d.keepAlive, brokerKeepAlive)).
+		SetPingTimeout(cmp.Or(d.pingTimeout, brokerPingTimeout)).
 		SetWriteTimeout(brokerWriteLimit).
 		SetMaxIncomingPacketSize(brokerPacketLimit).
 		SetDefaultPublishHandler(func(_ mqtt.Client, message mqtt.Message) {
@@ -156,7 +163,7 @@ func (d pahoDialer) open(ctx context.Context, settings brokerSettings) (net.Conn
 	if err := secured.HandshakeContext(ctx); err != nil {
 		_ = conn.Close()
 
-		return nil, fmt.Errorf("TLS: %w", err)
+		return nil, fmt.Errorf("%w: %w", errHandshake, err)
 	}
 
 	return secured, nil
@@ -186,7 +193,16 @@ func classify(err error) error {
 // readable replaces an error which means nothing to a user.
 func readable(err error) error {
 	if errors.Is(err, io.EOF) {
+		// The end of a handshake stays marked as such.
+		if errors.Is(err, errHandshake) {
+			return fmt.Errorf("%w: %w", errHandshake, errClosedByBroker)
+		}
+
 		return errClosedByBroker
+	}
+	// Paho has no type for a ping without an answer.
+	if err != nil && strings.HasPrefix(err.Error(), "pingresp not received") {
+		return fmt.Errorf("%w: %w", errNoAnswer, err)
 	}
 
 	return err
@@ -217,6 +233,14 @@ func (c *pahoConn) Subscribe(ctx context.Context, filters []string) (int, error)
 		wanted[filter] = atLeastOnce
 	}
 	token, err := await(ctx, func() mqtt.Token { return c.client.SubscribeMultiple(wanted, nil) })
+	if err != nil && ctx.Err() == nil && !c.client.IsConnectionOpen() {
+		// The loss of the connection has ended the request, but its error doesn't
+		// tell why. The reason follows. The session ends without asking for it.
+		select {
+		case err = <-c.lost:
+		case <-ctx.Done():
+		}
+	}
 	if err != nil {
 		return 0, fmt.Errorf("subscribe: %w", err)
 	}

@@ -74,7 +74,9 @@ func (s *session) run(ctx context.Context) {
 			delay = initialRetryDelay
 		}
 		s.logger.Warn("no connection to the MQTT broker, trying again", "error", err, "delay", delay, "lasted", lasted)
-		status := busmsg.MQTTProxyStatus{State: busmsg.MQTTProxyRetrying, Err: err.Error()}
+		status := busmsg.MQTTProxyStatus{
+			State: busmsg.MQTTProxyRetrying, Err: err.Error(), Cause: failureCause(err),
+		}
 		if errors.Is(err, errUntrustedCertificate) {
 			status.Problem = busmsg.MQTTProxyProblemCertificate
 		}

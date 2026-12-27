@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -752,6 +753,222 @@ func TestServiceSparesTheNode(t *testing.T) {
 			if gap := sent[i+1].at.Sub(sent[i].at); gap < 50*time.Millisecond {
 				t.Errorf("message %d came after %v", i+1, gap)
 			}
+		}
+	})
+}
+
+func TestServiceTellsWhereItConnects(t *testing.T) {
+	const (
+		off = busmsg.MQTTProxyTLSOff
+		on  = busmsg.MQTTProxyTLSOn
+	)
+	for name, tt := range map[string]struct {
+		address string
+		tls     bool
+		root    string
+		broker  string
+		wantTLS busmsg.MQTTProxyTLS
+	}{
+		"defaults":             {address: "broker.example.invalid", broker: "broker.example.invalid:1883", wantTLS: off},
+		"own root":             {address: "broker.example.invalid", root: "msh/demo", broker: "broker.example.invalid:1883", wantTLS: off},
+		"TLS":                  {address: "broker.example.invalid", tls: true, broker: "broker.example.invalid:8883", wantTLS: on},
+		"scheme turns TLS off": {address: "mqtt://broker.example.invalid", tls: true, broker: "broker.example.invalid:1883", wantTLS: off},
+		"scheme turns TLS on":  {address: "mqtts://broker.example.invalid", broker: "broker.example.invalid:8883", wantTLS: on},
+		"IPv6":                 {address: "2001:db8::10", broker: "[2001:db8::10]:1883", wantTLS: off},
+		"IPv6 with a port":     {address: "[2001:db8::10]:2000", tls: true, broker: "[2001:db8::10]:2000", wantTLS: on},
+		"default host":         {broker: "mqtt.meshtastic.org:8883", wantTLS: on},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				run := startProxy(t, true)
+				run.connectNode(asking(func(c *generated.ModuleConfig_MQTTConfig) {
+					c.Address, c.TlsEnabled, c.Root = tt.address, tt.tls, tt.root
+					c.Username, c.Password = "demo_user", "demo_secret"
+				}))
+				status := run.expectState(busmsg.MQTTProxyConnected)
+				wantRoot := tt.root
+				if wantRoot == "" {
+					wantRoot = "msh"
+				}
+				if status.Broker != tt.broker || status.TLS != tt.wantTLS || status.Root != wantRoot {
+					t.Errorf("status: %+v, want %s, TLS %s, root %s", status, tt.broker, tt.wantTLS, wantRoot)
+				}
+				expectNoLogin(t, status)
+			})
+		})
+	}
+}
+
+// expectNoLogin checks the logins of the tests, and the public one.
+func expectNoLogin(t *testing.T, status busmsg.MQTTProxyStatus) {
+	t.Helper()
+	text := fmt.Sprintf("%+v", status)
+	for _, secret := range []string{"demo_user", "demo_secret", defaultUsername, defaultPassword} {
+		if strings.Contains(text, secret) {
+			t.Errorf("the status shows the login: %s", text)
+		}
+	}
+}
+
+func TestServiceKeepsTheSessionForARootWithoutSubscriptions(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		run := startProxy(t, true)
+		changes := run.bus.Subscribe(bus.TopicMQTTProxyStatus)
+		withRoot := func(root string) *radio.MQTTProxySetup {
+			setup := asking(func(c *generated.ModuleConfig_MQTTConfig) { c.Root = root })
+			setup.DownlinkChannels = nil
+
+			return setup
+		}
+		run.connectNode(withRoot(""))
+		conn := run.conn(1)
+		if status := run.expectState(busmsg.MQTTProxyConnected); status.Root != "msh" || status.Subscriptions != 0 {
+			t.Fatalf("status: %+v", status)
+		}
+		for len(changes) > 0 {
+			<-changes
+		}
+
+		run.setup(withRoot("msh/demo"))
+		if status := run.expectState(busmsg.MQTTProxyConnected); status.Root != "msh/demo" {
+			t.Fatalf("status: %+v", status)
+		}
+		if got := len(changes); got != 1 {
+			t.Errorf("announced %d times", got)
+		}
+		if run.conn(1) != conn || run.broker.isClosed(conn) || run.broker.dialCount() != 1 {
+			t.Error("the session was not kept")
+		}
+	})
+}
+
+func TestServiceTellsWhereItConnectsWhileNotConnected(t *testing.T) {
+	for name, tt := range map[string]struct {
+		dial func(ctx context.Context, attempt int) error
+		want busmsg.MQTTProxyState
+	}{
+		"connecting": {func(ctx context.Context, _ int) error {
+			<-ctx.Done()
+
+			return ctx.Err()
+		}, busmsg.MQTTProxyConnecting},
+		"retrying": {func(context.Context, int) error { return errTest }, busmsg.MQTTProxyRetrying},
+		"bad certificate": {func(context.Context, int) error {
+			return fmt.Errorf("%w: test", errUntrustedCertificate)
+		}, busmsg.MQTTProxyRetrying},
+		"refused login": {func(context.Context, int) error {
+			return fmt.Errorf("%w: test", errLoginRefused)
+		}, busmsg.MQTTProxyFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				run := startProxy(t, true)
+				run.broker.set(tt.dial)
+				changes := run.bus.Subscribe(bus.TopicMQTTProxyStatus)
+				withRoot := func(root string) *radio.MQTTProxySetup {
+					setup := asking(func(c *generated.ModuleConfig_MQTTConfig) {
+						c.Address, c.TlsEnabled, c.Root = "broker.example.invalid", true, root
+					})
+					setup.DownlinkChannels = nil
+
+					return setup
+				}
+				expect := func(root string) {
+					t.Helper()
+					status := run.expectState(tt.want)
+					if status.Broker != "broker.example.invalid:8883" || status.TLS != busmsg.MQTTProxyTLSOn ||
+						status.Root != root {
+						t.Fatalf("status: %+v, want root %s", status, root)
+					}
+				}
+				run.connectNode(withRoot(""))
+				expect("msh")
+				for len(changes) > 0 {
+					<-changes
+				}
+
+				// No time passes, so a retry is not due yet.
+				run.setup(withRoot("msh/demo"))
+				expect("msh/demo")
+				if got := len(changes); got != 1 {
+					t.Errorf("announced %d times", got)
+				}
+				if got := run.broker.dialCount(); got != 1 {
+					t.Errorf("dialed %d times", got)
+				}
+			})
+		})
+	}
+}
+
+func TestServiceReconnectsForAnotherRoot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		run := startProxy(t, true)
+		run.connectNode(asking())
+		first := run.conn(1)
+		run.setup(asking(func(c *generated.ModuleConfig_MQTTConfig) { c.Root = "msh/demo" }))
+		second := run.conn(2)
+		if !run.broker.isClosed(first) {
+			t.Error("the first connection is still open")
+		}
+		want := []string{"msh/demo/2/e/LongFast/+", "msh/demo/2/e/PKI/+"}
+		if !slices.Equal(second.settings.Filters, want) {
+			t.Errorf("got %q, want %q", second.settings.Filters, want)
+		}
+		if status := run.expectState(busmsg.MQTTProxyConnected); status.Root != "msh/demo" {
+			t.Errorf("status: %+v", status)
+		}
+	})
+}
+
+func TestServiceForgetsWhereItConnected(t *testing.T) {
+	invalid := func(change func(*generated.ModuleConfig_MQTTConfig)) func(*proxyRun) {
+		return func(run *proxyRun) { run.setup(asking(change)) }
+	}
+	for name, tt := range map[string]struct {
+		change func(*proxyRun)
+		want   busmsg.MQTTProxyState
+	}{
+		"turned off":    {func(run *proxyRun) { run.service.SetAllowed(false) }, busmsg.MQTTProxyDisallowed},
+		"no node":       {func(run *proxyRun) { run.connStatus(busmsg.ConnectionStateReconnecting) }, busmsg.MQTTProxyNoNode},
+		"not requested": {func(run *proxyRun) { run.setup(&radio.MQTTProxySetup{NodeNum: testNodeNum}) }, busmsg.MQTTProxyNotRequested},
+		"loading": {func(run *proxyRun) {
+			run.connStatus(busmsg.ConnectionStateReconnecting)
+			run.connStatus(busmsg.ConnectionStateConnected)
+		}, busmsg.MQTTProxyLoading},
+		"bad address": {invalid(func(c *generated.ModuleConfig_MQTTConfig) {
+			c.Address = "ws://demo_user:demo_secret@broker.example.invalid" //nolint:gosec // not a real login
+		}), busmsg.MQTTProxyFailed},
+		"bad root": {invalid(func(c *generated.ModuleConfig_MQTTConfig) { c.Root = "msh/#" }), busmsg.MQTTProxyFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				run := startProxy(t, true)
+				run.connectNode(asking())
+				run.expectState(busmsg.MQTTProxyConnected)
+				tt.change(run)
+				status := run.expectState(tt.want)
+				if status.Broker != "" || status.TLS != busmsg.MQTTProxyTLSUnknown || status.Root != "" {
+					t.Errorf("status: %+v", status)
+				}
+				expectNoLogin(t, status)
+			})
+		})
+	}
+}
+
+func TestServiceTellsAboutTheNextNode(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		run := startProxy(t, true)
+		run.connectNode(asking(func(c *generated.ModuleConfig_MQTTConfig) { c.TlsEnabled, c.Root = true, "msh/demo" }))
+		run.expectState(busmsg.MQTTProxyConnected)
+		run.connStatus(busmsg.ConnectionStateDisconnected)
+		other := asking(func(c *generated.ModuleConfig_MQTTConfig) { c.Address = "192.0.2.10" })
+		other.NodeNum = 7
+		run.connectNode(other)
+		status := run.expectState(busmsg.MQTTProxyConnected)
+		if status.Broker != "192.0.2.10:1883" || status.TLS != busmsg.MQTTProxyTLSOff || status.Root != "msh" {
+			t.Errorf("status: %+v", status)
 		}
 	})
 }

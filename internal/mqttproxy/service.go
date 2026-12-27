@@ -41,6 +41,9 @@ type Service struct {
 	// serving is the status of the current session, or of settings which are of
 	// no use.
 	serving busmsg.MQTTProxyStatus
+	// root and skipped are of the current session's setup. They can change while
+	// the session stays.
+	root    string
 	skipped int
 }
 
@@ -125,6 +128,10 @@ func (s *Service) status() busmsg.MQTTProxyStatus {
 	status := s.serving
 	if s.current != nil {
 		status.Broker, status.Skipped = s.current.settings.Address, s.skipped
+		status.Root, status.TLS = s.root, busmsg.MQTTProxyTLSOff
+		if s.current.settings.TLS {
+			status.TLS = busmsg.MQTTProxyTLSOn
+		}
 	}
 
 	return status
@@ -196,7 +203,7 @@ func (s *Service) reconcile() {
 
 		return
 	}
-	settings, skipped, err := newBrokerSettings(s.setup)
+	settings, root, skipped, err := newBrokerSettings(s.setup)
 	if err != nil {
 		s.logger.Warn("the node's MQTT settings can't be used", "error", err)
 		problem := busmsg.MQTTProxyProblemAddress
@@ -207,7 +214,7 @@ func (s *Service) reconcile() {
 
 		return
 	}
-	s.skipped = skipped
+	s.root, s.skipped = root, skipped
 	if s.current != nil && s.current.settings.equal(settings) {
 		return
 	}

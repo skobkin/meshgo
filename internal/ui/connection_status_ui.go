@@ -22,6 +22,7 @@ type connectionStatusPresenter struct {
 	conn         busmsg.ConnectionStatus
 	failures     connectionFailures
 	failedBefore bool
+	lastError    string
 	// knowsLocalNode is set once the node of this connection has told about
 	// itself. Until then the radio can still report the ID of the previous one.
 	knowsLocalNode bool
@@ -39,12 +40,12 @@ func newConnectionStatusPresenter(
 // SetConnection shows a new connection status.
 func (p *connectionStatusPresenter) SetConnection(status busmsg.ConnectionStatus) {
 	p.conn = status
-	p.failedBefore = p.failures.update(status)
+	p.failedBefore, p.lastError = p.failures.update(status)
 	p.Refresh()
 }
 
-// Refresh reads the download status, the local node and the node's notices anew,
-// after any of them may have changed.
+// Refresh reads the download status, the local node, the MQTT proxy and the
+// node's notices anew, after any of them may have changed.
 func (p *connectionStatusPresenter) Refresh() {
 	// Read before the ID, so that a download which proves the node is never newer
 	// than the ID.
@@ -54,6 +55,11 @@ func (p *connectionStatusPresenter) Refresh() {
 	var local meshapp.LocalNodeSnapshot
 	if p.knowsLocalNode {
 		local = localNodeSnapshot(p.dep)
+	}
+
+	var proxy busmsg.MQTTProxyStatus
+	if p.dep.Data.CurrentMQTTProxyStatus != nil {
+		proxy = p.dep.Data.CurrentMQTTProxyStatus()
 	}
 
 	var notices, unread int
@@ -70,8 +76,10 @@ func (p *connectionStatusPresenter) Refresh() {
 		Conn:         p.conn,
 		Download:     download,
 		FailedBefore: p.failedBefore,
+		LastError:    p.lastError,
 		LocalNode:    local,
 		CanRetry:     p.dep.Actions.OnRetryConnection != nil,
+		Proxy:        proxy,
 		Notices:      notices,
 		Unread:       unread,
 	})

@@ -155,11 +155,11 @@ func TestWindowHeaderBell(t *testing.T) {
 	header, _, _ := newNoticeHeaderWindow(t, testNotices())
 	header.Resize(fyne.NewSize(998, headerHeight))
 
-	header.SetState(headerReadyState("SMP"))
+	header.SetState(headerReadyState("Demo Node"))
 	if header.bell.Visible() || header.bellArea.Visible() || header.unreadText.Visible() {
 		t.Fatalf("expected no bell without notices")
 	}
-	header.SetState(withNotices(headerReadyState("SMP"), 2, 12))
+	header.SetState(withNotices(headerReadyState("Demo Node"), 2, 12))
 	if !header.bell.Visible() || !header.bellArea.Visible() || header.unreadText.Text != "9+" {
 		t.Fatalf("expected a counted bell, got %q", header.unreadText.Text)
 	}
@@ -167,7 +167,7 @@ func TestWindowHeaderBell(t *testing.T) {
 	if label := header.bellArea.AccessibilityLabel(); !strings.HasPrefix(label, "Node notices: 2 notices") {
 		t.Fatalf("unexpected label %q", label)
 	}
-	header.SetState(withNotices(headerReadyState("SMP"), 2, 0))
+	header.SetState(withNotices(headerReadyState("Demo Node"), 2, 0))
 	if !header.bell.Visible() || header.unreadText.Visible() || header.bell.Resource.Name() == unread {
 		t.Fatalf("expected a muted bell without a count")
 	}
@@ -185,7 +185,9 @@ func TestWindowHeaderAreasWithBellDoNotOverlap(t *testing.T) {
 					t.Fatalf("width %v, %q: the bell is gone", width, state.text)
 				}
 				end := float32(0)
-				for _, area := range []*headerArea{header.statusArea, header.bellArea, header.nodeArea, header.retryArea} {
+				for _, area := range []*headerArea{
+					header.statusArea, header.cloudArea, header.bellArea, header.nodeArea, header.retryArea,
+				} {
 					if !area.Visible() {
 						continue
 					}
@@ -214,7 +216,7 @@ func TestWindowHeaderBellFocus(t *testing.T) {
 	}
 	header, entry, window := newNoticeHeaderWindow(t, testNotices())
 	canvas := window.Canvas()
-	header.SetState(withNotices(headerReadyState("SMP"), 2, 1))
+	header.SetState(withNotices(headerReadyState("Demo Node"), 2, 1))
 
 	for i, want := range []fyne.Focusable{header.statusArea, header.bellArea, header.nodeArea, entry} {
 		canvas.FocusNext()
@@ -223,7 +225,7 @@ func TestWindowHeaderBellFocus(t *testing.T) {
 		}
 	}
 	canvas.Focus(header.bellArea)
-	header.SetState(headerReadyState("SMP"))
+	header.SetState(headerReadyState("Demo Node"))
 	if canvas.Focused() != header.statusArea {
 		t.Fatalf("expected the focus rescued, got %T", canvas.Focused())
 	}
@@ -234,17 +236,17 @@ func TestWindowHeaderBellTooltip(t *testing.T) {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 	header, _, window := newNoticeHeaderWindow(t, testNotices())
-	header.SetState(withNotices(headerReadyState("SMP"), 2, 1))
+	header.SetState(withNotices(headerReadyState("Demo Node"), 2, 1))
 
 	header.bellArea.MouseIn(&desktop.MouseEvent{})
 	if got := headerTooltip(window); got != "2 notices from the node, 1 unread" {
 		t.Fatalf("unexpected tooltip %q", got)
 	}
-	header.SetState(withNotices(headerReadyState("SMP"), 3, 2))
+	header.SetState(withNotices(headerReadyState("Demo Node"), 3, 2))
 	if got := headerTooltip(window); got != "3 notices from the node, 2 unread" {
 		t.Fatalf("expected the tooltip to follow, got %q", got)
 	}
-	header.SetState(headerReadyState("SMP"))
+	header.SetState(headerReadyState("Demo Node"))
 	if got := headerTooltip(window); got != "" {
 		t.Fatalf("expected no tooltip without a bell, got %q", got)
 	}
@@ -256,7 +258,7 @@ func TestWindowHeaderNoticesDialog(t *testing.T) {
 	}
 	log := testNotices()
 	header, _, window := newNoticeHeaderWindow(t, log)
-	header.SetState(withNotices(headerReadyState("SMP"), 2, 1))
+	header.SetState(withNotices(headerReadyState("Demo Node"), 2, 1))
 	canvas := window.Canvas()
 	overlays := canvas.Overlays()
 

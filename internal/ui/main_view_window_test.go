@@ -212,7 +212,7 @@ func TestMainViewRetriesOncePerActivation(t *testing.T) {
 		t.Fatalf("expected one failure dialog, got %d", got)
 	}
 
-	tapInDialog(t, window, connectAgainText)
+	tapInDialog(t, window, connectText)
 	if retries != 1 || overlays.Top() != nil {
 		t.Fatalf("dialog: expected one retry, got %d", retries)
 	}
@@ -221,7 +221,7 @@ func TestMainViewRetriesOncePerActivation(t *testing.T) {
 		t.Fatalf("header: expected one retry, got %d", retries-1)
 	}
 	view.sidebar.SwitchTab("App")
-	fynetest.Tap(mustFindButtonByText(t, view.rightStack.Objects[4], connectAgainText))
+	fynetest.Tap(mustFindButtonByText(t, view.rightStack.Objects[4], connectText))
 	if retries != 3 {
 		t.Fatalf("Settings: expected one retry, got %d", retries-2)
 	}
@@ -319,13 +319,16 @@ func TestMainViewListenersStopTheHeaderAnimation(t *testing.T) {
 	app := fyne.CurrentApp()
 	window := app.NewWindow("main")
 	dep := bootstrapDeps(t)
+	dep.Data.CurrentDownloadStatus = func() busmsg.DownloadStatus {
+		return busmsg.DownloadStatus{Stage: busmsg.DownloadStageConfig}
+	}
 	view := buildMainView(dep, window, theme.VariantDark,
-		busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnecting, Target: "node"}, fyneupdate.SelfUpdate{})
+		busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected, Target: "node"}, fyneupdate.SelfUpdate{})
 	before := len(spy.running)
 	view.mount(window)
 	window.Resize(fyne.NewSize(defaultWindowWidth, defaultWindowHeight))
 	if view.header.animation == nil || len(spy.running) <= before {
-		t.Fatal("expected the first attempt to be animated")
+		t.Fatal("expected the loading to be animated")
 	}
 	stopUI, stopUpdates := bindPresentationListeners(dep, view.connStatusPresenter, nil, view.sendGate, nil, nil)
 
@@ -404,7 +407,7 @@ func TestMainViewShowsAPauseFromTheBus(t *testing.T) {
 	}
 	tapInDialog(t, window, "Close")
 	view.sidebar.SwitchTab("App")
-	if button := mustFindButtonByText(t, view.rightStack.Objects[4], connectAgainText); !button.Visible() {
+	if button := mustFindButtonByText(t, view.rightStack.Objects[4], connectText); !button.Visible() {
 		t.Fatal("expected the button in Settings")
 	}
 }

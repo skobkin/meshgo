@@ -284,6 +284,11 @@ func TestRunShowsConnectionProgress(t *testing.T) {
 
 	var ui *uiQueue
 	fyApp := newScriptedRunApp(t, &lifecycleSpy{}, func() {
+		// A failure is of the target which was tried before it.
+		messageBus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{
+			State:  busmsg.ConnectionStateConnecting,
+			Target: "node",
+		})
 		messageBus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{
 			State:  busmsg.ConnectionStateReconnecting,
 			Target: "node",

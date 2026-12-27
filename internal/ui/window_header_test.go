@@ -67,7 +67,7 @@ func headerConn(state busmsg.ConnectionState, target string) busmsg.ConnectionSt
 
 func headerReadyState(name string) windowHeaderState {
 	return describeWindowHeader(windowHeaderInput{
-		Conn:      headerConn(busmsg.ConnectionStateConnected, "smp_9808"),
+		Conn:      headerConn(busmsg.ConnectionStateConnected, "demo_0001"),
 		Download:  busmsg.DownloadStatus{ChannelsReady: true},
 		LocalNode: headerLocalSnapshot(name),
 	})
@@ -75,16 +75,16 @@ func headerReadyState(name string) windowHeaderState {
 
 func headerNodesState(received, total int) windowHeaderState {
 	return describeWindowHeader(windowHeaderInput{
-		Conn: headerConn(busmsg.ConnectionStateConnected, "smp_9808"),
+		Conn: headerConn(busmsg.ConnectionStateConnected, "demo_0001"),
 		Download: busmsg.DownloadStatus{
 			Stage: busmsg.DownloadStageNodes, NodesReceived: received, NodesTotal: total,
 		},
-		LocalNode: headerLocalSnapshot("SMP"),
+		LocalNode: headerLocalSnapshot("Demo Node"),
 	})
 }
 
 func headerPausedState(pause busmsg.ConnectionPause) windowHeaderState {
-	conn := headerConn(busmsg.ConnectionStateDisconnected, "smp_9808")
+	conn := headerConn(busmsg.ConnectionStateDisconnected, "demo_0001")
 	conn.Paused = pause
 
 	return describeWindowHeader(windowHeaderInput{Conn: conn, CanRetry: true})
@@ -94,7 +94,23 @@ func headerPausedState(pause busmsg.ConnectionPause) windowHeaderState {
 func headerOfferState(conn busmsg.ConnectionStatus) windowHeaderState {
 	conn.OfferRetry = true
 
-	return describeWindowHeader(windowHeaderInput{Conn: conn, CanRetry: true})
+	return describeWindowHeader(windowHeaderInput{Conn: conn, FailedBefore: true, CanRetry: true})
+}
+
+// headerProxyState is a ready node with an MQTT proxy.
+func headerProxyState(status busmsg.MQTTProxyStatus) windowHeaderState {
+	return describeWindowHeader(windowHeaderInput{
+		Conn:      headerConn(busmsg.ConnectionStateConnected, "demo_0001"),
+		Download:  busmsg.DownloadStatus{ChannelsReady: true},
+		LocalNode: headerLocalSnapshot("Demo Node"),
+		Proxy:     status,
+	})
+}
+
+func headerProxyStatus(state busmsg.MQTTProxyState) busmsg.MQTTProxyStatus {
+	return busmsg.MQTTProxyStatus{
+		State: state, Broker: "broker.example.invalid:8883", TLS: busmsg.MQTTProxyTLSOn, Root: "msh/demo",
+	}
 }
 
 func allHeaderStates() []windowHeaderState {
@@ -108,8 +124,10 @@ func allHeaderStates() []windowHeaderState {
 		describeWindowHeader(windowHeaderInput{Conn: headerConn(busmsg.ConnectionStateConnecting, "")}),
 		describeWindowHeader(windowHeaderInput{Conn: headerConn(busmsg.ConnectionStateConnecting, long)}),
 		describeWindowHeader(windowHeaderInput{Conn: failing}),
-		headerNodesState(45, 120), headerNodesState(45, 0), headerReadyState("SMP"), headerReadyState(long),
+		headerNodesState(45, 120), headerNodesState(45, 0), headerReadyState("Demo Node"), headerReadyState(long),
 		headerPausedState(busmsg.ConnectionPauseCanceled), headerPausedState(busmsg.ConnectionPauseFailed),
+		describeWindowHeader(windowHeaderInput{Conn: failing, FailedBefore: true}),
+		headerProxyState(headerProxyStatus(busmsg.MQTTProxyConnected)),
 	}
 }
 
@@ -156,9 +174,11 @@ func TestWindowHeaderProgressStaysWhileCounting(t *testing.T) {
 		header.Resize(fyne.NewSize(width, headerHeight))
 		header.SetState(headerNodesState(1, 1000))
 		text, bar := header.stageText.Position(), header.track.Position()
+		target := header.targetText.Size()
 		for _, received := range []int{45, 999, 1000} {
 			header.SetState(headerNodesState(received, 1000))
-			if header.stageText.Position() != text || header.track.Position() != bar {
+			if header.stageText.Position() != text || header.track.Position() != bar ||
+				header.targetText.Size() != target {
 				t.Fatalf("width %v: the progress moved at %d", width, received)
 			}
 		}
@@ -175,17 +195,19 @@ func TestWindowHeaderDrawsWholeTextAtAnyWidth(t *testing.T) {
 	app := fynetest.NewApp()
 	t.Cleanup(app.Quit)
 
-	reconnecting := headerConn(busmsg.ConnectionStateReconnecting, "smp_9808")
+	reconnecting := headerConn(busmsg.ConnectionStateReconnecting, "demo_0001")
 	reconnecting.Err = "Connection timed out"
 	states := []windowHeaderState{
 		describeWindowHeader(windowHeaderInput{
-			Conn:     headerConn(busmsg.ConnectionStateConnected, "smp_9808"),
+			Conn:     headerConn(busmsg.ConnectionStateConnected, "demo_0001"),
 			Download: busmsg.DownloadStatus{Stage: busmsg.DownloadStageRetry},
 		}),
-		describeWindowHeader(windowHeaderInput{Conn: headerConn(busmsg.ConnectionStateConnected, "smp_9808")}),
+		describeWindowHeader(windowHeaderInput{Conn: headerConn(busmsg.ConnectionStateConnected, "demo_0001")}),
 		headerNodesState(45, 120),
-		headerReadyState("SMP"),
-		describeWindowHeader(windowHeaderInput{Conn: reconnecting}),
+		headerReadyState("Demo Node"),
+		describeWindowHeader(windowHeaderInput{Conn: reconnecting, FailedBefore: true}),
+		headerOfferState(reconnecting),
+		headerProxyState(headerProxyStatus(busmsg.MQTTProxyConnected)),
 	}
 	// A long target and name take all the room which the stage doesn't reserve.
 	long := strings.Repeat("usb-Очень-длинный-Ω-", 6)
@@ -209,9 +231,6 @@ func TestWindowHeaderDrawsWholeTextAtAnyWidth(t *testing.T) {
 				if width >= 998*textScale && state.target != long {
 					texts = append(texts, header.targetText, header.nameText)
 				}
-				if state.errorLine != "" && width < 726*textScale {
-					continue
-				}
 				for _, text := range texts {
 					if text.Visible() && drawnThemedText(text) != text.Text {
 						t.Fatalf("scale %v, width %v: %q drawn as %q", textScale, width, text.Text, drawnThemedText(text))
@@ -234,68 +253,92 @@ func TestWindowHeaderDrawsItsState(t *testing.T) {
 		color fyne.ThemeColorName
 	}
 	const (
-		good  = widgets.WindowColorGood
-		warn  = widgets.WindowColorWarn
-		bad   = widgets.WindowColorBad
-		muted = widgets.WindowColorMuted
-		plain = widgets.WindowColorText
+		good   = widgets.WindowColorGood
+		warn   = widgets.WindowColorWarn
+		bad    = widgets.WindowColorBad
+		muted  = widgets.WindowColorMuted
+		plain  = widgets.WindowColorText
+		accent = widgets.WindowColorAccent
 	)
-	link := func(state string, tone fyne.ThemeColorName, more ...drawn) []drawn {
-		return append([]drawn{{state, tone}, {"Bluetooth LE", plain}, {"· smp_9808", muted}}, more...)
+	link := func(more ...drawn) []drawn {
+		return append([]drawn{{"BLE", plain}, {"·", muted}, {"demo_0001", plain}}, more...)
 	}
-	node := []drawn{{"Local", muted}, {"SMP", plain}, {"!d4c15d14", muted}}
-	again := drawn{"Connect again", widgets.WindowColorAccent}
-	reconnecting := headerConn(busmsg.ConnectionStateReconnecting, "smp_9808")
+	node := []drawn{{"Local", muted}, {"Demo Node", plain}, {"!abcd0001", muted}}
+	again := drawn{"Connect", accent}
+	reconnecting := headerConn(busmsg.ConnectionStateReconnecting, "demo_0001")
 	reconnecting.Err = "Connection timed out"
-	unstored := headerReadyState("SMP")
+	unstored := headerReadyState("Demo Node")
 	unstored.nodeName, unstored.canOpen = unstored.nodeID, false
 
 	tests := []struct {
-		name  string
-		state windowHeaderState
-		glyph resources.UIIcon
-		texts []drawn
-		bar   bool
-		node  bool
-		retry bool
+		name   string
+		state  windowHeaderState
+		glyphs []resources.UIIcon
+		texts  []drawn
+		bar    bool
+		node   bool
+		retry  bool
 	}{
 		{
-			name: "ready", state: headerReadyState("SMP"), glyph: resources.UIIconConnected,
-			texts: link("Connected", good, node...), node: true,
+			name: "ready", state: headerReadyState("Demo Node"), glyphs: []resources.UIIcon{resources.UIIconConnected},
+			texts: link(node...), node: true,
 		},
 		{
-			name: "loading", state: headerNodesState(45, 120), glyph: resources.UIIconConnecting,
-			texts: link("Connected", warn, append([]drawn{{"Loading nodes · 45 / 120", warn}}, node...)...),
+			name:   "ready with a proxy",
+			state:  headerProxyState(headerProxyStatus(busmsg.MQTTProxyRetrying)),
+			glyphs: []resources.UIIcon{resources.UIIconConnected, resources.UIIconMQTTProxyRetrying},
+			texts:  link(node...), node: true,
+		},
+		{
+			name: "loading", state: headerNodesState(45, 120), glyphs: []resources.UIIcon{resources.UIIconConnecting},
+			texts: link(append([]drawn{{"Syncing · 45 / 120 nodes", warn}}, node...)...),
 			bar:   true, node: true,
 		},
 		{
-			name: "error", state: describeWindowHeader(windowHeaderInput{Conn: reconnecting}),
-			glyph: resources.UIIconConnecting,
-			texts: link("Reconnecting", warn, drawn{"Connection timed out", warn}),
+			name: "first attempt",
+			state: describeWindowHeader(windowHeaderInput{
+				Conn: headerConn(busmsg.ConnectionStateConnecting, "demo_0001"),
+			}),
+			glyphs: []resources.UIIcon{resources.UIIconNodeConnecting},
+			texts:  link(drawn{"Connecting…", accent}),
+		},
+		{
+			name:   "error",
+			state:  describeWindowHeader(windowHeaderInput{Conn: reconnecting, FailedBefore: true}),
+			glyphs: []resources.UIIcon{resources.UIIconNodeReconnecting},
+			texts:  link(drawn{"Reconnecting…", warn}, drawn{"Connection timed out", muted}),
 		},
 		{
 			name: "error with a retry", state: headerOfferState(reconnecting),
-			glyph: resources.UIIconConnecting,
-			texts: link("Reconnecting", warn, drawn{"Connection timed out", warn}, again), retry: true,
+			glyphs: []resources.UIIcon{resources.UIIconNodeReconnecting},
+			texts:  link(drawn{"Reconnecting…", warn}, drawn{"Connection timed out", muted}, again), retry: true,
 		},
 		{
 			name: "failed", state: headerPausedState(busmsg.ConnectionPauseFailed),
-			glyph: resources.UIIconDisconnected, texts: link("Connection failed", bad, again), retry: true,
+			glyphs: []resources.UIIcon{resources.UIIconDisconnected},
+			texts:  link(drawn{"Connection failed", bad}, again), retry: true,
 		},
 		{
 			name: "canceled", state: headerPausedState(busmsg.ConnectionPauseCanceled),
-			glyph: resources.UIIconPaused, texts: link("Paused", muted, again), retry: true,
+			glyphs: []resources.UIIcon{resources.UIIconPaused}, texts: link(drawn{"Paused", muted}, again), retry: true,
+		},
+		{
+			name: "disconnected",
+			state: describeWindowHeader(windowHeaderInput{
+				Conn: headerConn(busmsg.ConnectionStateDisconnected, "demo_0001"), CanRetry: true,
+			}),
+			glyphs: []resources.UIIcon{resources.UIIconDisconnected}, texts: link(drawn{"Disconnected", bad}),
 		},
 		{
 			name: "not configured", state: describeWindowHeader(windowHeaderInput{
 				Conn: headerConn(busmsg.ConnectionStateConnecting, ""),
 			}),
-			glyph: resources.UIIconNotConfigured,
-			texts: []drawn{{"Not configured", muted}, {"Bluetooth LE", plain}},
+			glyphs: []resources.UIIcon{resources.UIIconNotConfigured},
+			texts:  []drawn{{"BLE", plain}, {"Not configured", muted}},
 		},
 		{
-			name: "node without action", state: unstored, glyph: resources.UIIconConnected,
-			texts: link("Connected", good, drawn{"Local", muted}, drawn{"!d4c15d14", plain}),
+			name: "node without action", state: unstored, glyphs: []resources.UIIcon{resources.UIIconConnected},
+			texts: link(drawn{"Local", muted}, drawn{"!abcd0001", plain}),
 		},
 	}
 
@@ -307,9 +350,9 @@ func TestWindowHeaderDrawsItsState(t *testing.T) {
 			header.SetState(tt.state)
 
 			var texts []drawn
-			var left, right []fyne.CanvasObject
+			var group, right []fyne.CanvasObject
 			var areas []*headerArea
-			var glyph fyne.Resource
+			var glyphs []string
 			chevron, bar, divider := 0, false, false
 			for _, object := range fynetest.WidgetRenderer(header).Objects() {
 				if !object.Visible() {
@@ -319,9 +362,7 @@ func TestWindowHeaderDrawsItsState(t *testing.T) {
 				case *themedText:
 					painted := fynetest.WidgetRenderer(object).Objects()[0].(*canvas.Text)
 					var name fyne.ThemeColorName
-					for _, candidate := range []fyne.ThemeColorName{
-						good, warn, bad, muted, plain, widgets.WindowColorAccent,
-					} {
+					for _, candidate := range []fyne.ThemeColorName{good, warn, bad, muted, plain, accent} {
 						if want, _ := widgets.WindowColor(th, candidate); toNRGBA(want) == toNRGBA(painted.Color) {
 							name = candidate
 						}
@@ -330,20 +371,23 @@ func TestWindowHeaderDrawsItsState(t *testing.T) {
 					switch object {
 					case header.wordText, header.nameText, header.idText:
 						right = append(right, object)
-					case header.retryText:
-					default:
-						left = append(left, object)
+					case header.transportText, header.dotText, header.targetText:
+						group = append(group, object)
 					}
 				case *canvas.Image:
-					glyph, left = object.Resource, append(left, object)
+					// The bell is the other image, and there are no notices.
+					glyphs = append(glyphs, object.Resource.Name())
+					if object == header.glyph {
+						group = append(group, object)
+					}
 				case *canvas.Line:
 					chevron, right = chevron+1, append(right, object)
 				case *canvas.Rectangle:
 					switch object {
 					case header.track:
-						bar, left = true, append(left, object)
+						bar = true
 					case header.split:
-						divider, left = true, append(left, object)
+						divider = true
 					}
 				case *headerArea:
 					areas = append(areas, object)
@@ -353,16 +397,24 @@ func TestWindowHeaderDrawsItsState(t *testing.T) {
 			if !slices.Equal(texts, tt.texts) {
 				t.Fatalf("expected texts %v, got %v", tt.texts, texts)
 			}
-			if want := resources.UIIconResource(tt.glyph, theme.VariantDark); glyph == nil || glyph.Name() != want.Name() {
-				t.Fatalf("expected the glyph %s", want.Name())
+			var wantGlyphs []string
+			for _, icon := range tt.glyphs {
+				wantGlyphs = append(wantGlyphs, resources.UIIconResource(icon, theme.VariantDark).Name())
 			}
-			if !divider {
-				t.Fatalf("expected a divider after the state")
+			if !slices.Equal(glyphs, wantGlyphs) {
+				t.Fatalf("expected the glyphs %v, got %v", wantGlyphs, glyphs)
+			}
+			cloud := len(tt.glyphs) > 1
+			if divider != cloud {
+				t.Fatalf("expected a divider only with the cloud")
 			}
 			if bar != tt.bar || (chevron == 2) != tt.node {
 				t.Fatalf("expected bar %v and chevron %v, got %v and %d lines", tt.bar, tt.node, bar, chevron)
 			}
 			wantAreas := []*headerArea{header.statusArea}
+			if cloud {
+				wantAreas = append(wantAreas, header.cloudArea)
+			}
 			if tt.node {
 				wantAreas = append(wantAreas, header.nodeArea)
 			}
@@ -387,13 +439,24 @@ func TestWindowHeaderDrawsItsState(t *testing.T) {
 					}
 				}
 			}
-			inside(header.statusArea, left)
+			inside(header.statusArea, group)
 			if tt.node {
 				inside(header.nodeArea, right)
 			}
-			for _, area := range areas[1:] {
-				if end := header.statusArea.Position().X + header.statusArea.Size().Width; end > area.Position().X {
-					t.Fatalf("the status area ends at %v, under the one at %v", end, area.Position().X)
+			if cloud {
+				inside(header.cloudArea, []fyne.CanvasObject{header.cloud})
+				if end := header.statusArea.Position().X + header.statusArea.Size().Width; end > header.split.Position().X {
+					t.Fatalf("the node area ends at %v, past the divider at %v", end, header.split.Position().X)
+				}
+				// Equal icon boxes on one line.
+				if header.cloud.Size() != header.glyph.Size() || header.cloud.Position().Y != header.glyph.Position().Y {
+					t.Fatalf("the icons differ: %v at %v and %v at %v", header.glyph.Size(), header.glyph.Position(),
+						header.cloud.Size(), header.cloud.Position())
+				}
+				gap := header.split.Position().X - header.targetText.Position().X - header.targetText.Size().Width
+				after := header.cloud.Position().X - header.split.Position().X - 1
+				if d := gap - headerSplitLead; d < -0.01 || d > 0.01 || after != headerCloudGap {
+					t.Fatalf("expected gaps of 14 and 10, got %v and %v", gap, after)
 				}
 			}
 			if tt.retry && (header.retryArea.Position() != header.retryText.Position() ||
@@ -455,14 +518,14 @@ func TestWindowHeaderShowsDeterminateBar(t *testing.T) {
 	if !header.track.Visible() || !header.fill.Visible() {
 		t.Fatalf("expected a determinate bar")
 	}
-	if header.track.Size() != fyne.NewSize(progressBarWidth, progressBarHeight) || header.fill.Size().Width != 40 {
+	if header.track.Size() != fyne.NewSize(progressBarWidth, progressBarHeight) || header.fill.Size().Width != progressBarWidth/4 {
 		t.Fatalf("expected a quarter of the bar filled, got %v of %v", header.fill.Size(), header.track.Size())
 	}
-	if header.stageText.Text != "Loading nodes · 30 / 120" {
+	if header.stageText.Text != "Syncing · 30 / 120 nodes" {
 		t.Fatalf("unexpected stage %q", header.stageText.Text)
 	}
 
-	header.SetState(headerReadyState("SMP"))
+	header.SetState(headerReadyState("Demo Node"))
 	if header.track.Visible() || header.fill.Visible() || header.stageText.Visible() {
 		t.Fatalf("expected no progress when ready")
 	}
@@ -474,14 +537,14 @@ func TestWindowHeaderShowsNodeAsTextWithoutAction(t *testing.T) {
 
 	header := newWindowHeader(nil, nil, (&headerCalls{}).actions())
 	header.Resize(fyne.NewSize(998, headerHeight))
-	state := headerReadyState("SMP")
+	state := headerReadyState("Demo Node")
 	state.nodeName, state.canOpen = state.nodeID, false
 	header.SetState(state)
 
 	if header.nodeArea.Visible() || header.chevron[0].Visible() {
 		t.Fatalf("expected no action")
 	}
-	if !header.nameText.Visible() || header.nameText.Text != "!d4c15d14" || header.idText.Visible() {
+	if !header.nameText.Visible() || header.nameText.Text != "!abcd0001" || header.idText.Visible() {
 		t.Fatalf("expected the ID once, got %q and %v", header.nameText.Text, header.idText.Visible())
 	}
 }
@@ -512,11 +575,11 @@ func TestWindowHeaderAccessibilityLabels(t *testing.T) {
 	t.Cleanup(app.Quit)
 
 	header := newWindowHeader(nil, nil, windowHeaderActions{})
-	header.SetState(headerReadyState("SMP"))
+	header.SetState(headerReadyState("Demo Node"))
 	for area, want := range map[*headerArea]string{
 		header.statusArea: "Connection status: Connected, Transport: Bluetooth LE",
-		header.nodeArea:   "Open local node SMP !d4c15d14",
-		header.retryArea:  "Connect again",
+		header.nodeArea:   "Open local node Demo Node !abcd0001",
+		header.retryArea:  "Connect",
 	} {
 		var accessible fyne.Accessible = area
 		if !strings.HasPrefix(accessible.AccessibilityLabel(), want) ||
@@ -562,7 +625,7 @@ func TestWindowHeaderStatusOpensDetailsOnly(t *testing.T) {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 	header, _, window, calls := newHeaderWindow(t)
-	header.SetState(headerReadyState("SMP"))
+	header.SetState(headerReadyState("Demo Node"))
 	overlays := window.Canvas().Overlays()
 
 	activations := []func(){func() { fynetest.Tap(header.statusArea) }}
@@ -586,14 +649,18 @@ func TestWindowHeaderStatusOpensDetailsOnly(t *testing.T) {
 		t.Fatalf("expected no action, got %v and %d retries", calls.opened, calls.retries)
 	}
 
-	// Copy is the first button, Close the second.
+	// The cross is the first button, then Copy and Close.
 	fynetest.Tap(header.statusArea)
 	window.Canvas().FocusNext()
+	window.Canvas().FocusNext()
 	pressHeaderKey(window.Canvas(), fyne.KeySpace)
-	if got := fyne.CurrentApp().Clipboard().Content(); got != header.State().fullText() {
-		t.Fatalf("expected the full text copied, got %q", got)
+	want := "Status: Connected\nTransport: Bluetooth LE\nDevice: demo_0001\n" +
+		"Local node: Demo Node · !abcd0001\nChannels: Ready"
+	if got := fyne.CurrentApp().Clipboard().Content(); got != want {
+		t.Fatalf("expected the rows copied, got %q", got)
 	}
 	window.Canvas().Unfocus()
+	window.Canvas().FocusNext()
 	window.Canvas().FocusNext()
 	window.Canvas().FocusNext()
 	pressHeaderKey(window.Canvas(), fyne.KeySpace)
@@ -607,8 +674,8 @@ func TestWindowHeaderEscapeClosesDetailsFromButtons(t *testing.T) {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 	header, _, window, _ := newHeaderWindow(t)
-	header.SetState(headerReadyState("SMP"))
-	for buttons := 1; buttons <= 2; buttons++ {
+	header.SetState(headerReadyState("Demo Node"))
+	for buttons := 1; buttons <= 3; buttons++ {
 		fynetest.Tap(header.statusArea)
 		for range buttons {
 			window.Canvas().FocusNext()
@@ -628,7 +695,7 @@ func TestWindowHeaderDetailsRestoreFocus(t *testing.T) {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 	header, entry, window, _ := newHeaderWindow(t)
-	header.SetState(headerReadyState("SMP"))
+	header.SetState(headerReadyState("Demo Node"))
 	canvas := window.Canvas()
 
 	canvas.Focus(entry)
@@ -661,7 +728,7 @@ func TestWindowHeaderIgnoresKeyRepeats(t *testing.T) {
 		t.Fatalf("expected one retry while the key is held, got %d", calls.retries)
 	}
 	// The button goes away and the focus moves while the key is still held.
-	header.SetState(headerReadyState("SMP"))
+	header.SetState(headerReadyState("Demo Node"))
 	repeatHeaderKey(canvas, fyne.KeyReturn)
 	if canvas.Overlays().Top() != nil {
 		t.Fatalf("expected a repeat not to open the details")
@@ -913,7 +980,7 @@ func TestWindowHeaderOpensLocalNode(t *testing.T) {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 	header, entry, window, calls := newHeaderWindow(t)
-	header.SetState(headerReadyState("SMP"))
+	header.SetState(headerReadyState("Demo Node"))
 	canvas := window.Canvas()
 
 	// A click: the driver calls MouseDown, drops the focus and then taps.
@@ -938,7 +1005,7 @@ func TestWindowHeaderOpensLocalNode(t *testing.T) {
 			t.Fatalf("%s: expected the area to have the focus again", key)
 		}
 	}
-	if !slices.Equal(calls.opened, []string{"!d4c15d14", "!d4c15d14", "!d4c15d14", "!d4c15d14"}) {
+	if !slices.Equal(calls.opened, []string{"!abcd0001", "!abcd0001", "!abcd0001", "!abcd0001"}) {
 		t.Fatalf("unexpected openings %v", calls.opened)
 	}
 	if canvas.Overlays().Top() != nil || calls.retries != 0 {
@@ -992,7 +1059,7 @@ func TestWindowHeaderLeavesNoFocusOnHiddenArea(t *testing.T) {
 
 	header.SetState(headerPausedState(busmsg.ConnectionPauseCanceled))
 	canvas.Focus(header.retryArea)
-	header.SetState(headerReadyState("SMP"))
+	header.SetState(headerReadyState("Demo Node"))
 	if canvas.Focused() != header.statusArea {
 		t.Fatalf("expected the focus to leave the retry button, got %T", canvas.Focused())
 	}
@@ -1016,7 +1083,7 @@ func TestWindowHeaderFocusOrder(t *testing.T) {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 	header, entry, window, _ := newHeaderWindow(t)
-	header.SetState(headerReadyState("SMP"))
+	header.SetState(headerReadyState("Demo Node"))
 	canvas := window.Canvas()
 	for i, want := range []fyne.Focusable{header.statusArea, header.nodeArea, entry, header.statusArea} {
 		canvas.FocusNext()
@@ -1072,7 +1139,7 @@ func TestWindowHeaderAnimationLifeCycle(t *testing.T) {
 	header.Resize(fyne.NewSize(998, headerHeight))
 
 	leave := map[string]windowHeaderState{
-		"ready":      headerReadyState("SMP"),
+		"ready":      headerReadyState("Demo Node"),
 		"node count": headerNodesState(1, 2),
 		"paused":     headerPausedState(busmsg.ConnectionPauseFailed),
 	}
@@ -1145,7 +1212,7 @@ func TestWindowHeaderStopEndsAnimation(t *testing.T) {
 	fyne.CurrentApp().Quit()
 	header.stop()
 	header.stop()
-	header.SetState(headerReadyState("SMP"))
+	header.SetState(headerReadyState("Demo Node"))
 	header.SetState(loading)
 	header.ApplyTheme()
 	header.Resize(fyne.NewSize(900, headerHeight))
@@ -1224,11 +1291,11 @@ func TestWindowHeaderShowsErrorInRegularWeight(t *testing.T) {
 	t.Cleanup(app.Quit)
 
 	header := newWindowHeader(nil, nil, windowHeaderActions{})
-	reconnecting := headerConn(busmsg.ConnectionStateReconnecting, "smp_9808")
+	reconnecting := headerConn(busmsg.ConnectionStateReconnecting, "demo_0001")
 	reconnecting.Err = "Connection timed out"
 	header.SetState(headerNodesState(1, 2))
-	header.SetState(describeWindowHeader(windowHeaderInput{Conn: reconnecting}))
-	if header.stageText.Style.Bold {
+	header.SetState(describeWindowHeader(windowHeaderInput{Conn: reconnecting, FailedBefore: true}))
+	if header.detailText.Style.Bold || header.detailText.Text != "Connection timed out" {
 		t.Fatalf("expected the error not to be bold")
 	}
 }
@@ -1263,7 +1330,7 @@ func TestWindowHeaderRestoresFocusFromAHiddenArea(t *testing.T) {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 	header, _, window, calls := newHeaderWindow(t)
-	header.SetState(headerReadyState("SMP"))
+	header.SetState(headerReadyState("Demo Node"))
 	canvas := window.Canvas()
 
 	canvas.Focus(header.nodeArea)

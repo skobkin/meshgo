@@ -221,7 +221,7 @@ func TestBindPresentationListenersFollowsDownloadStatus(t *testing.T) {
 	defer stopUI()
 
 	// The snapshot is applied without any event.
-	if got := header.State(); got.stage != "Loading settings…" || got.glyph != resources.UIIconConnecting {
+	if got := header.State(); got.stage != "Syncing · Loading settings…" || got.glyph != resources.UIIconConnecting {
 		t.Fatalf("expected the initial download status, got %q with %q", got.stage, got.glyph)
 	}
 
@@ -236,7 +236,7 @@ func TestBindPresentationListenersFollowsDownloadStatus(t *testing.T) {
 		})
 		messageBus.Publish(bus.TopicDownloadStatus, busmsg.DownloadStatusChanged{})
 	}
-	ui.waitFor(t, func() bool { return header.State().stage == "Loading nodes · 200 / 200" })
+	ui.waitFor(t, func() bool { return header.State().stage == "Syncing · 200 / 200 nodes" })
 	if got := reads.Load() - before; got >= 100 {
 		t.Fatalf("expected the burst to be merged, got %d reads", got)
 	}

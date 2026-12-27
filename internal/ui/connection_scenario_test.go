@@ -55,7 +55,7 @@ func TestMainViewAgreesWithTheServiceAfterEveryChange(t *testing.T) {
 	}
 	finishDownload := func(step string) {
 		t.Helper()
-		awaitHeader("Connected\nLoading nodes · 3 / 5")
+		awaitHeader("Connected\nSyncing · 3 / 5 nodes")
 		check(step+", loading", false)
 		node.Release()
 		ui.waitFor(t, func() bool { return header.State().glyph == resources.UIIconConnected })
@@ -69,6 +69,9 @@ func TestMainViewAgreesWithTheServiceAfterEveryChange(t *testing.T) {
 	awaitHeader("Reconnecting")
 	awaitHeader("Error: connection dropped")
 	check("dropped", false)
+	if state := header.State(); state.glyph != resources.UIIconNodeReconnecting || state.stage != "Reconnecting…" {
+		t.Fatalf("dropped: expected a recovering node, got %q with %q", state.stage, state.glyph)
+	}
 	finishDownload("reconnect")
 
 	node.Hold()

@@ -79,14 +79,22 @@ func describeMQTTProxyConnection(status busmsg.MQTTProxyStatus) string {
 			"The broker refused %d of %d subscriptions", status.Refused, status.Subscriptions+status.Refused,
 		))
 	}
-	switch {
-	case status.Skipped == 1:
-		parts = append(parts, "1 channel can't be received because of its name")
-	case status.Skipped > 1:
-		parts = append(parts, fmt.Sprintf("%d channels can't be received because of their names", status.Skipped))
+	if skipped := describeMQTTProxySkipped(status.Skipped); skipped != "" {
+		parts = append(parts, skipped)
 	}
 
 	return strings.Join(parts, ". ")
+}
+
+func describeMQTTProxySkipped(skipped int) string {
+	switch skipped {
+	case 0:
+		return ""
+	case 1:
+		return "1 channel can't be received because of its name"
+	default:
+		return fmt.Sprintf("%d channels can't be received because of their names", skipped)
+	}
 }
 
 func describeMQTTProxyFailure(status busmsg.MQTTProxyStatus) string {
@@ -102,6 +110,33 @@ func describeMQTTProxyFailure(status busmsg.MQTTProxyStatus) string {
 	case busmsg.MQTTProxyProblemRootTopic:
 		return "The root topic in the node's MQTT settings must not contain + or #"
 	default:
-		return fmt.Sprintf("Can't connect to %s, trying again: %s", status.Broker, status.Err)
+		// Not status.Err, which can name local details.
+		text := fmt.Sprintf("Can't connect to %s, trying again", status.Broker)
+		if cause := describeMQTTProxyCause(status.Cause); cause != "" {
+			text += ": " + cause
+		}
+
+		return text
+	}
+}
+
+func describeMQTTProxyCause(cause busmsg.MQTTProxyCause) string {
+	switch cause {
+	case busmsg.MQTTProxyCauseLookup:
+		return "the broker's name can't be looked up"
+	case busmsg.MQTTProxyCauseNoAnswer:
+		return "the broker doesn't answer"
+	case busmsg.MQTTProxyCauseRefused:
+		return "the connection is refused"
+	case busmsg.MQTTProxyCauseUnreachable:
+		return "the broker can't be reached"
+	case busmsg.MQTTProxyCauseTLS:
+		return "the secure connection failed. Check the TLS setting and the port"
+	case busmsg.MQTTProxyCauseClosed:
+		return "the broker closed the connection"
+	case busmsg.MQTTProxyCauseRejected:
+		return "the broker refused the connection"
+	default:
+		return ""
 	}
 }

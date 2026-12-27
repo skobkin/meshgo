@@ -177,7 +177,7 @@ func TestConnectionPauseNotice(t *testing.T) {
 
 	paused.Timestamp = paused.Timestamp.Add(time.Second)
 	notice.Update(paused)
-	tapInDialog(t, window, connectAgainText)
+	tapInDialog(t, window, connectText)
 	if retries != 2 {
 		t.Fatalf("retried %d times, want 2", retries)
 	}

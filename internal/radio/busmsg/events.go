@@ -181,14 +181,47 @@ const (
 	MQTTProxyProblemRootTopic   MQTTProxyProblem = "root_topic"
 )
 
+// MQTTProxyCause sorts the failures of the connection, so that a user can be told
+// why it failed without the text of the error, which can name local details.
+type MQTTProxyCause string
+
+const (
+	MQTTProxyCauseUnknown MQTTProxyCause = ""
+	// MQTTProxyCauseLookup means that the broker's name couldn't be looked up.
+	MQTTProxyCauseLookup      MQTTProxyCause = "lookup"
+	MQTTProxyCauseNoAnswer    MQTTProxyCause = "no_answer"
+	MQTTProxyCauseRefused     MQTTProxyCause = "refused"
+	MQTTProxyCauseUnreachable MQTTProxyCause = "unreachable"
+	MQTTProxyCauseTLS         MQTTProxyCause = "tls"
+	MQTTProxyCauseClosed      MQTTProxyCause = "closed"
+	// MQTTProxyCauseRejected means that the broker answered the connection with
+	// a refusal which isn't about the login.
+	MQTTProxyCauseRejected MQTTProxyCause = "rejected"
+)
+
+// MQTTProxyTLS tells whether the connection to the broker uses TLS.
+type MQTTProxyTLS string
+
+const (
+	MQTTProxyTLSUnknown MQTTProxyTLS = ""
+	MQTTProxyTLSOff     MQTTProxyTLS = "off"
+	MQTTProxyTLSOn      MQTTProxyTLS = "on"
+)
+
 // MQTTProxyStatus describes the connection to the node's broker.
 type MQTTProxyStatus struct {
 	State MQTTProxyState
 	// Broker is its host and port, once they are known.
-	Broker  string
+	Broker string
+	// TLS and Root are known when Broker is. TLS follows the scheme of the address
+	// over the node's setting, and Root is the one which topics are built from.
+	TLS     MQTTProxyTLS
+	Root    string
 	Problem MQTTProxyProblem
-	// Err has the details of the last failure.
-	Err string
+	// Err has the details of the last failure. It is raw text for the log, not for
+	// the screen: Cause and Problem say what to show.
+	Err   string
+	Cause MQTTProxyCause
 	// Subscriptions are those which the broker has accepted, and Refused the others.
 	Subscriptions int
 	Refused       int
