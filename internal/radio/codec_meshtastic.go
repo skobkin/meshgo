@@ -306,8 +306,6 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 		out.DownloadStart = &DownloadStart{NodesTotal: int(my.GetNodedbCount())}
 		if my.GetMyNodeNum() != 0 {
 			c.localNodeNum.Store(my.GetMyNodeNum())
-			out.DownloadStart.NodeID = formatNodeNum(my.GetMyNodeNum())
-			out.LocalNode = &busmsg.LocalNodeInfo{NodeNum: my.GetMyNodeNum()}
 		}
 		out.MyInfo = &MyInfo{NodeNum: my.GetMyNodeNum(), DeviceID: my.GetDeviceId()}
 	}

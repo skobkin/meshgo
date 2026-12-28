@@ -107,6 +107,7 @@ type Service struct {
 	node    connectedNode
 
 	nodeNumbers nodeNumbers
+	identity    nodeIdentity
 	proxyGate   proxyGate
 
 	activity bus.Activity
@@ -604,13 +605,10 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 	if decoded.NodeData {
 		s.activity.Signal(busmsg.ActivityNodeData)
 	}
-	// Before the node is identified by a new number, so that a request which
-	// still has the old one is never refused in between.
-	if decoded.LocalNode != nil {
-		decoded.LocalNode.PreviousNum = s.nodeNumbers.note(decoded.LocalNode.NodeNum)
-	}
-	if start := decoded.DownloadStart; start != nil && start.NodeID != "" {
-		s.node.identify(start.NodeID)
+	// identifyNode notes a new number before the node is identified by it, so
+	// that a request which still has the old one is never refused in between.
+	if decoded.MyInfo != nil {
+		decoded.LocalNode = s.identifyNode(*decoded.MyInfo)
 	}
 	// Before the completion below, which ends the progress.
 	if s.progress.apply(decoded) {

@@ -18,7 +18,6 @@ type DecodedFrame struct {
 	ConfigSnapshot      *busmsg.ConfigSnapshot
 	AdminMessage        *busmsg.AdminMessageEvent
 	Traceroute          *busmsg.TracerouteEvent
-	LocalNode           *busmsg.LocalNodeInfo
 	ClientNotification  *busmsg.ClientNotification
 	ConfigCompleteID    uint32
 	WantConfigReady     bool
@@ -36,8 +35,14 @@ type DecodedFrame struct {
 	// NodeInfo tells whose entry of the node database the frame has, if any.
 	NodeInfo NodeInfoOwner
 
-	// What the node tells about itself, for app.NodeCapabilitiesTracker.
-	MyInfo         *MyInfo
+	// LocalNode is what the service concludes from MyInfo. The codec leaves it
+	// unset.
+	LocalNode *busmsg.LocalNodeInfo
+
+	// MyInfo is what the node says about itself. Whether it is still the same node
+	// is told by LocalNode.
+	MyInfo *MyInfo
+	// What app.NodeCapabilitiesTracker follows, together with LocalUser.
 	DeviceMetadata *generated.DeviceMetadata
 	RegionPresets  *generated.LoRaRegionPresetMap
 	// LocalUser is the owner of the node which the app is connected to.
@@ -51,7 +56,7 @@ type DecodedFrame struct {
 	MQTTProxySetup *MQTTProxySetup
 }
 
-// MyInfo identifies the node which the app is connected to.
+// MyInfo is what the node which the app is connected to says about itself.
 type MyInfo struct {
 	NodeNum uint32
 	// DeviceID stays when the node's number changes. It can be empty.
@@ -60,8 +65,6 @@ type MyInfo struct {
 
 // DownloadStart is what a node announces about a download which it starts.
 type DownloadStart struct {
-	// NodeID is the node itself, or empty if it did not tell.
-	NodeID string
 	// NodesTotal is the size of the node database, or 0 with older firmware.
 	NodesTotal int
 }

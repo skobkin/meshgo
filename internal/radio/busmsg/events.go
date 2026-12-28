@@ -137,6 +137,9 @@ type LocalNodeInfo struct {
 	// PreviousNum is the number which the node has had until now on this
 	// connection. It is zero unless the number has changed.
 	PreviousNum uint32
+	// Identity is different for each node connected one after another, see
+	// radio.Service.NodeIdentity.
+	Identity uint64
 }
 
 // ClientNotification is a message from the node's firmware to the user.

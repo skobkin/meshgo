@@ -1375,8 +1375,8 @@ func TestMeshtasticCodec_TellsHowADownloadProgresses(t *testing.T) {
 		start *DownloadStart
 		entry NodeInfoOwner
 	}{
-		{name: "my info", wire: myInfo(120), start: &DownloadStart{NodeID: "!00000007", NodesTotal: 120}},
-		{name: "my info without a count", wire: myInfo(0), start: &DownloadStart{NodeID: "!00000007"}},
+		{name: "my info", wire: myInfo(120), start: &DownloadStart{NodesTotal: 120}},
+		{name: "my info without a count", wire: myInfo(0), start: &DownloadStart{}},
 		{name: "my info without a number", wire: &generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{
 			MyInfo: &generated.MyNodeInfo{},
 		}}, start: &DownloadStart{}},
@@ -1392,7 +1392,7 @@ func TestMeshtasticCodec_TellsHowADownloadProgresses(t *testing.T) {
 	}
 }
 
-func TestMeshtasticCodecDecodesNodeNumberAndClientNotification(t *testing.T) {
+func TestMeshtasticCodecDecodesClientNotification(t *testing.T) {
 	codec := mustNewMeshtasticCodec(t)
 	decode := func(wire *generated.FromRadio) DecodedFrame {
 		t.Helper()
@@ -1408,12 +1408,7 @@ func TestMeshtasticCodecDecodesNodeNumberAndClientNotification(t *testing.T) {
 		return frame
 	}
 
-	frame := decode(&generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{MyInfo: &generated.MyNodeInfo{MyNodeNum: 7}}})
-	if frame.LocalNode == nil || frame.LocalNode.NodeNum != 7 {
-		t.Fatalf("local node: %+v", frame.LocalNode)
-	}
-
-	frame = decode(&generated.FromRadio{PayloadVariant: &generated.FromRadio_ClientNotification{ClientNotification: &generated.ClientNotification{
+	frame := decode(&generated.FromRadio{PayloadVariant: &generated.FromRadio_ClientNotification{ClientNotification: &generated.ClientNotification{
 		Level: generated.LogRecord_WARNING, Message: "rejected", ReplyId: proto.Uint32(42),
 	}}})
 	if got := frame.ClientNotification; got == nil || got.Level != generated.LogRecord_WARNING || got.Message != "rejected" || got.ReplyID != 42 {
