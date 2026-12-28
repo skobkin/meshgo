@@ -36,27 +36,99 @@ func TestNewMapTabNilStoreShowsPlaceholder(t *testing.T) {
 	}
 }
 
+func TestMapTabWidget_AutoCenteringReplacesAViewportSavedBefore(t *testing.T) {
+	lat, lon := 37.7749, -122.4194
+	nodes := []domain.Node{{NodeID: "!00000001", Latitude: &lat, Longitude: &lon}}
+	for _, tc := range []struct {
+		name  string
+		moved bool
+	}{{"moved by the user", true}, {"not moved", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			saved := make(chan mapViewportState, 2)
+			tab := newMapTabWidget(xwidget.NewMapWithOptions(xwidget.WithHTTPClient(stubTileClient(t))), nil)
+			tab.onViewportChanged = func(zoom, x, y int) { saved <- mapViewportState{Zoom: zoom, X: x, Y: y} }
+			tab.setNodes(nil, true)
+			if tc.moved {
+				tab.viewState.ZoomIn()
+				tab.scheduleViewportPersist()
+			}
+			tab.setNodes(nodes, false)
+			if !tab.autoCentered {
+				t.Fatal("expected auto centering to be done")
+			}
+
+			select {
+			case got := <-saved:
+				if !tc.moved || got != tab.viewState {
+					t.Fatalf("saved %+v, shown %+v", got, tab.viewState)
+				}
+			case <-time.After(3 * mapViewportPersistDebounce):
+				if tc.moved {
+					t.Fatal("the centred viewport was not saved")
+				}
+			}
+		})
+	}
+}
+
+func TestMapTabWidget_CenterButtonSavesOnlyACentredViewport(t *testing.T) {
+	lat, lon := 37.7749, -122.4194
+	for _, tc := range []struct {
+		name  string
+		nodes []domain.Node
+		want  bool
+	}{
+		{"no positions", []domain.Node{{NodeID: "!00000001"}}, false},
+		{"a position", []domain.Node{{NodeID: "!00000001", Latitude: &lat, Longitude: &lon}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tab := newMapTabWidget(xwidget.NewMapWithOptions(xwidget.WithHTTPClient(stubTileClient(t))), nil)
+			tab.onViewportChanged = func(int, int, int) {}
+			tab.setNodes(tc.nodes, true)
+			mustFindButtonByText(t, tab.controlPanel, "Center").OnTapped()
+
+			if saved := atomic.LoadUint64(&tab.viewportPersistSeq) > 0; saved != tc.want {
+				t.Fatalf("saved %t, want %t", saved, tc.want)
+			}
+		})
+	}
+}
+
 func TestNewMapTab_UsesSavedViewportWhenProvided(t *testing.T) {
-	store := domain.NewNodeStore()
-	tabObj := newMapTab(
-		store,
-		nil,
-		nil,
-		meshapp.Paths{},
-		config.MapViewportConfig{Set: true, Zoom: 6, X: 5, Y: -3},
-		config.MapDisplayConfig{},
-		theme.VariantDark,
-		nil,
-	)
-	tab, ok := tabObj.(*mapTabWidget)
-	if !ok {
-		t.Fatalf("expected map tab widget")
-	}
-	if tab.viewState.Zoom != 6 || tab.viewState.X != 5 || tab.viewState.Y != -3 {
-		t.Fatalf("expected saved viewport to be applied, got %+v", tab.viewState)
-	}
-	if !tab.autoCentered {
-		t.Fatalf("expected auto centering to be disabled when saved viewport exists")
+	lat, lon := 37.7749, -122.4194
+	centered := centerCoordinateToViewport(mapCoordinate{Latitude: lat, Longitude: lon}, mapDefaultZoom)
+	for _, tc := range []struct {
+		name  string
+		saved config.MapViewportConfig
+		want  mapViewportState
+	}{
+		{"saved position", config.MapViewportConfig{Set: true, Zoom: 6, X: 5, Y: -3}, mapViewportState{Zoom: 6, X: 5, Y: -3}},
+		{"no saved position", config.MapViewportConfig{}, centered},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := domain.NewNodeStore()
+			store.Upsert(domain.Node{NodeID: "!00000001", Latitude: &lat, Longitude: &lon})
+			tabObj := newMapTab(
+				store,
+				nil,
+				nil,
+				meshapp.Paths{},
+				tc.saved,
+				config.MapDisplayConfig{},
+				theme.VariantDark,
+				nil,
+			)
+			tab, ok := tabObj.(*mapTabWidget)
+			if !ok {
+				t.Fatalf("expected map tab widget")
+			}
+			if tab.viewState != tc.want {
+				t.Fatalf("viewport %+v, want %+v", tab.viewState, tc.want)
+			}
+			if !tab.autoCentered {
+				t.Fatalf("expected auto centering to be done")
+			}
+		})
 	}
 }
 

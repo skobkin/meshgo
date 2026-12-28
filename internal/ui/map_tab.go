@@ -315,7 +315,11 @@ func (t *mapTabWidget) newControlPanel() *fyne.Container {
 		t.scheduleViewportPersist()
 	})
 	recenter := widget.NewButton("Center", func() {
-		t.centerToPreferred(t.viewState.Zoom)
+		// Without positions there is nothing to save: a saved viewport would keep
+		// the next start from centring the map.
+		if !t.centerToPreferred(t.viewState.Zoom) {
+			return
+		}
 		t.renderMarkers()
 		t.scheduleViewportPersist()
 	})
@@ -689,7 +693,8 @@ func (t *mapTabWidget) setNodes(nodes []domain.Node, initial bool) {
 	redraw := initial || !maps.Equal(drawnMapNodes(t.nodes), drawnMapNodes(nodes))
 	t.nodes = append([]domain.Node(nil), nodes...)
 	mapLogger.Debug("updating map nodes", "initial", initial, "node_count", len(t.nodes))
-	if initial || !t.autoCentered {
+	// A saved viewport counts as centred, or every start would replace it.
+	if !t.autoCentered {
 		zoom := t.viewState.Zoom
 		if zoom == 0 {
 			zoom = mapDefaultZoom
@@ -698,6 +703,11 @@ func (t *mapTabWidget) setNodes(nodes []domain.Node, initial bool) {
 			mapLogger.Info("auto-centered map viewport", "zoom", t.viewState.Zoom, "x", t.viewState.X, "y", t.viewState.Y)
 			t.autoCentered = true
 			redraw = true
+			// Moving the map before there were positions has saved a viewport
+			// which this one replaces, or the next start would bring it back.
+			if atomic.LoadUint64(&t.viewportPersistSeq) > 0 {
+				t.scheduleViewportPersist()
+			}
 		} else {
 			mapLogger.Debug("skipped auto-centering: no suitable node coordinates")
 		}
