@@ -16,6 +16,24 @@ type DeviceState struct {
 // scanFunc is Scan, which a test replaces.
 type scanFunc func(ctx context.Context, callback func(Advertisement)) error
 
+const (
+	// searchLimit is how long a device may take to be heard.
+	searchLimit = 15 * time.Second
+	// nameTimeout is how long the search waits for the name after a first packet
+	// without one.
+	nameTimeout = time.Second
+	// knownLimit is how long Windows may take to know a device which was heard. It
+	// doesn't come out of searchLimit, which a late device has almost used up. One
+	// state lookup alone may take some seconds.
+	knownLimit = 10 * time.Second
+	// lookupSlack is for the state lookup before the search, which shares
+	// FindTimeout with it.
+	lookupSlack = 5 * time.Second
+
+	// FindTimeout is the time limit which FindDevice needs.
+	FindTimeout = searchLimit + nameTimeout + knownLimit + lookupSlack
+)
+
 // discover checks that the device can be used and returns its advertised name. A
 // device which is neither paired nor connected must be heard advertising. The name
 // is empty if it didn't need to be.
@@ -35,11 +53,13 @@ func discover(
 		return "", nil
 	}
 
-	name, err := hear(ctx, scan, address, nameTimeout)
+	name, err := hear(ctx, scan, address, searchLimit, nameTimeout)
 	if err != nil {
 		return "", err
 	}
-	if err := waitUntilKnown(ctx, state); err != nil {
+	knownCtx, cancel := context.WithTimeout(ctx, knownLimit)
+	defer cancel()
+	if err := waitUntilKnown(knownCtx, state); err != nil {
 		return "", err
 	}
 
@@ -66,11 +86,16 @@ func waitUntilKnown(ctx context.Context, state func(context.Context) (DeviceStat
 	}
 }
 
-// hear waits for an advertisement of the device and returns its name. After a
-// packet without a name it waits nameTimeout for one.
-func hear(ctx context.Context, scan scanFunc, address string, nameTimeout time.Duration) (string, error) {
+// hear waits for an advertisement of the device and returns its name. The device
+// has to be heard within searchLimit. After a packet without a name it waits
+// nameTimeout for one.
+func hear(
+	ctx context.Context, scan scanFunc, address string, searchLimit, nameTimeout time.Duration,
+) (string, error) {
 	scanCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	search := time.AfterFunc(searchLimit, cancel)
+	defer search.Stop()
 
 	var (
 		name  string
@@ -82,6 +107,7 @@ func hear(ctx context.Context, scan scanFunc, address string, nameTimeout time.D
 			return
 		}
 		if !heard {
+			search.Stop()
 			logger().Debug("node heard", "rssi", value.RSSI)
 		}
 		heard = true
@@ -101,7 +127,8 @@ func hear(ctx context.Context, scan scanFunc, address string, nameTimeout time.D
 		return "", err
 	case heard && ctx.Err() == nil:
 		return name, nil
-	case !heard && errors.Is(ctx.Err(), context.DeadlineExceeded):
+	// Only searchLimit ends the scan of a device which wasn't heard, if ctx didn't.
+	case !heard && (errors.Is(ctx.Err(), context.DeadlineExceeded) || ctx.Err() == nil && scanCtx.Err() != nil):
 		return "", ErrDeviceNotFound
 	case ctx.Err() != nil:
 		return "", contextError(ctx)

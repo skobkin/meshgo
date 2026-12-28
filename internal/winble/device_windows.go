@@ -12,9 +12,6 @@ import (
 )
 
 const (
-	// nameTimeout is how long the search waits for the name after a first packet
-	// without one.
-	nameTimeout    = time.Second
 	unpairInterval = 200 * time.Millisecond
 )
 
@@ -26,8 +23,9 @@ type Device struct {
 }
 
 // FindDevice returns the device with the given address. A device which is neither
-// paired nor connected must be heard advertising first. If it isn't before the
-// deadline of ctx, the result is ErrDeviceNotFound.
+// paired nor connected must be heard advertising first. If it isn't within 15 s,
+// or before the deadline of ctx, the result is ErrDeviceNotFound. ctx should
+// allow FindTimeout.
 func FindDevice(ctx context.Context, address string) (*Device, error) {
 	value, err := parseAddress(address)
 	if err != nil {

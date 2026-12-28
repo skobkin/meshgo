@@ -16,7 +16,7 @@ import (
 )
 
 var defaultWinbleLimits = dialerLimits{
-	find:     15 * time.Second,
+	find:     winble.FindTimeout,
 	pair:     90 * time.Second,
 	forget:   10 * time.Second,
 	connect:  30 * time.Second,
