@@ -25,6 +25,8 @@ const (
 	notificationTitleNodeWarning    = "Node warning"
 	// The firmware repeats a warning for every packet which it affects.
 	nodeWarningInterval = time.Hour
+	// outageLimit is how long the node may be away before the user is told.
+	outageLimit = time.Minute
 )
 
 // NotificationService listens to bus events and emits user-facing notifications.
@@ -37,16 +39,25 @@ type NotificationService struct {
 	sender        notifications.Sender
 	logger        *slog.Logger
 
-	connStatusMu     sync.Mutex
-	lastConnState    busmsg.ConnectionState
-	lastConnStateSet bool
-
 	updateMu            sync.Mutex
 	lastNotifiedVersion string
 
-	// now and notifiedNotices are only used by the goroutine of Start.
+	// The fields below are only used by the goroutine of Start.
 	now             func() time.Time
+	after           func(time.Duration) <-chan time.Time
 	notifiedNotices map[notifiedNotice]time.Time
+
+	connState busmsg.ConnectionState
+	// connection is the one which was made last. It is empty where the next one is
+	// news: before the first, after a disconnect and for another target.
+	connection busmsg.ConnectionStatus
+	// outage fires when the connection has been gone for outageLimit. It is nil
+	// while that isn't measured.
+	outage    <-chan time.Time
+	outageErr string
+	// outageTold is set once outage has fired, even if nothing was shown. The
+	// clock is no help here, as it jumps when the computer sleeps.
+	outageTold bool
 }
 
 // notifiedNotice is a node warning which the limit is counted for.
@@ -82,6 +93,7 @@ func NewNotificationService(
 		logger:        logger,
 
 		now:             time.Now,
+		after:           time.After,
 		notifiedNotices: make(map[notifiedNotice]time.Time),
 	}
 }
@@ -135,6 +147,8 @@ func (s *NotificationService) Start(ctx context.Context) {
 					continue
 				}
 				s.handleConnectionStatus(status)
+			case <-s.outage:
+				s.handleOutage()
 			case raw, ok := <-updateSub:
 				if !ok {
 					return
@@ -211,31 +225,62 @@ func (s *NotificationService) handleNodeDiscovered(event domain.NodeDiscovered) 
 	})
 }
 
+// handleConnectionStatus tells about a new connection, about one which is gone
+// for longer than outageLimit and comes back, and about a stop which needs the
+// user. A short drop is not told about.
 func (s *NotificationService) handleConnectionStatus(status busmsg.ConnectionStatus) {
-	prefs := s.notificationPrefs()
 	if status.State == "" {
 		return
 	}
+	previous := s.connState
+	s.connState = status.State
+	sameTarget := status.TransportName == s.connection.TransportName && status.Target == s.connection.Target
 
-	s.connStatusMu.Lock()
-	if s.lastConnStateSet && s.lastConnState == status.State {
-		s.connStatusMu.Unlock()
+	switch status.State {
+	case busmsg.ConnectionStateConnected:
+		news := s.connection.State == "" || !sameTarget || s.outageTold
+		s.forgetConnection()
+		s.connection = status
+		if news {
+			s.notifyConnection(status, string(status.State), "")
+		}
+	case busmsg.ConnectionStateDisconnected:
+		s.forgetConnection()
+		// The user knows what they have just done.
+		if previous != status.State && status.Paused != busmsg.ConnectionPauseManual {
+			s.notifyConnection(status, string(status.State), status.Err)
+		}
+	default:
+		switch {
+		case s.connection.State == "":
+			// A node which was never reached isn't lost.
+		case !sameTarget:
+			s.forgetConnection()
+		case previous == busmsg.ConnectionStateConnected:
+			s.outageErr = status.Err
+			s.outage = s.after(outageLimit)
+		case status.Err != "":
+			s.outageErr = status.Err
+		}
+	}
+}
 
-		return
-	}
-	s.lastConnState = status.State
-	s.lastConnStateSet = true
-	s.connStatusMu.Unlock()
+// forgetConnection also stops measuring an outage.
+func (s *NotificationService) forgetConnection() {
+	s.connection = busmsg.ConnectionStatus{}
+	s.outage, s.outageTold = nil, false
+}
 
-	if status.State != busmsg.ConnectionStateConnected &&
-		status.State != busmsg.ConnectionStateDisconnected {
-		return
-	}
-	// The user knows what they have just done. The state is noted above, so that
-	// what follows is told about.
-	if status.Paused == busmsg.ConnectionPauseManual {
-		return
-	}
+// handleOutage is called when outage fires.
+func (s *NotificationService) handleOutage() {
+	s.outage, s.outageTold = nil, true
+	s.notifyConnection(s.connection, "connection lost", s.outageErr)
+}
+
+// notifyConnection checks the settings and the foreground at the moment of the
+// call.
+func (s *NotificationService) notifyConnection(status busmsg.ConnectionStatus, event, errText string) {
+	prefs := s.notificationPrefs()
 	if !s.shouldNotify(prefs, prefs.Events.ConnectionStatus) {
 		return
 	}
@@ -248,14 +293,12 @@ func (s *NotificationService) handleConnectionStatus(status busmsg.ConnectionSta
 	if details == "" {
 		details = "No connection details"
 	}
-	if status.State == busmsg.ConnectionStateDisconnected {
-		if errText := strings.TrimSpace(status.Err); errText != "" {
-			details = fmt.Sprintf("%s (error: %s)", details, errText)
-		}
+	if errText = strings.TrimSpace(errText); errText != "" {
+		details = fmt.Sprintf("%s (error: %s)", details, errText)
 	}
 
 	s.send(notifications.Payload{
-		Title:   fmt.Sprintf("%s - %s", transport, status.State),
+		Title:   fmt.Sprintf("%s - %s", transport, event),
 		Content: details,
 	})
 }

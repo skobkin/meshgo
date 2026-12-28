@@ -4,8 +4,10 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	updates "github.com/skobkin/go4updates"
@@ -210,24 +212,18 @@ func TestNotificationServiceConnectionStatusFilteringAndFormatting(t *testing.T)
 	})
 	sender.assertCount(t, 1)
 
-	// Reconnecting itself should not notify.
+	// A short drop is not told about, neither way.
 	messageBus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{
 		State:         busmsg.ConnectionStateReconnecting,
 		TransportName: "ip",
 		Target:        "192.168.0.156:4403",
 	})
-	sender.assertCount(t, 1)
-
-	// Connected again after a different state should notify.
 	messageBus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{
 		State:         busmsg.ConnectionStateConnected,
 		TransportName: "ip",
 		Target:        "192.168.0.156:4403",
 	})
-	gotNotifications = sender.waitForCount(t, 2)
-	if got := gotNotifications[1].Title; got != "IP - connected" {
-		t.Fatalf("expected reconnection title, got %q", got)
-	}
+	sender.assertCount(t, 1)
 
 	messageBus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{
 		State:         busmsg.ConnectionStateDisconnected,
@@ -235,13 +231,231 @@ func TestNotificationServiceConnectionStatusFilteringAndFormatting(t *testing.T)
 		Target:        "/dev/ttyACM0",
 		Err:           "read timeout",
 	})
-	gotNotifications = sender.waitForCount(t, 3)
-	if got := gotNotifications[2].Title; got != "Serial - disconnected" {
+	gotNotifications = sender.waitForCount(t, 2)
+	if got := gotNotifications[1].Title; got != "Serial - disconnected" {
 		t.Fatalf("expected disconnected title, got %q", got)
 	}
-	if got := gotNotifications[2].Content; got != "/dev/ttyACM0 (error: read timeout)" {
+	if got := gotNotifications[1].Content; got != "/dev/ttyACM0 (error: read timeout)" {
 		t.Fatalf("expected disconnected content with error, got %q", got)
 	}
+}
+
+func TestNotificationServiceConnectionOutages(t *testing.T) {
+	status := func(state busmsg.ConnectionState, target, errText string) busmsg.ConnectionStatus {
+		return busmsg.ConnectionStatus{State: state, TransportName: "ip", Target: target, Err: errText}
+	}
+	connected := status(busmsg.ConnectionStateConnected, "node", "")
+	connecting := status(busmsg.ConnectionStateConnecting, "node", "")
+	reconnecting := status(busmsg.ConnectionStateReconnecting, "node", "timeout")
+	refused := status(busmsg.ConnectionStateReconnecting, "node", "refused")
+	paused := status(busmsg.ConnectionStateDisconnected, "node", "pairing needed")
+	paused.Paused = busmsg.ConnectionPauseFailed
+	manual := status(busmsg.ConnectionStateDisconnected, "node", "")
+	manual.Paused = busmsg.ConnectionPauseManual
+	other := status(busmsg.ConnectionStateConnected, "other", "")
+	serial := connected
+	serial.TransportName = "serial"
+
+	// timeout stands for the node being away for too long. It does nothing if
+	// no time is being measured.
+	var timeout busmsg.ConnectionStatus
+	const (
+		up      = "IP - connected: node"
+		lost    = "IP - connection lost: node (error: timeout)"
+		refusal = "IP - connection lost: node (error: refused)"
+		stopped = "IP - disconnected: node (error: pairing needed)"
+	)
+	tests := []struct {
+		name  string
+		steps []busmsg.ConnectionStatus
+		want  []string
+		// timers is how many times measuring has started.
+		timers int
+	}{
+		{name: "first connection", steps: []busmsg.ConnectionStatus{connecting, connected, connected}, want: []string{up}},
+		{
+			name:  "short drop",
+			steps: []busmsg.ConnectionStatus{connected, reconnecting, connecting, reconnecting, connecting, connected, timeout},
+			want:  []string{up}, timers: 1,
+		},
+		{
+			name: "long outage with the latest error",
+			steps: []busmsg.ConnectionStatus{
+				connected, reconnecting, connecting, refused, connecting, timeout, reconnecting, connecting, connected,
+				connected,
+			},
+			want: []string{up, refusal, up}, timers: 1,
+		},
+		{
+			name: "every outage is measured",
+			steps: []busmsg.ConnectionStatus{
+				connected, reconnecting, connected, reconnecting, timeout, connected, reconnecting, connected,
+			},
+			want: []string{up, lost, up}, timers: 3,
+		},
+		{
+			name: "pairing pause during an outage",
+			steps: []busmsg.ConnectionStatus{
+				connected, reconnecting, connecting, paused, timeout, connecting, reconnecting, timeout, connected,
+			},
+			want: []string{up, stopped, up}, timers: 1,
+		},
+		{
+			name:  "pairing pause after the loss was told",
+			steps: []busmsg.ConnectionStatus{connected, reconnecting, timeout, connecting, paused, connecting, connected},
+			want:  []string{up, lost, stopped, up}, timers: 1,
+		},
+		{
+			name: "manual disconnect during an outage",
+			steps: []busmsg.ConnectionStatus{
+				connected, reconnecting, manual, timeout, connecting, reconnecting, timeout, connected,
+			},
+			want: []string{up, up}, timers: 1,
+		},
+		{
+			name: "another target",
+			steps: []busmsg.ConnectionStatus{
+				connected, status(busmsg.ConnectionStateReconnecting, "other", "closed"), timeout,
+				status(busmsg.ConnectionStateConnecting, "other", ""), other,
+			},
+			want: []string{up, "IP - connected: other"},
+		},
+		{
+			name: "another target during an outage and back",
+			steps: []busmsg.ConnectionStatus{
+				connected, reconnecting, status(busmsg.ConnectionStateConnecting, "other", ""), timeout, connecting, connected,
+			},
+			want: []string{up, up}, timers: 1,
+		},
+		{
+			name:  "another transport",
+			steps: []busmsg.ConnectionStatus{connected, serial},
+			want:  []string{up, "Serial - connected: node"},
+		},
+		{
+			name:  "unreachable from the start",
+			steps: []busmsg.ConnectionStatus{connecting, reconnecting, connecting, reconnecting, timeout, connected},
+			want:  []string{up},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			sender := newCollectingNotificationSender()
+			service := NewNotificationService(
+				nil, nil, nil, config.Default, func() bool { return false }, sender, nil,
+			)
+			timers := 0
+			service.after = func(limit time.Duration) <-chan time.Time {
+				if limit != time.Minute {
+					t.Errorf("measuring %s", limit)
+				}
+				timers++
+
+				return make(chan time.Time)
+			}
+
+			for _, step := range test.steps {
+				switch {
+				case step != timeout:
+					service.handleConnectionStatus(step)
+				case service.outage != nil:
+					service.handleOutage()
+				}
+			}
+
+			var got []string
+			for _, notification := range sender.snapshot() {
+				got = append(got, notification.Title+": "+notification.Content)
+			}
+			if !slices.Equal(got, test.want) || timers != test.timers {
+				t.Fatalf("got %q with %d timers, want %q with %d", got, timers, test.want, test.timers)
+			}
+		})
+	}
+}
+
+// The settings and the foreground are those of the moment when a notification is
+// due.
+func TestNotificationServiceOutageTiming(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		cfg := config.Default()
+		cfg.UI.Notifications.Events.ConnectionStatus = false
+		foreground := false
+		messageBus := newTestMessageBus(t)
+		sender := newCollectingNotificationSender()
+		service := NewNotificationService(
+			messageBus, nil, nil,
+			func() config.AppConfig {
+				mu.Lock()
+				defer mu.Unlock()
+
+				return cfg
+			},
+			func() bool {
+				mu.Lock()
+				defer mu.Unlock()
+
+				return foreground
+			},
+			sender, nil,
+		)
+		ctx, cancel := context.WithCancel(t.Context())
+		// The service leaves the bus before it is closed.
+		defer synctest.Wait()
+		defer cancel()
+		service.Start(ctx)
+		publish := func(state busmsg.ConnectionState) {
+			messageBus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{
+				State: state, TransportName: "ip", Target: "node",
+			})
+			synctest.Wait()
+		}
+		set := func(enabled, focused bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			cfg.UI.Notifications.Events.ConnectionStatus = enabled
+			foreground = focused
+		}
+		expect := func(titles ...string) {
+			t.Helper()
+			synctest.Wait()
+			var got []string
+			for _, notification := range sender.snapshot() {
+				got = append(got, notification.Title)
+			}
+			if !slices.Equal(got, titles) {
+				t.Fatalf("got %q, want %q", got, titles)
+			}
+		}
+
+		publish(busmsg.ConnectionStateConnected)
+		publish(busmsg.ConnectionStateReconnecting)
+		set(true, false)
+		time.Sleep(outageLimit - time.Second)
+		publish(busmsg.ConnectionStateConnecting)
+		expect()
+		time.Sleep(time.Second)
+		expect("IP - connection lost")
+		publish(busmsg.ConnectionStateConnected)
+		expect("IP - connection lost", "IP - connected")
+
+		// The loss is not shown to a user who is looking, but the return counts
+		// as one from a long outage.
+		publish(busmsg.ConnectionStateReconnecting)
+		set(true, true)
+		time.Sleep(outageLimit)
+		synctest.Wait()
+		set(true, false)
+		publish(busmsg.ConnectionStateConnected)
+		expect("IP - connection lost", "IP - connected", "IP - connected")
+
+		// Stopped measuring.
+		publish(busmsg.ConnectionStateReconnecting)
+		publish(busmsg.ConnectionStateConnected)
+		time.Sleep(2 * outageLimit)
+		expect("IP - connection lost", "IP - connected", "IP - connected")
+	})
 }
 
 func TestNotificationServiceForegroundAndPerTypeSettings(t *testing.T) {
