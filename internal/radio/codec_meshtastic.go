@@ -456,6 +456,9 @@ func decodePacket(packet *generated.MeshPacket, now time.Time, localNode uint32,
 		out.OwnPosition = ownPositionFromPacket(packet, decoded.GetPayload(), localNode)
 		if nodeUpdate, ok := decodeNodePositionFromPacket(packet, decoded.GetPayload(), heardAt, positionAt, now); ok {
 			assignSplitNodeUpdates(out, nodeUpdate)
+			if out.NodePositionUpdate != nil {
+				out.NodePositionUpdate.ReceivedLive = !isReplayShaped(packet, localNode)
+			}
 		}
 	case generated.PortNum_ADMIN_APP:
 		var admin generated.AdminMessage

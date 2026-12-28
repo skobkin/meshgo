@@ -63,7 +63,7 @@ func (s *NodeStore) Start(ctx context.Context, b bus.MessageBus) {
 				if !ok {
 					continue
 				}
-				s.Upsert(nodeFromPosition(update.Position))
+				s.Upsert(nodeFromPositionUpdate(update))
 			case msg, ok := <-telemetrySub:
 				if !ok {
 					return
@@ -243,6 +243,14 @@ func (s *NodeStore) Upsert(node Node) {
 		case existing.PositionUpdatedAt.After(node.PositionUpdatedAt):
 			node.PositionUpdatedAt = existing.PositionUpdatedAt
 		}
+		switch {
+		case node.PositionObservedAt.IsZero():
+			if !moved {
+				node.PositionObservedAt = existing.PositionObservedAt
+			}
+		case existing.PositionObservedAt.After(node.PositionObservedAt):
+			node.PositionObservedAt = existing.PositionObservedAt
+		}
 		if existing.UpdatedAt.After(node.UpdatedAt) {
 			node.UpdatedAt = existing.UpdatedAt
 		}
@@ -271,6 +279,15 @@ func cloneNodePublicKey(key []byte) []byte {
 	copy(out, key)
 
 	return out
+}
+
+func nodeFromPositionUpdate(update NodePositionUpdate) Node {
+	node := nodeFromPosition(update.Position)
+	if update.ReceivedLive {
+		node.PositionObservedAt = update.Position.ObservedAt
+	}
+
+	return node
 }
 
 func nodeFromPosition(position NodePosition) Node {

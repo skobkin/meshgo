@@ -138,10 +138,36 @@ type Node struct {
 	// unset, the same as for a node which never signed.
 	HasXeddsaSigned   *bool
 	PositionUpdatedAt time.Time
-	LastHeardAt       time.Time
-	RSSI              *int
-	SNR               *float64
-	UpdatedAt         time.Time
+	// PositionObservedAt is when this run of the app received the position in a
+	// live packet. Zero if it didn't. It is not saved: what is stored doesn't
+	// tell a live packet from a replay or a NodeDB entry.
+	PositionObservedAt time.Time
+	LastHeardAt        time.Time
+	RSSI               *int
+	SNR                *float64
+	UpdatedAt          time.Time
+}
+
+// PositionCurrentAt returns when the node's position was last known to be
+// current. ok is false if nothing tells.
+func (n Node) PositionCurrentAt(now time.Time) (time.Time, bool) {
+	// The later one: the sender's clock may be wrong, and a newer position can
+	// come through a sync, which brings no receive time.
+	at := n.PositionObservedAt
+	if n.PositionUpdatedAt.After(at) {
+		at = n.PositionUpdatedAt
+	}
+	if at.IsZero() {
+		at = n.LastHeardAt
+	}
+	if at.IsZero() {
+		return time.Time{}, false
+	}
+	if at.After(now) {
+		return now, true
+	}
+
+	return at, true
 }
 
 // NodeCore stores primary identity/activity snapshot fields.
@@ -219,6 +245,9 @@ type NodePositionUpdate struct {
 	Position   NodePosition
 	FromPacket bool
 	Type       NodeUpdateType
+	// ReceivedLive tells that the position came in a packet just as it was
+	// received, not from the NodeDB or a replay of cached values.
+	ReceivedLive bool
 }
 
 // NodeTelemetryUpdate carries node telemetry data with source metadata.
