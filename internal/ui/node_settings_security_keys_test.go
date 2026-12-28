@@ -10,6 +10,7 @@ import (
 	"github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/domain"
+	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
 
 func TestNodeSecuritySettingsPageSaysThatTheShownKeyIsOutdated(t *testing.T) {
@@ -47,7 +48,7 @@ func TestNodeSecuritySettingsPageSaysOnlyThatTheValuesAreFromAnotherNode(t *test
 	f.ui.waitFor(t, func() bool { return showsText(page, outdatedPublicKeyNote) })
 
 	identity.Store(1)
-	f.bus.Publish(bus.TopicNodeCapabilities, app.NodeCapabilitiesChanged{})
+	f.bus.Publish(bus.TopicLocalNode, busmsg.LocalNodeInfo{})
 	f.ui.waitFor(t, func() bool {
 		return showsText(page, loadedElsewhereStatus) && !showsText(page, outdatedPublicKeyNote)
 	})

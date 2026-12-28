@@ -119,7 +119,7 @@ type DataDependencies struct {
 	// tells when to read it again.
 	CurrentNodeCapabilities func() app.NodeCapabilities
 	// CurrentNodeIdentity changes when another node is connected. It is nil
-	// without a tracker and announced like the capabilities.
+	// without a radio service. bus.TopicLocalNode tells when to read it again.
 	CurrentNodeIdentity func() uint64
 	// FirmwareNotices is nil without a collector. bus.TopicFirmwareNotices tells
 	// when to read it again.

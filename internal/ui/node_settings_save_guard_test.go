@@ -229,7 +229,7 @@ func TestNodeSettingsPagesSaveOnlyWhatTheyLoaded(t *testing.T) {
 			f.ui.waitFor(t, func() bool { return !save.Disabled() })
 
 			f.identity.Add(1)
-			f.bus.Publish(bus.TopicNodeCapabilities, nil)
+			f.bus.Publish(bus.TopicLocalNode, busmsg.LocalNodeInfo{})
 			f.ui.waitFor(t, func() bool { return save.Disabled() })
 			dirty()
 			blocked("on another node")

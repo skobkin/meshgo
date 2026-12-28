@@ -159,6 +159,21 @@ func TestBuildRuntimeDependencies_ConnectsPositionTracker(t *testing.T) {
 	}
 }
 
+// The settings pages need the identity also without the capabilities tracker.
+func TestBuildRuntimeDependencies_ConnectsNodeIdentity(t *testing.T) {
+	dep := BuildRuntimeDependencies(&meshapp.Runtime{
+		Domain:       meshapp.RuntimeDomain{NodeStore: domain.NewNodeStore()},
+		Connectivity: meshapp.RuntimeConnectivity{Radio: &radio.Service{}},
+	}, LaunchOptions{}, func() {})
+
+	if dep.Data.CurrentNodeIdentity == nil {
+		t.Fatal("expected the node identity provider to be mapped")
+	}
+	if got := dep.Data.CurrentNodeIdentity(); got != 0 {
+		t.Fatalf("expected no node yet, got identity %d", got)
+	}
+}
+
 // Disconnect of the dialog reaches the radio service, which then stays offline.
 func TestBuildRuntimeDependencies_ConnectsDisconnect(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))

@@ -102,7 +102,7 @@ func (c *nodeSettingsPageControls) watchLoads() {
 			c.SetStatus(loadedElsewhereStatus, 0, 1)
 		}
 	}
-	for _, topic := range []string{bus.TopicDownloadStatus, bus.TopicNodeCapabilities} {
+	for _, topic := range []string{bus.TopicDownloadStatus, bus.TopicLocalNode} {
 		listenChangesOn(c.loads.dep.Data.Bus, topic, scheduleOnUI, onChange)
 	}
 }

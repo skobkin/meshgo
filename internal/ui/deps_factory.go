@@ -69,12 +69,12 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 
 	if rt.Domain.Capabilities != nil {
 		dep.Data.CurrentNodeCapabilities = rt.Domain.Capabilities.Current
-		dep.Data.CurrentNodeIdentity = rt.Domain.Capabilities.NodeIdentity
 	}
 
 	if rt.Connectivity.Radio != nil {
 		dep.Actions.Sender = rt.Connectivity.Radio
 		dep.Data.CurrentDownloadStatus = rt.Connectivity.Radio.DownloadStatus
+		dep.Data.CurrentNodeIdentity = rt.Connectivity.Radio.NodeIdentity
 		var overviewLoggerArg = (*slog.Logger)(nil)
 		if rt.Core.LogManager != nil {
 			overviewLoggerArg = rt.Core.LogManager.Logger("ui.node_overview")

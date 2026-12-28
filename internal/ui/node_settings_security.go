@@ -424,12 +424,11 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			}
 		}()
 	}
-	watchNodeCapabilities(dep, func() {
-		updateKeyNote()
-		updateButtons()
-	})
-	// The page lives as long as the app, so the listener is never stopped.
+	watchNodeCapabilities(dep, updateButtons)
+	// The page lives as long as the app, so the listeners are never stopped.
 	listenNodeStoreChanges(dep.Data.Bus, updateKeyNote)
+	// Another node hides the note, even if its capabilities are the same.
+	listenChangesOn(dep.Data.Bus, bus.TopicLocalNode, scheduleOnUI, updateKeyNote)
 	updateButtons()
 
 	adminKeysHint := widget.NewLabel("Use base64-encoded admin public keys, one key per line. Up to 3 keys are supported.")
