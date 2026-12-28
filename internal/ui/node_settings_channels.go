@@ -55,13 +55,15 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 	)
 
 	var (
-		mu                   sync.Mutex
-		baseline             []app.NodeChannelSettings
-		draft                []app.NodeChannelSettings
-		maxSlots             = app.NodeChannelMaxSlots
-		presetTitle          = nodeChannelsFallbackTitle
-		dirty                bool
-		saving               bool
+		mu          sync.Mutex
+		baseline    []app.NodeChannelSettings
+		draft       []app.NodeChannelSettings
+		maxSlots    = app.NodeChannelMaxSlots
+		presetTitle = nodeChannelsFallbackTitle
+		dirty       bool
+		saving      bool
+		// draftReplaced counts the times a load has replaced the draft.
+		draftReplaced        int
 		initialReloadStarted atomic.Bool
 	)
 
@@ -138,10 +140,17 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 						return
 					}
 					current := cloneNodeChannelSettingsEntry(draft[rowIndex])
+					opened := draftReplaced
 					mu.Unlock()
 
 					showNodeChannelEditDialog(dep, "Edit channel", current, func(updated app.NodeChannelSettings) {
 						mu.Lock()
+						if draftReplaced != opened {
+							mu.Unlock()
+							controls.SetStatus("The channel list was reloaded, so the edit was dropped. Edit the channel again.", 0, 1)
+
+							return
+						}
 						if rowIndex < 0 || rowIndex >= len(draft) {
 							mu.Unlock()
 
@@ -207,8 +216,10 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			presetTitle = nodeChannelsFallbackTitle
 		}
 		baseline = cloneNodeChannelSettings(next.Channels)
-		if !preserveDraft {
+		// A kept draft which the node has by now takes over the slots with it.
+		if !preserveDraft || nodeChannelSettingsListEqual(draft, next.Channels) {
 			draft = cloneNodeChannelSettings(next.Channels)
+			draftReplaced++
 		}
 		dirty = !nodeChannelSettingsListEqual(baseline, draft)
 		currentDraft := cloneNodeChannelSettings(draft)
@@ -511,8 +522,10 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 
 					return
 				}
-				baseline = cloneNodeChannelSettings(payload.Channels)
-				draft = cloneNodeChannelSettings(payload.Channels)
+				// As the node has them now, or the next save would take them for moved.
+				placed := app.PlaceNodeChannels(payload.Channels, payload.MaxSlots)
+				baseline = cloneNodeChannelSettings(placed)
+				draft = cloneNodeChannelSettings(placed)
 				dirty = false
 				nextDraft := cloneNodeChannelSettings(draft)
 				mu.Unlock()

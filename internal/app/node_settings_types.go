@@ -349,6 +349,9 @@ type NodeChannelSettings struct {
 	// source is the message from the node, or nil for a new channel. It holds
 	// what has no field here; the fields above always win over it.
 	source *generated.ChannelSettings
+	// slot is the channel's slot in the node plus 1, or 0 for a new channel.
+	// PlaceNodeChannels decides where a channel goes.
+	slot int
 }
 
 // NodeChannelSettingsList contains editable channel list settings.
@@ -357,7 +360,7 @@ type NodeChannelSettingsList struct {
 	MaxSlots int
 	Channels []NodeChannelSettings
 	// Slots tells where the node has each of the loaded Channels, which leave out
-	// disabled slots. It is not used for saving.
+	// disabled slots. A save takes the place of a channel from the channel itself.
 	Slots []NodeChannelSlot
 }
 

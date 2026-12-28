@@ -1,9 +1,11 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -110,6 +112,7 @@ func (s *NodeSettingsService) readChannelSettings(
 		}
 
 		settings := NodeChannelSettingsFromProto(channel.GetSettings())
+		settings.slot = index + 1
 		slots[index] = &settings
 		primary[index] = channel.GetRole() == generated.Channel_PRIMARY
 	}
@@ -170,15 +173,8 @@ func (s *NodeSettingsService) SaveChannelSettings(ctx context.Context, target No
 		return fmt.Errorf("load current channels: %w", err)
 	}
 
-	targetMaxSlots := settings.MaxSlots
-	if targetMaxSlots <= 0 {
-		targetMaxSlots = NodeChannelMaxSlots
-	}
-	if targetMaxSlots > NodeChannelMaxSlots {
-		targetMaxSlots = NodeChannelMaxSlots
-	}
-
-	changes := diffNodeChannels(current.Channels, settings.Channels, targetMaxSlots)
+	maxSlots := nodeChannelSlotLimit(settings.MaxSlots)
+	changes := diffNodeChannels(current, PlaceNodeChannels(settings.Channels, maxSlots), maxSlots)
 	if len(changes) == 0 {
 		s.logger.Info("saving node channel settings skipped: no changes detected", "node_id", strings.TrimSpace(target.NodeID))
 
@@ -236,13 +232,115 @@ func (s *NodeSettingsService) SaveChannelSettings(ctx context.Context, target No
 	return nil
 }
 
-func diffNodeChannels(current []NodeChannelSettings, desired []NodeChannelSettings, maxSlots int) []*generated.Channel {
-	if maxSlots <= 0 {
-		maxSlots = NodeChannelMaxSlots
+// PlaceNodeChannels gives every channel a slot and returns the list in slot
+// order. The first channel gets slot 0. A loaded channel stays in its slot as far
+// as the order of the list allows, so that a save doesn't move what the user
+// hasn't touched. Channels beyond maxSlots are left out.
+func PlaceNodeChannels(channels []NodeChannelSettings, maxSlots int) []NodeChannelSettings {
+	maxSlots = nodeChannelSlotLimit(maxSlots)
+	placed := make([]NodeChannelSettings, 0, maxSlots)
+	for _, channel := range channels[:min(len(channels), maxSlots)] {
+		placed = append(placed, cloneNodeChannelSettings(channel))
 	}
-	if maxSlots > NodeChannelMaxSlots {
-		maxSlots = NodeChannelMaxSlots
+	if len(placed) == 0 {
+		return placed
 	}
+
+	// Slots here are numbered from 1, as in NodeChannelSettings.
+	used := make([]bool, maxSlots+1)
+	for i := range placed {
+		slot := placed[i].slot
+		if slot < 1 || slot > maxSlots || used[slot] {
+			placed[i].slot = 0
+
+			continue
+		}
+		used[slot] = true
+	}
+	// Loaded channels which the user has reordered share their slots.
+	shareNodeChannelSlots(placed, used, func(channel NodeChannelSettings) bool { return channel.slot != 0 })
+
+	for i := 1; i < len(placed); i++ {
+		if placed[i].slot == 1 {
+			placed[i].slot = 0
+		}
+	}
+	if previous := placed[0].slot; previous > 1 {
+		used[previous] = false
+	}
+	placed[0].slot, used[1] = 1, true
+
+	for i := 1; i < len(placed); i++ {
+		if placed[i].slot != 0 {
+			continue
+		}
+		next := slices.IndexFunc(placed[i+1:], func(channel NodeChannelSettings) bool { return channel.slot != 0 })
+		end := maxSlots + 1
+		if next >= 0 {
+			end = placed[i+1+next].slot
+		}
+		slot := freeNodeChannelSlot(used, placed[i-1].slot+1, end)
+		if slot == 0 && next < 0 {
+			slot = freeNodeChannelSlot(used, 1, maxSlots+1)
+		}
+		if slot == 0 {
+			// Loaded channels have to move to make room.
+			taken := 0
+			for _, isUsed := range used {
+				if isUsed {
+					taken++
+				}
+			}
+			for ; taken < len(placed); taken++ {
+				used[freeNodeChannelSlot(used, 1, maxSlots+1)] = true
+			}
+			shareNodeChannelSlots(placed, used, func(NodeChannelSettings) bool { return true })
+
+			break
+		}
+		placed[i].slot, used[slot] = slot, true
+	}
+	slices.SortFunc(placed, func(a, b NodeChannelSettings) int { return cmp.Compare(a.slot, b.slot) })
+
+	return placed
+}
+
+// shareNodeChannelSlots deals the used slots, lowest first, to the channels which
+// take part, in list order.
+func shareNodeChannelSlots(channels []NodeChannelSettings, used []bool, takesPart func(NodeChannelSettings) bool) {
+	slot := 0
+	for i := range channels {
+		if !takesPart(channels[i]) {
+			continue
+		}
+		for slot++; !used[slot]; slot++ {
+		}
+		channels[i].slot = slot
+	}
+}
+
+// freeNodeChannelSlot returns the lowest free slot from first to before end, or 0.
+func freeNodeChannelSlot(used []bool, first, end int) int {
+	for slot := first; slot < end; slot++ {
+		if !used[slot] {
+			return slot
+		}
+	}
+
+	return 0
+}
+
+func nodeChannelSlotLimit(maxSlots int) int {
+	if maxSlots <= 0 || maxSlots > NodeChannelMaxSlots {
+		return NodeChannelMaxSlots
+	}
+
+	return maxSlots
+}
+
+// diffNodeChannels returns the writes which turn what the node holds into the
+// placed channels.
+func diffNodeChannels(current NodeChannelSettingsList, desired []NodeChannelSettings, maxSlots int) []*generated.Channel {
 	maxSlots32, ok := safeIntToInt32(maxSlots)
 	if !ok {
 		maxSlots32 = int32(NodeChannelMaxSlots)
@@ -250,37 +348,30 @@ func diffNodeChannels(current []NodeChannelSettings, desired []NodeChannelSettin
 
 	changes := make([]*generated.Channel, 0, maxSlots)
 	for index := int32(0); index < maxSlots32; index++ {
-		slot := int(index)
-		currentSettings, hasCurrent := nodeChannelAt(current, slot)
-		desiredSettings, hasDesired := nodeChannelAt(desired, slot)
-		if hasCurrent == hasDesired && (!hasCurrent || currentSettings.Equal(desiredSettings)) {
-			continue
-		}
+		inSlot := func(channel NodeChannelSettings) bool { return channel.slot == int(index)+1 }
+		had := slices.IndexFunc(current.Channels, inSlot)
+		wanted := slices.IndexFunc(desired, inSlot)
 
-		channel := &generated.Channel{Index: index}
-		if hasDesired {
-			if slot == 0 {
+		channel := &generated.Channel{Index: index, Role: generated.Channel_DISABLED, Settings: &generated.ChannelSettings{}}
+		if wanted >= 0 {
+			channel.Role = generated.Channel_SECONDARY
+			if index == 0 {
 				channel.Role = generated.Channel_PRIMARY
-			} else {
-				channel.Role = generated.Channel_SECONDARY
 			}
-			channel.Settings = desiredSettings.Proto()
-		} else {
-			channel.Role = generated.Channel_DISABLED
-			channel.Settings = &generated.ChannelSettings{}
+			channel.Settings = desired[wanted].Proto()
+		}
+		switch {
+		case had < 0 && wanted < 0:
+			continue
+		case had >= 0 && wanted >= 0 &&
+			current.Slots[had].Primary == (channel.Role == generated.Channel_PRIMARY) &&
+			current.Channels[had].Equal(desired[wanted]):
+			continue
 		}
 		changes = append(changes, channel)
 	}
 
 	return changes
-}
-
-func nodeChannelAt(channels []NodeChannelSettings, index int) (NodeChannelSettings, bool) {
-	if index < 0 || index >= len(channels) {
-		return NodeChannelSettings{}, false
-	}
-
-	return cloneNodeChannelSettings(channels[index]), true
 }
 
 // NodeChannelSettingsFromProto reads a channel as the node has it.
@@ -304,9 +395,10 @@ func NodeChannelSettingsFromProto(settings *generated.ChannelSettings) NodeChann
 }
 
 // WithHiddenFieldsOf returns s as an edit of the channel which other describes:
-// it keeps what the node holds for that one and MeshGo doesn't show.
+// it keeps what the node holds for that one and MeshGo doesn't show, and its slot.
 func (s NodeChannelSettings) WithHiddenFieldsOf(other NodeChannelSettings) NodeChannelSettings {
 	s.source = other.source
+	s.slot = other.slot
 
 	return s
 }
