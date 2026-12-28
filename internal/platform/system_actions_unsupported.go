@@ -2,9 +2,14 @@
 
 package platform
 
-import "runtime"
+import (
+	"os/exec"
+	"runtime"
+)
 
 type unsupportedSystemActions struct{}
+
+func prepareCommand(*exec.Cmd) {}
 
 func newSystemActions() SystemActions {
 	return unsupportedSystemActions{}

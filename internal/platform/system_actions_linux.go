@@ -2,7 +2,11 @@
 
 package platform
 
+import "os/exec"
+
 type linuxSystemActions struct{}
+
+func prepareCommand(*exec.Cmd) {}
 
 func newSystemActions() SystemActions {
 	return linuxSystemActions{}
