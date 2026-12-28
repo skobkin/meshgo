@@ -16,7 +16,7 @@ require (
 	github.com/saltosystems/winrt-go v0.0.0-20261016124014-b298124d7472
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/skobkin/go4updates v0.2.0
-	github.com/skobkin/go4updates/ui/fyne v0.2.0
+	github.com/skobkin/go4updates/ui/fyne v0.2.1
 	go.bug.st/serial v1.8.0
 	golang.org/x/mod v0.44.0
 	golang.org/x/net v0.65.0

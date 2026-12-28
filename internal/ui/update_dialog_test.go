@@ -1,6 +1,10 @@
 package ui
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"sync/atomic"
 	"testing"
 
 	"fyne.io/fyne/v2"
@@ -81,6 +85,60 @@ func TestShowUpdateDialog(t *testing.T) {
 	fynetest.Tap(openButton)
 	if window.Canvas().Overlays().Top() == overlay {
 		t.Fatalf("expected error dialog after failing to open the release page")
+	}
+}
+
+// Fyne loads images on the UI thread, in tables too, so a slow server would
+// freeze the window.
+func TestShowUpdateDialogDoesNotLoadTableImages(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(server.Close)
+
+	app := fynetest.NewApp()
+	t.Cleanup(app.Quit)
+	window := fynetest.NewTempWindow(t, widget.NewLabel(""))
+	window.Resize(fyne.NewSize(1000, 800))
+
+	release := updates.Release{
+		Version: "0.7.0",
+		Body: "| ![](" + server.URL + "/header.png \"header shot\") |\n" +
+			"|---|\n" +
+			"| ![](" + server.URL + "/cell.png \"cell shot\") |\n",
+	}
+	showUpdateDialog(window, updates.Result{
+		CurrentVersion: "0.6.0",
+		Status:         updates.StatusUpdateAvailable,
+		Latest:         &release,
+		Feed:           updates.Feed{Releases: []updates.Release{release}},
+	}, fyneupdate.SelfUpdate{})
+
+	overlay := window.Canvas().Overlays().Top()
+	if overlay == nil {
+		t.Fatalf("expected update dialog overlay")
+	}
+
+	var labels []string
+	for _, object := range fynetest.LaidOutObjects(overlay) {
+		if label, ok := object.(*widget.Label); ok {
+			labels = append(labels, label.Text)
+		}
+	}
+
+	for _, want := range []string{"header shot", "cell shot"} {
+		if !slices.Contains(labels, want) {
+			t.Errorf("no placeholder for the image %q in %q", want, labels)
+		}
+	}
+	if got := requests.Load(); got != 0 {
+		t.Errorf("release notes sent %d image requests, want none", got)
 	}
 }
 
