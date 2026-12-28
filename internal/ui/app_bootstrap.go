@@ -116,10 +116,13 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err erro
 	theming.SetStopping(runtime.stopping.Load)
 	runtime.guard = update.guard
 	runtime.cancelStartup = cancelStartup
-	runtime.BindCloseIntercept()
+	runtime.header = view.header
 
 	setTrayIcon := configureSystemTray(fyApp, window, savedIcon, initialVariant, runtime.Quit)
 	theming.SetTrayIconSetter(setTrayIcon)
+	// After the tray, which sets its own close intercept and tap.
+	runtime.BindCloseIntercept()
+	takeOverTrayTap(fyApp, runtime.show)
 	theming.Apply(initialVariant)
 
 	runtime.Run(dep.Launch.StartHidden)

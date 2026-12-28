@@ -119,6 +119,24 @@ func (h *windowHeader) SetActivityBlink(cfg config.ActivityBlinkConfig) {
 	h.drawIcons()
 }
 
+// SetWindowVisible tells whether the window is shown. A header in a hidden
+// window stays visible to Fyne and its animations go on, so it has to be told.
+// Activity from before a showing is not shown.
+func (h *windowHeader) SetWindowVisible(visible bool) {
+	if visible != h.windowHidden {
+		return
+	}
+	h.windowHidden = !visible
+	if h.windowHidden {
+		h.endPulses()
+
+		return
+	}
+	for i := range h.pulses {
+		h.pulses[i].clock.since = h.pulses[i].clock.now()
+	}
+}
+
 // Pulse shows packet activity, if the icon which stands for it is in a state for
 // that. Only then the event counts against the spacing of the pulses.
 func (h *windowHeader) Pulse(activity busmsg.PacketActivity) {
@@ -127,8 +145,8 @@ func (h *windowHeader) Pulse(activity busmsg.PacketActivity) {
 		pulse = &h.pulses[headerPulseCloud]
 	}
 	icon, ok := headerPulseIcons[pulse.glyph]
-	if !ok || icon.kind != activity.Kind || !pulse.blink || h.stopped || !h.Visible() || !pulse.image.Visible() ||
-		!fyne.CurrentApp().Settings().ShowAnimations() || !pulse.clock.accepts(activity.At) {
+	if !ok || icon.kind != activity.Kind || !pulse.blink || h.stopped || h.windowHidden || !h.Visible() ||
+		!pulse.image.Visible() || !fyne.CurrentApp().Settings().ShowAnimations() || !pulse.clock.accepts(activity.At) {
 		return
 	}
 	pictures := h.pulsePictures(pulse.image, icon)

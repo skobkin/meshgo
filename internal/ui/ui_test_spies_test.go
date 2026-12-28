@@ -42,6 +42,8 @@ type trayAppSpy struct {
 	trayMenu   *fyne.Menu
 	trayIcon   fyne.Resource
 	trayWindow fyne.Window
+	// trayTapped is what a click on the tray icon calls.
+	trayTapped func()
 }
 
 func (a *trayAppSpy) SetSystemTrayMenu(menu *fyne.Menu) {
@@ -54,6 +56,9 @@ func (a *trayAppSpy) SetSystemTrayIcon(icon fyne.Resource) {
 
 func (a *trayAppSpy) SetSystemTrayWindow(w fyne.Window) {
 	a.trayWindow = w
+	// Like Fyne, which replaces the close intercept and takes the tray click.
+	w.SetCloseIntercept(w.Hide)
+	a.trayTapped = w.Show
 }
 
 type windowSpy struct {

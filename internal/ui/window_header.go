@@ -53,6 +53,8 @@ type windowHeader struct {
 
 	state   windowHeaderState
 	stopped bool
+	// windowHidden is set while the window of the header is not shown.
+	windowHidden bool
 
 	background, bottom, split, track, fill *canvas.Rectangle
 	glyph, cloud                           *canvas.Image

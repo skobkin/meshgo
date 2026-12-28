@@ -3,10 +3,14 @@ package ui
 import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/systray"
 
 	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/resources"
 )
+
+// setTrayTapped is systray's, a variable for the tests.
+var setTrayTapped = systray.SetOnTapped
 
 func configureSystemTray(
 	fyApp fyne.App,
@@ -40,4 +44,13 @@ func configureSystemTray(
 	))
 
 	return setTrayIcon
+}
+
+// takeOverTrayTap makes a click on the tray icon call show. It has to follow
+// configureSystemTray: SetSystemTrayWindow shows the window itself.
+func takeOverTrayTap(fyApp fyne.App, show func()) {
+	if _, ok := fyApp.(desktop.App); !ok {
+		return
+	}
+	setTrayTapped(func() { fyne.Do(show) })
 }

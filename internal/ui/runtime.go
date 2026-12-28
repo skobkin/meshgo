@@ -12,6 +12,8 @@ import (
 type uiRuntime struct {
 	fyApp  fyne.App
 	window fyne.Window
+	// header is told when the window is hidden, or is nil.
+	header *windowHeader
 
 	stopNotifications   func()
 	stopUIListeners     func()
@@ -54,8 +56,30 @@ func (r *uiRuntime) BindCloseIntercept() {
 	}
 	r.window.SetCloseIntercept(func() {
 		appLogger.Debug("main window close intercepted: hiding to tray")
-		r.window.Hide()
+		r.hide()
 	})
+}
+
+// show and hide are the only ways the main window is shown and hidden, so that
+// the header knows of it.
+func (r *uiRuntime) show() {
+	if r.window == nil {
+		return
+	}
+	r.window.Show()
+	if r.header != nil {
+		r.header.SetWindowVisible(true)
+	}
+}
+
+func (r *uiRuntime) hide() {
+	if r.window == nil {
+		return
+	}
+	if r.header != nil {
+		r.header.SetWindowVisible(false)
+	}
+	r.window.Hide()
 }
 
 func (r *uiRuntime) Quit() {
@@ -82,7 +106,7 @@ func (r *uiRuntime) refuseQuit() {
 	if r.window == nil {
 		return
 	}
-	r.window.Show()
+	r.show()
 	r.window.RequestFocus()
 	dialog.ShowInformation("Update in progress",
 		"An update is being installed. Quit once it has finished.", r.window)
@@ -102,12 +126,10 @@ func (r *uiRuntime) requestRestart() error {
 }
 
 func (r *uiRuntime) Run(startHidden bool) {
-	if r.window != nil {
-		r.window.Show()
-		if startHidden {
-			appLogger.Info("launch option start_hidden is enabled: hiding main window")
-			r.window.Hide()
-		}
+	r.show()
+	if startHidden && r.window != nil {
+		appLogger.Info("launch option start_hidden is enabled: hiding main window")
+		r.hide()
 	}
 	if r.fyApp != nil {
 		r.fyApp.Run()
