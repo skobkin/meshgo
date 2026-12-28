@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -607,25 +608,34 @@ func TestNodesViewStaleDebounce(t *testing.T) {
 				return len(ui.pending)
 			}
 
-			// The callback is queued already.
-			v.debounce = time.Millisecond
-			v.entry.SetText("node 1")
-			waitForCondition(t, func() bool { return queued() == 1 })
-			tt.cancel(v)
-			time.Sleep(20 * time.Millisecond)
-			ui.run()
-			if v.appliedFilter != tt.want {
-				t.Errorf("queued callback: filter %q, want %q", v.appliedFilter, tt.want)
-			}
+			// With the fake clock, the timer can't fire before the cancel, however
+			// slow the machine is.
+			synctest.Test(t, func(t *testing.T) {
+				// The callback is queued already.
+				v.entry.SetText("node 1")
+				time.Sleep(v.debounce)
+				synctest.Wait()
+				if got := queued(); got != 1 {
+					t.Fatalf("%d callbacks queued after the debounce, want 1", got)
+				}
+				tt.cancel(v)
+				time.Sleep(v.debounce)
+				synctest.Wait()
+				ui.run()
+				if v.appliedFilter != tt.want {
+					t.Errorf("queued callback: filter %q, want %q", v.appliedFilter, tt.want)
+				}
 
-			// The timer is still running, so nothing gets queued at all.
-			v.debounce = 20 * time.Millisecond
-			v.entry.SetText("node 1")
-			tt.cancel(v)
-			time.Sleep(80 * time.Millisecond)
-			if got := queued(); got != 0 {
-				t.Errorf("%d callbacks queued after the cancel", got)
-			}
+				// The timer is still running, so nothing gets queued at all.
+				// Enter left the old text, and only another one starts a debounce.
+				v.entry.SetText("node 3")
+				tt.cancel(v)
+				time.Sleep(v.debounce)
+				synctest.Wait()
+				if got := queued(); got != 0 {
+					t.Errorf("%d callbacks queued after the cancel", got)
+				}
+			})
 		})
 	}
 }

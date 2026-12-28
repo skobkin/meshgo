@@ -167,6 +167,12 @@ func stopIdleTimersAtEnd(t *testing.T) {
 	})
 }
 
+// Tabs are never stopped, so around midnight those of earlier tests would redraw
+// their days in the middle of a later test.
+func init() {
+	newChatDayTicks = func() <-chan time.Time { return nil }
+}
+
 // useQueuedUI routes fyne.Do and node store callbacks into the returned queue.
 // Node store listeners keep posting there after the test has ended. The test
 // must keep the app: with another one fyne.Do runs inline again.

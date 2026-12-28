@@ -1219,12 +1219,15 @@ func (t *chatsTab) nodeKnownChanged() bool {
 	})
 }
 
+// newChatDayTicks is how often a tab looks for a new day. Tests replace it.
+var newChatDayTicks = func() <-chan time.Time { return time.Tick(time.Minute) }
+
 // listen follows the chat store, node names and requests to open a chat. The
 // tab lives as long as the app, so the listeners are never stopped.
 func (t *chatsTab) listen() {
 	ticks := t.opts.DayTicks
 	if ticks == nil {
-		ticks = time.Tick(time.Minute)
+		ticks = newChatDayTicks()
 	}
 	go onNewDays(ticks, time.Now(), func() {
 		fyne.Do(func() {
