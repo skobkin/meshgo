@@ -174,7 +174,14 @@ func (s *NodeSettingsService) SaveChannelSettings(ctx context.Context, target No
 	}
 
 	maxSlots := nodeChannelSlotLimit(settings.MaxSlots)
-	changes := diffNodeChannels(current, PlaceNodeChannels(settings.Channels, maxSlots), maxSlots)
+	wanted := PlaceNodeChannels(settings.Channels, maxSlots)
+	licensed, _ := s.targetCapabilities(target).Licensed()
+	if settings.CheckLoaded && NodeChannelsChangedElsewhere(current.Channels, settings.Loaded, licensed, wanted) {
+		s.logger.Warn("saving node channel settings refused: channels on the node have changed", "node_id", strings.TrimSpace(target.NodeID))
+
+		return ErrNodeChannelsChanged
+	}
+	changes := diffNodeChannels(current, wanted, maxSlots)
 	if len(changes) == 0 {
 		s.logger.Info("saving node channel settings skipped: no changes detected", "node_id", strings.TrimSpace(target.NodeID))
 
@@ -336,6 +343,49 @@ func nodeChannelSlotLimit(maxSlots int) int {
 	}
 
 	return maxSlots
+}
+
+// NodeChannelsChangedElsewhere reports whether a slot of the node holds neither
+// the channel which was loaded from it nor one which any of the wanted lists has
+// there, an empty slot included. What a save which failed halfway has written is
+// wanted, so it can be repeated. The role is left out, as a save corrects it
+// anyway. Firmware with a licensed owner removes the keys of all channels and
+// disables one named "admin", which is no change made elsewhere either.
+func NodeChannelsChangedElsewhere(node, loaded []NodeChannelSettings, licensed bool, wanted ...[]NodeChannelSettings) bool {
+	for slot := 1; slot <= NodeChannelMaxSlots; slot++ {
+		inSlot := func(channel NodeChannelSettings) bool { return channel.slot == slot }
+		now := slices.IndexFunc(node, inSlot)
+		same := func(list []NodeChannelSettings) bool {
+			i := slices.IndexFunc(list, inSlot)
+			if i < 0 {
+				return now < 0
+			}
+			stored := list[i].storedByNode()
+			if now < 0 {
+				return licensed && strings.EqualFold(stored.Name, "admin")
+			}
+			if licensed && len(node[now].PSK) == 0 {
+				stored.PSK = nil
+			}
+
+			return node[now].storedByNode().Equal(stored)
+		}
+		if !same(loaded) && !slices.ContainsFunc(wanted, same) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// storedByNode returns the channel as the node keeps it: firmware takes the name
+// "Default" for an empty one.
+func (s NodeChannelSettings) storedByNode() NodeChannelSettings {
+	if s.Name == "Default" {
+		s.Name = ""
+	}
+
+	return s
 }
 
 // diffNodeChannels returns the writes which turn what the node holds into the

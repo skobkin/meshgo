@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"fyne.io/fyne/v2"
@@ -32,8 +33,18 @@ type channelSlotsNode struct {
 	mu       sync.Mutex
 	channels [app.NodeChannelMaxSlots]*generated.Channel
 	lastID   uint32
-	// loseCommit has the next commit fail after everything was written.
-	loseCommit bool
+	// loseCommit has the next commit fail after everything was written, and
+	// onLostCommit changes the channels before that is reported.
+	loseCommit   bool
+	onLostCommit func()
+	// holdSave, if set, holds a save until it is closed.
+	holdSave chan struct{}
+	// saveErr, if set, fails a save before anything is read or written.
+	saveErr error
+	// blankDefault stores the name "Default" as an empty one, as firmware does.
+	blankDefault bool
+	// dropKeys stores no keys, as the firmware of a licensed node does.
+	dropKeys bool
 	// saved holds the names of each list which was saved.
 	saved []string
 }
@@ -79,10 +90,20 @@ func (n *channelSlotsNode) SendAdmin(to, _ uint32, _ bool, payload *generated.Ad
 
 		return id, nil
 	case *generated.AdminMessage_SetChannel:
-		n.channels[message.SetChannel.GetIndex()] = proto.CloneOf(message.SetChannel)
+		stored := proto.CloneOf(message.SetChannel)
+		if n.blankDefault && stored.GetSettings().GetName() == "Default" {
+			stored.Settings.Name = ""
+		}
+		if n.dropKeys && stored.GetSettings() != nil {
+			stored.Settings.Psk = nil
+		}
+		n.channels[stored.GetIndex()] = stored
 	case *generated.AdminMessage_CommitEditSettings:
 		if n.loseCommit {
 			n.loseCommit, status = false, domain.MessageStatusFailed
+			if n.onLostCommit != nil {
+				n.onLostCommit()
+			}
 		}
 	}
 	n.messages.Publish(bus.TopicMessageStatus, domain.MessageStatusUpdate{DeviceMessageID: id, Status: status})
@@ -92,12 +113,21 @@ func (n *channelSlotsNode) SendAdmin(to, _ uint32, _ bool, payload *generated.Ad
 
 func (n *channelSlotsNode) LoadChannelSettings(ctx context.Context, target app.NodeSettingsTarget) (app.NodeChannelSettingsList, error) {
 	n.loadChannelsCalls.Add(1)
+	if err := n.holdLoad(); err != nil {
+		return app.NodeChannelSettingsList{}, err
+	}
 
 	return n.service.LoadChannelSettings(ctx, target)
 }
 
 func (n *channelSlotsNode) SaveChannelSettings(ctx context.Context, target app.NodeSettingsTarget, list app.NodeChannelSettingsList) error {
-	err := n.service.SaveChannelSettings(ctx, target, list)
+	if n.holdSave != nil {
+		<-n.holdSave
+	}
+	err := n.saveErr
+	if err == nil {
+		err = n.service.SaveChannelSettings(ctx, target, list)
+	}
 	names := make([]string, 0, len(list.Channels))
 	for _, channel := range list.Channels {
 		names = append(names, channel.Name)
@@ -107,6 +137,23 @@ func (n *channelSlotsNode) SaveChannelSettings(ctx context.Context, target app.N
 	n.saved = append(n.saved, strings.Join(names, " "))
 
 	return err
+}
+
+// setChannel changes a channel as another client would.
+func (n *channelSlotsNode) setChannel(index int, name string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.channels[index] = &generated.Channel{
+		Index: int32(index), //nolint:gosec // a slot number
+		Role:  generated.Channel_SECONDARY, Settings: &generated.ChannelSettings{Name: name, Psk: []byte{1}},
+	}
+}
+
+// removeChannel disables a channel as another client would.
+func (n *channelSlotsNode) removeChannel(index int) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.channels[index] = &generated.Channel{Index: int32(index)} //nolint:gosec // a slot number
 }
 
 // layout writes the channels of the node as "A0 C2".
@@ -137,6 +184,13 @@ type channelSlotsPage struct {
 	page fyne.CanvasObject
 	// window shows the page and its dialogs.
 	window fyne.Window
+	// open is what the node tab calls when the page is shown.
+	open func()
+	// setReady tells the page about the download of the node.
+	setReady     func(bool)
+	identity     atomic.Uint64
+	offline      atomic.Bool
+	errorDialogs int
 }
 
 func openChannelSlotsPage(t *testing.T, layout map[int]string) *channelSlotsPage {
@@ -144,12 +198,24 @@ func openChannelSlotsPage(t *testing.T, layout map[int]string) *channelSlotsPage
 	f := newCapabilitiesFixture(t, &nodeSettingsActionSpy{})
 	p := &channelSlotsPage{t: t, f: f}
 	f.dep.UIHooks.CurrentWindow = func() fyne.Window { return p.window }
-	f.dep.UIHooks.ShowErrorDialog = func(error, fyne.Window) {}
+	f.dep.UIHooks.ShowErrorDialog = func(error, fyne.Window) { p.errorDialogs++ }
+	f.dep.Data.CurrentNodeIdentity = p.identity.Load
+	connected := f.dep.Data.CurrentConnStatus
+	f.dep.Data.CurrentConnStatus = func() (busmsg.ConnectionStatus, bool) {
+		if p.offline.Load() {
+			return busmsg.ConnectionStatus{State: busmsg.ConnectionStateReconnecting}, true
+		}
+
+		return connected()
+	}
+	p.setReady = f.downloads()
+	p.setReady(true)
 	p.node = newChannelSlotsNode(t, f, layout)
 	page, open := newNodeChannelsSettingsPage(f.dep, &nodeSettingsSaveGate{})
 	p.page = page
 	p.window = fynetest.NewTempWindow(t, page)
 	p.window.Resize(fyne.NewSize(900, 900))
+	p.open = open
 	open()
 	f.ui.waitFor(t, func() bool { return showsText(page, "Reloaded channel settings from device.") })
 

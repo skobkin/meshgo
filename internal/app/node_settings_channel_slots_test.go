@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -186,6 +187,8 @@ func TestSaveChannelSettingsRepeatedAfterAPartialFailure(t *testing.T) {
 	}
 	list := loaded
 	list.Channels = editChannelList(loaded.Channels, "A +D B C")
+	// The page hasn't loaded anew, so the check sees what the save has written.
+	list.Loaded, list.CheckLoaded = loaded.Channels, true
 	writes := 0
 	node.hook = func(sent sentAdmin) bool {
 		if sent.message.GetSetChannel() == nil {
@@ -208,6 +211,138 @@ func TestSaveChannelSettingsRepeatedAfterAPartialFailure(t *testing.T) {
 	}
 	if got, want := channelLayout(node.channels), "A0 D1 B2 C3"; got != want {
 		t.Fatalf("node: %q, want %q", got, want)
+	}
+}
+
+func TestSaveChannelSettingsChecksForChangesMadeElsewhere(t *testing.T) {
+	channel := func(index int32, name string, key ...byte) *generated.Channel {
+		return &generated.Channel{
+			Index: index, Role: generated.Channel_SECONDARY,
+			Settings: &generated.ChannelSettings{Name: name, Psk: key},
+		}
+	}
+	tests := []struct {
+		name string
+		node string
+		// elsewhere changes the node after the list was loaded.
+		elsewhere func(*settingsNode)
+		list      string
+		unchecked bool
+		refused   bool
+		want      string
+	}{
+		{
+			name: "added", node: "A0 B1", list: "A=Z B", refused: true, want: "A0 B1 C2",
+			elsewhere: func(n *settingsNode) { n.channels[2] = channel(2, "C") },
+		},
+		{
+			name: "renamed", node: "A0 B1", list: "A=Z B", refused: true, want: "A0 C1",
+			elsewhere: func(n *settingsNode) { n.channels[1] = channel(1, "C") },
+		},
+		{
+			name: "new key", node: "A0 B1", list: "A=Z B", refused: true, want: "A0 B1",
+			elsewhere: func(n *settingsNode) { n.channels[1] = channel(1, "B", 2) },
+		},
+		{
+			name: "deleted", node: "A0 B1", list: "A=Z B", refused: true, want: "A0",
+			elsewhere: func(n *settingsNode) { n.channels[1] = &generated.Channel{Index: 1} },
+		},
+		{
+			name: "added to a node without channels", node: "", list: "+D", refused: true, want: "C1",
+			elsewhere: func(n *settingsNode) { n.channels[1] = channel(1, "C") },
+		},
+		{
+			name: "the same change on both sides", node: "A0 B1", list: "A=Z B=C", want: "Z0 C1",
+			elsewhere: func(n *settingsNode) { n.channels[1] = channel(1, "C") },
+		},
+		{
+			name: "a name which the node has blanked", node: "A0 Default1", list: "A=Z Default", want: "Z0 Default1",
+			elsewhere: func(n *settingsNode) { n.channels[1] = channel(1, "") },
+		},
+		{name: "nothing changed", node: "A0 B1", list: "A=Z B", want: "Z0 B1"},
+		{name: "a node without channels", node: "", list: "+D", want: "D0"},
+		{
+			name: "a list without the check", node: "A0 B1", list: "A=Z B", unchecked: true, want: "Z0 B1",
+			elsewhere: func(n *settingsNode) { n.channels[2] = channel(2, "C") },
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			service, node := newSettingsNode(t)
+			node.storeWrites = true
+			setChannelLayout(node, tc.node)
+			loaded, err := service.LoadChannelSettings(t.Context(), mustLocalNodeTarget())
+			if err != nil {
+				t.Fatalf("load: %v", err)
+			}
+			list := loaded
+			list.Channels = editChannelList(loaded.Channels, tc.list)
+			list.Loaded, list.CheckLoaded = loaded.Channels, !tc.unchecked
+			if tc.elsewhere != nil {
+				tc.elsewhere(node)
+			}
+			node.sent = nil
+
+			err = service.SaveChannelSettings(t.Context(), mustLocalNodeTarget(), list)
+			if tc.refused {
+				if !errors.Is(err, ErrNodeChannelsChanged) {
+					t.Fatalf("expected a refusal, got %v", err)
+				}
+				// Not even begin_edit_settings.
+				if written := node.written(); len(written) != 0 {
+					t.Fatalf("%d messages written", len(written))
+				}
+			} else if err != nil {
+				t.Fatalf("save: %v", err)
+			}
+			if got := channelLayout(node.channels); got != tc.want {
+				t.Fatalf("node: %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A licensed node drops the keys which it is sent, and disables an admin channel.
+func TestSaveChannelSettingsAgainAfterALicensedNodeDroppedTheKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		licensed bool
+		refused  bool
+	}{
+		{name: "licensed", licensed: true},
+		// Here only another client can have done it.
+		{name: "not licensed", refused: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service, node, tracker := newTrackedSettingsNode(t)
+			tracker.RecordOwner("!00000001", tc.licensed)
+			node.storeWrites = true
+			setChannelLayout(node, "A0")
+			loaded, err := service.LoadChannelSettings(t.Context(), mustLocalNodeTarget())
+			if err != nil {
+				t.Fatalf("load: %v", err)
+			}
+			save := func(from []NodeChannelSettings, added ...NodeChannelSettings) ([]NodeChannelSettings, error) {
+				list := loaded
+				list.Channels = append(slices.Clone(from), added...)
+				list.Loaded, list.CheckLoaded = from, true
+
+				return PlaceNodeChannels(list.Channels, list.MaxSlots),
+					service.SaveChannelSettings(t.Context(), mustLocalNodeTarget(), list)
+			}
+			placed, err := save(loaded.Channels, NodeChannelSettings{Name: "D", PSK: []byte{1}}, NodeChannelSettings{Name: "Admin", PSK: []byte{1}})
+			if err != nil {
+				t.Fatalf("first save: %v", err)
+			}
+			node.channels[1].Settings.Psk = nil
+			node.channels[2] = &generated.Channel{Index: 2}
+
+			// The page has not been refreshed yet.
+			_, err = save(placed, NodeChannelSettings{Name: "E"})
+			if errors.Is(err, ErrNodeChannelsChanged) != tc.refused || !tc.refused && err != nil {
+				t.Fatalf("second save: %v", err)
+			}
+		})
 	}
 }
 

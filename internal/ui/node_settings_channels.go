@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -27,7 +28,32 @@ const (
 	nodeChannelsEditTimeoutScale    = 3
 	nodeChannelsIndicatorIconSize   = 32
 	nodeChannelsFallbackTitle       = "LongFast"
+
+	nodeChannelsChangedStatus = "The channels on the node have changed since they were loaded. Nothing was saved. " +
+		"Press Reload to load them, then repeat your changes."
+	// nodeChannelsChangedHint follows the reason of a save which failed.
+	nodeChannelsChangedHint = "The channels on the node have changed since they were loaded. " +
+		"Press Reload to load them, then repeat your changes."
 )
+
+// nodeChannelsLoad says what a load of the channel page is for.
+type nodeChannelsLoad struct {
+	// status reports the load in the status line.
+	status bool
+	// refresh is a load which the user hasn't asked for: it is dropped if there
+	// are unsaved edits when it arrives.
+	refresh bool
+	// failedSave is set for the load which follows a failed save. It keeps the
+	// draft.
+	failedSave *nodeChannelsFailedSave
+}
+
+type nodeChannelsFailedSave struct {
+	// written holds what this save and the failed ones before it may have
+	// written since the last load.
+	written [][]app.NodeChannelSettings
+	status  string
+}
 
 var nodeChannelPositionPrecisionOptions = []uint32{0, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 32}
 
@@ -65,6 +91,17 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		// draftReplaced counts the times a load has replaced the draft.
 		draftReplaced        int
 		initialReloadStarted atomic.Bool
+
+		// These are for the UI thread only. outdated tells that the node may hold
+		// other channels than the loaded ones, opened that the tab has been shown,
+		// and loadsStarted numbers the loads.
+		outdated, opened bool
+		loadsStarted     int
+		// reloadAsked is the last status which a load makes untrue.
+		reloadAsked string
+		// failedSave is the last failed save, until a load has shown what it has
+		// written.
+		failedSave *nodeChannelsFailedSave
 	)
 
 	isConnected := func() bool {
@@ -84,7 +121,14 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		summaryLabel.SetText(fmt.Sprintf("%d of %d channels configured", count, slots))
 	}
 
+	setReloadAsked := func(text string, completed, total int) {
+		reloadAsked = text
+		controls.SetStatus(text, completed, total)
+	}
+
 	var refreshDraft func([]app.NodeChannelSettings)
+	// refreshIfOutdated is set below, once there is something to load with.
+	var refreshIfOutdated func()
 
 	applyForm := func(items []app.NodeChannelSettings) {
 		mu.Lock()
@@ -202,9 +246,31 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			clearButton,
 			isConnected,
 		)
+		// The edit may have undone the others.
+		refreshIfOutdated()
 	}
 
-	applyLoadedSettings := func(next app.NodeChannelSettingsList, nextPresetTitle string, preserveDraft bool) {
+	updateButtons := func() {
+		updateButtonsForNodeChannels(
+			dep,
+			saveGate,
+			&mu,
+			&dirty,
+			&saving,
+			&draft,
+			&maxSlots,
+			controls,
+			cancelButton,
+			reloadButton,
+			addButton,
+			clearButton,
+			isConnected,
+		)
+	}
+
+	// A refresh which brings nothing new doesn't count as a replaced draft, so
+	// that an open dialog survives it.
+	applyLoadedSettings := func(next app.NodeChannelSettingsList, nextPresetTitle string, preserveDraft, refresh bool) {
 		mu.Lock()
 		if next.MaxSlots > 0 {
 			maxSlots = next.MaxSlots
@@ -215,11 +281,16 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		if presetTitle == "" {
 			presetTitle = nodeChannelsFallbackTitle
 		}
+		// The second part finds channels which have only moved to other slots.
+		changed := !nodeChannelSettingsListEqual(baseline, next.Channels) ||
+			app.NodeChannelsChangedElsewhere(next.Channels, baseline, false)
 		baseline = cloneNodeChannelSettings(next.Channels)
 		// A kept draft which the node has by now takes over the slots with it.
 		if !preserveDraft || nodeChannelSettingsListEqual(draft, next.Channels) {
 			draft = cloneNodeChannelSettings(next.Channels)
-			draftReplaced++
+			if !refresh || changed {
+				draftReplaced++
+			}
 		}
 		dirty = !nodeChannelSettingsListEqual(baseline, draft)
 		currentDraft := cloneNodeChannelSettings(draft)
@@ -244,11 +315,11 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		)
 	}
 
-	reloadFromDevice := func(setStatus bool, preserveDraft bool) {
+	reloadFromDevice := func(load nodeChannelsLoad) {
 		target, ok := localTarget()
 		if !ok {
 			nodeSettingsTabLogger.Warn("node channels settings reload failed: local node ID is unknown", "page_id", pageID)
-			controls.SetStatus("Reload failed: local node ID is not known yet.", 0, 1)
+			setReloadAsked("Reload failed: local node ID is not known yet.", 0, 1)
 
 			return
 		}
@@ -259,32 +330,21 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			return
 		}
 		if !isConnected() {
-			controls.SetStatus("Reload from device is unavailable while disconnected.", 0, 2)
-			updateButtonsForNodeChannels(
-				dep,
-				saveGate,
-				&mu,
-				&dirty,
-				&saving,
-				&draft,
-				&maxSlots,
-				controls,
-				cancelButton,
-				reloadButton,
-				addButton,
-				clearButton,
-				isConnected,
-			)
+			setReloadAsked("Reload from device is unavailable while disconnected.", 0, 2)
+			updateButtons()
 
 			return
 		}
 
-		if setStatus {
+		if load.status {
 			controls.SetStatus("Reloading channel settings from device…", 1, 2)
 		}
 
 		// A draft doesn't carry over to another node.
-		preserveDraft = preserveDraft && !controls.loads.fromAnotherNode()
+		preserveDraft := load.failedSave != nil && !controls.loads.fromAnotherNode()
+		outdated = false
+		loadsStarted++
+		number := loadsStarted
 		done := controls.trackLoad()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), nodeSettingsOpTimeout*nodeChannelsEditTimeoutScale)
@@ -303,35 +363,87 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 				}
 			}
 			fyne.Do(func() {
-				done(err)
-				if err != nil {
-					if setStatus {
-						controls.SetStatus("Reload failed: "+err.Error(), 0, 2)
-					}
-					updateButtonsForNodeChannels(
-						dep,
-						saveGate,
-						&mu,
-						&dirty,
-						&saving,
-						&draft,
-						&maxSlots,
-						controls,
-						cancelButton,
-						reloadButton,
-						addButton,
-						clearButton,
-						isConnected,
-					)
+				if load.refresh && err == nil {
+					mu.Lock()
+					edited := dirty || saving
+					mu.Unlock()
+					// A later load has the newer list. And edits made meanwhile
+					// belong to the old one, which the save is to be checked
+					// against.
+					if number != loadsStarted || edited {
+						outdated = outdated || edited
+						done(context.Canceled)
+						updateButtons()
+						// This one may have kept a later load from refreshing.
+						refreshIfOutdated()
 
-					return
+						return
+					}
 				}
-				applyLoadedSettings(loaded, displayPresetTitle, preserveDraft)
-				if setStatus {
-					controls.SetStatus("Reloaded channel settings from device.", 2, 2)
+				done(err)
+				if err == nil {
+					failedSave = nil
 				}
+				// Edits which were undone meanwhile are not to be kept.
+				mu.Lock()
+				preserveDraft := preserveDraft && dirty
+				mu.Unlock()
+				licensed, _ := nodeCapabilitiesOf(dep).Licensed()
+				switch {
+				case err != nil:
+					nodeSettingsTabLogger.Warn("reloading node channels settings from device failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
+					if load.status {
+						setReloadAsked("Reload failed: "+err.Error(), 0, 2)
+					}
+					updateButtons()
+					// The next occasion tries again, but not at once, unless
+					// there was a new download meanwhile.
+					if !outdated {
+						outdated = true
+
+						return
+					}
+				case preserveDraft && app.NodeChannelsChangedElsewhere(loaded.Channels, baseline, licensed, load.failedSave.written...):
+					// The old baseline stays, so that the next save is refused.
+					outdated = true
+					setReloadAsked(strings.TrimSuffix(load.failedSave.status, ".")+". "+nodeChannelsChangedHint, 0, 3)
+					updateButtons()
+				default:
+					// A status which asks for a reload is outdated by this one.
+					shown := controls.statusLabel.Text
+					report := load.status || shown == loadedElsewhereStatus || shown == reloadAsked
+					applyLoadedSettings(loaded, displayPresetTitle, preserveDraft, load.refresh)
+					if report {
+						controls.SetStatus("Reloaded channel settings from device.", 2, 2)
+					}
+				}
+				refreshIfOutdated()
 			})
 		}()
+	}
+
+	// refreshIfOutdated loads the channels again for an opened page which has
+	// nothing to lose. After a failed save that is so with edits too, as its load
+	// keeps them.
+	refreshIfOutdated = func() {
+		load := nodeChannelsLoad{refresh: true}
+		mu.Lock()
+		busy := saving || dirty
+		if !saving && dirty && failedSave != nil && !controls.loads.fromAnotherNode() {
+			load, busy = nodeChannelsLoad{failedSave: failedSave}, false
+		}
+		mu.Unlock()
+		if !opened || !outdated || busy || controls.loads.running > 0 {
+			return
+		}
+		if dep.Actions.NodeSettings == nil || !isConnected() || !nodeSettingsCanLoad(dep) {
+			return
+		}
+		if _, ok := localTarget(); !ok {
+			return
+		}
+		nodeSettingsTabLogger.Debug("refreshing outdated node channels settings", "page_id", pageID)
+		reloadFromDevice(load)
 	}
 
 	tryStartInitialReload := func(reason string) {
@@ -339,7 +451,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			return
 		}
 		nodeSettingsTabLogger.Debug("starting initial node channels settings load", "page_id", pageID, "reason", reason)
-		reloadFromDevice(true, false)
+		reloadFromDevice(nodeChannelsLoad{status: true})
 	}
 
 	addButton.OnTapped = func() {
@@ -409,6 +521,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			clearButton,
 			isConnected,
 		)
+		refreshIfOutdated()
 	}
 
 	saveButton.OnTapped = func() {
@@ -469,6 +582,9 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			NodeID:   strings.TrimSpace(target.NodeID),
 			MaxSlots: maxSlots,
 			Channels: cloneNodeChannelSettings(draft),
+
+			Loaded:      cloneNodeChannelSettings(baseline),
+			CheckLoaded: true,
 		}
 		saving = true
 		mu.Unlock()
@@ -499,26 +615,30 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 				if saveGate != nil {
 					saveGate.Release(pageID)
 				}
+				if errors.Is(err, app.ErrNodeChannelsChanged) {
+					mu.Unlock()
+					// Nothing tells the page about a change made elsewhere.
+					outdated = true
+					setReloadAsked(nodeChannelsChangedStatus, 0, 3)
+					updateButtons()
+					// It may be what an earlier failed save has written, which a
+					// load finds out without dropping the edits.
+					refreshIfOutdated()
+
+					return
+				}
 				if err != nil {
 					mu.Unlock()
-					controls.SetStatus(withSaveWarnings("Save failed: "+err.Error(), report), 0, 3)
+					status := withSaveWarnings("Save failed: "+err.Error(), report)
+					controls.SetStatus(status, 0, 3)
 					showErrorModal(dep, fmt.Errorf("channel upload failed: %w", err))
-					reloadFromDevice(false, true)
-					updateButtonsForNodeChannels(
-						dep,
-						saveGate,
-						&mu,
-						&dirty,
-						&saving,
-						&draft,
-						&maxSlots,
-						controls,
-						cancelButton,
-						reloadButton,
-						addButton,
-						clearButton,
-						isConnected,
-					)
+					written := [][]app.NodeChannelSettings{app.PlaceNodeChannels(payload.Channels, payload.MaxSlots)}
+					if failedSave != nil {
+						written = append(written, failedSave.written...)
+					}
+					failedSave = &nodeChannelsFailedSave{written: written, status: status}
+					reloadFromDevice(nodeChannelsLoad{failedSave: failedSave})
+					updateButtons()
 
 					return
 				}
@@ -527,6 +647,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 				baseline = cloneNodeChannelSettings(placed)
 				draft = cloneNodeChannelSettings(placed)
 				dirty = false
+				failedSave = nil
 				nextDraft := cloneNodeChannelSettings(draft)
 				mu.Unlock()
 				applyForm(nextDraft)
@@ -546,12 +667,14 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 					clearButton,
 					isConnected,
 				)
+				// The download which follows the save may have ended already.
+				refreshIfOutdated()
 			})
 		}()
 	}
 
 	reloadButton.OnTapped = func() {
-		reloadFromDevice(true, false)
+		reloadFromDevice(nodeChannelsLoad{status: true})
 	}
 
 	// The page lives as long as the app, so the listener is never stopped.
@@ -577,7 +700,7 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 	if target, ok := localTarget(); ok {
 		initial.NodeID = target.NodeID
 	}
-	applyLoadedSettings(initial, nodeChannelsFallbackTitle, false)
+	applyLoadedSettings(initial, nodeChannelsFallbackTitle, false, false)
 	if dep.Actions.NodeSettings == nil {
 		controls.SetStatus("Channel settings are unavailable: node settings service is not configured.", 0, 1)
 	} else {
@@ -608,6 +731,13 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			}
 		}()
 	}
+	// Every new download, as after a save, an import or a reconnect, may bring
+	// other channels. This has to be noticed while the tab is hidden too.
+	listenChangesOn(dep.Data.Bus, bus.TopicDownloadStatus, scheduleOnUI, func() {
+		if dep.Data.CurrentDownloadStatus != nil && !dep.Data.CurrentDownloadStatus().ChannelsReady {
+			outdated = true
+		}
+	})
 	content := container.NewVBox(
 		form,
 		statusHint,
@@ -620,7 +750,9 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		if dep.Actions.NodeSettings == nil {
 			return
 		}
+		opened = true
 		tryStartInitialReload("tab_opened")
+		refreshIfOutdated()
 	}
 
 	return wrapNodeSettingsPage(content, controls), onTabOpened

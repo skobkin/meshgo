@@ -1,6 +1,10 @@
 package app
 
-import generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
+import (
+	"errors"
+
+	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
+)
 
 // NodeSettingsTarget identifies which node should be read/modified.
 // IsLocal is reserved for future remote editing support.
@@ -365,7 +369,16 @@ type NodeChannelSettingsList struct {
 	// Slots tells where the node has each of the loaded Channels, which leave out
 	// disabled slots. A save takes the place of a channel from the channel itself.
 	Slots []NodeChannelSlot
+	// Loaded is the list which Channels were edited from. A save with CheckLoaded
+	// set is refused if the node's channels have changed since. A flag of its
+	// own, as a node without channels has a nil list.
+	Loaded      []NodeChannelSettings
+	CheckLoaded bool
 }
+
+// ErrNodeChannelsChanged refuses a save which would undo changes made to the
+// node's channels since they were loaded.
+var ErrNodeChannelsChanged = errors.New("the channels on the node have changed since they were loaded")
 
 // NodeChannelSlot is the place of a channel in the node.
 type NodeChannelSlot struct {

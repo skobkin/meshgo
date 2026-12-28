@@ -16,13 +16,21 @@ import (
 
 // downloading makes the fixture's node download. The returned func ends it.
 func (f *capabilitiesFixture) downloading() func() {
+	set := f.downloads()
+
+	return func() { set(true) }
+}
+
+// downloads is downloading for more than one download: the returned func says
+// whether the channels of the node are ready, and announces it.
+func (f *capabilitiesFixture) downloads() (setReady func(bool)) {
 	var ready atomic.Bool
 	f.dep.Data.CurrentDownloadStatus = func() busmsg.DownloadStatus {
 		return busmsg.DownloadStatus{ChannelsReady: ready.Load()}
 	}
 
-	return func() {
-		ready.Store(true)
+	return func(next bool) {
+		ready.Store(next)
 		f.bus.Publish(bus.TopicDownloadStatus, busmsg.DownloadStatusChanged{})
 	}
 }
