@@ -338,8 +338,12 @@ func TestNodeUserSettingsPageKeepsALicenseEditOverAReconnect(t *testing.T) {
 			// Twice, as the connection goes through several states.
 			for range 2 {
 				f.bus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{State: busmsg.ConnectionStateReconnecting})
-				f.ui.waitFor(t, func() bool { return f.ham().Disabled() })
-				f.ui.run()
+				// Each event has to be handled here: one which comes after the
+				// new load would undo it. The box is disabled after the first.
+				f.ui.runNext(t)
+				if !f.ham().Disabled() {
+					t.Fatal("the licensed setting can be edited without a connection")
+				}
 			}
 			if tc.switched {
 				identity.Store(1)
