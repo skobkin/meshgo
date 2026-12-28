@@ -31,6 +31,9 @@ type mapPress struct {
 	// and dx and dy are how far it went.
 	held   bool
 	dx, dy float32
+	// travel is the whole way of the pointer, which tells a click on the map
+	// from a drag.
+	travel float64
 }
 
 type mapClick struct {
@@ -44,6 +47,11 @@ type mapInput struct {
 	widget.BaseWidget
 
 	tab *mapTabWidget
+	// escapeDown tells a press of Escape from the repeats of a held key, which
+	// closed a dialog above the map.
+	escapeDown bool
+	// stoppedGlide marks a press whose click must not close the popup.
+	stoppedGlide bool
 }
 
 var (
@@ -51,6 +59,8 @@ var (
 	_ fyne.Draggable    = (*mapInput)(nil)
 	_ fyne.Scrollable   = (*mapInput)(nil)
 	_ fyne.Focusable    = (*mapInput)(nil)
+	_ fyne.Tappable     = (*mapInput)(nil)
+	_ desktop.Keyable   = (*mapInput)(nil)
 )
 
 func newMapInput(tab *mapTabWidget) *mapInput {
@@ -66,6 +76,7 @@ func (i *mapInput) CreateRenderer() fyne.WidgetRenderer {
 
 func (i *mapInput) MouseDown(event *desktop.MouseEvent) {
 	t := i.tab
+	i.stoppedGlide = t.motion.Sliding()
 	t.startPress(event.Position, "")
 	if event.Button != desktop.MouseButtonPrimary {
 		return
@@ -92,6 +103,7 @@ func (i *mapInput) Dragged(event *fyne.DragEvent) {
 	}
 	t.lastPress = mapClick{}
 	dx, dy := event.Dragged.DX, event.Dragged.DY
+	t.press.travel += math.Hypot(float64(dx), float64(dy))
 	if !t.press.dragging {
 		t.press.dx += dx
 		t.press.dy += dy
@@ -111,8 +123,19 @@ func (i *mapInput) DragEnd() {
 	t := i.tab
 	press := t.press
 	t.press = mapPress{}
+	if !press.active {
+		for _, button := range t.controls.buttons() {
+			button.clickAfterDrag()
+		}
+
+		return
+	}
 	if press.dragging {
 		t.move(t.motion.DragEnd)
+		// Fyne drops the click after 2 px, which a hand easily moves.
+		if press.nodeID == "" && press.travel < mapClickSlop {
+			i.clickMap()
+		}
 
 		return
 	}
@@ -120,6 +143,21 @@ func (i *mapInput) DragEnd() {
 		node.pin.Tapped(nil)
 	}
 }
+
+func (i *mapInput) Tapped(*fyne.PointEvent) { i.clickMap() }
+
+// clickMap is a click beside all pins and controls.
+func (i *mapInput) clickMap() {
+	if !i.stoppedGlide {
+		i.tab.closePopup()
+	}
+}
+
+func (i *mapInput) KeyDown(event *fyne.KeyEvent) {
+	i.escapeDown = event.Name == fyne.KeyEscape
+}
+
+func (i *mapInput) KeyUp(*fyne.KeyEvent) { i.escapeDown = false }
 
 func (i *mapInput) Scrolled(event *fyne.ScrollEvent) {
 	t := i.tab
@@ -130,7 +168,7 @@ func (i *mapInput) Scrolled(event *fyne.ScrollEvent) {
 
 func (i *mapInput) FocusGained() {}
 
-func (i *mapInput) FocusLost() {}
+func (i *mapInput) FocusLost() { i.escapeDown = false }
 
 // TypedRune zooms. Plus and minus are taken here only, as their keys send both.
 func (i *mapInput) TypedRune(r rune) {
@@ -144,6 +182,11 @@ func (i *mapInput) TypedRune(r rune) {
 
 func (i *mapInput) TypedKey(event *fyne.KeyEvent) {
 	switch event.Name {
+	case fyne.KeyEscape:
+		if i.escapeDown {
+			i.escapeDown = false
+			i.tab.closePopup()
+		}
 	case fyne.KeyLeft:
 		i.tab.panBy(mapKeyPanStep, 0)
 	case fyne.KeyRight:
@@ -165,9 +208,14 @@ func (t *mapTabWidget) startPress(pos fyne.Position, nodeID string) {
 		t.move(t.motion.DragEnd)
 	}
 	t.press = mapPress{active: true, nodeID: nodeID}
-	if c := fyne.CurrentApp().Driver().CanvasForObject(t.input); c != nil && c.Focused() != fyne.Focusable(t.input) {
+	if c := t.canvas(); c != nil && c.Focused() != fyne.Focusable(t.input) {
 		c.Focus(t.input)
 	}
+	t.stopMovement(pos)
+}
+
+// stopMovement ends a glide or a pan, as a press does.
+func (t *mapTabWidget) stopMovement(pos fyne.Position) {
 	t.move(func(time.Time) { t.motion.Press(float64(pos.X), float64(pos.Y)) })
 }
 

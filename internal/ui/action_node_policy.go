@@ -48,6 +48,18 @@ func nodeActionAllowed(action NodeAction, locality nodeLocality) bool {
 	}
 }
 
+// nodeAllows is nodeActionAllowed for a node's record, which the place on the
+// map also depends on.
+func nodeAllows(action NodeAction, node domain.Node, localID string) bool {
+	if action == NodeActionShowOnMap {
+		_, ok := nodeCoordinate(node)
+
+		return ok
+	}
+
+	return nodeActionAllowed(action, nodeLocalityOf(node.NodeID, localID))
+}
+
 // currentLocalNodeID is the ID of the connected node, empty while unknown. It
 // changes when the app connects to another radio, so don't keep it.
 func currentLocalNodeID(dep RuntimeDependencies) string {
@@ -67,11 +79,20 @@ func nodeActionRecord(dep RuntimeDependencies, nodeID string) (domain.Node, bool
 // for it now.
 func nodeActionTarget(dep RuntimeDependencies, nodeID string, action NodeAction) (domain.Node, bool) {
 	node, ok := nodeActionRecord(dep, nodeID)
-	if !ok || !nodeActionAllowed(action, nodeLocalityOf(node.NodeID, currentLocalNodeID(dep))) {
+	if !ok || !nodeAllows(action, node, currentLocalNodeID(dep)) {
 		return domain.Node{}, false
 	}
 
 	return node, true
+}
+
+// nodeNavActionAvailable also leaves out "Show on map" where nav can't do it.
+func nodeNavActionAvailable(dep RuntimeDependencies, nav nodeNavigation, nodeID string, action NodeAction) bool {
+	if action == NodeActionShowOnMap && nav.showOnMap == nil {
+		return false
+	}
+
+	return nodeActionAvailable(dep, nodeID, action)
 }
 
 // nodeActionAvailable is nodeActionTarget for enabling and hiding controls.

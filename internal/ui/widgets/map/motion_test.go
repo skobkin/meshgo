@@ -800,3 +800,19 @@ func TestMotionTargetViewWhileDragging(t *testing.T) {
 		t.Errorf("target %+v of a still map %+v", c.TargetView(), c.View())
 	}
 }
+
+func TestMotionSliding(t *testing.T) {
+	c := newTestMotion(12)
+	c.Scroll(25, 100, 100, c.now)
+	if !c.Active() || c.Sliding() {
+		t.Fatal("a zoom is not a slide")
+	}
+	c.PanBy(50, 0, c.now)
+	if !c.Sliding() {
+		t.Fatal("a pan is a slide")
+	}
+	c.Press(0, 0)
+	if c.Sliding() {
+		t.Fatal("a press left the pan")
+	}
+}

@@ -88,6 +88,7 @@ type overviewData struct {
 	// Power and radio share a row. The other groups follow in order.
 	power, radio, position, environment, airQuality overviewCardData
 	mapURL                                          *url.URL
+	showOnMap                                       bool
 	key                                             string
 }
 
@@ -287,6 +288,8 @@ func (o *nodeOverview) read() overviewData {
 	if o.opts.PositionMapURL != nil && len(data.position.fields) > 0 {
 		data.mapURL = o.opts.PositionMapURL(node)
 	}
+	data.showOnMap = o.opts.Dispatch != nil &&
+		(o.opts.Allowed == nil || o.opts.Allowed(data.id, NodeActionShowOnMap))
 	data.key = encodeNodeSettingsKeyBase64(node.PublicKey)
 
 	return data
@@ -318,6 +321,9 @@ func (o *nodeOverview) controls() map[string]fyne.Focusable {
 	for name, card := range o.cards {
 		if card.control != nil {
 			controls[name] = card.control
+		}
+		if card.second != nil {
+			controls[name+" second"] = card.second
 		}
 	}
 
@@ -615,15 +621,18 @@ func (o *nodeOverview) place(size fyne.Size) {
 }
 
 func newNodeOverviewSettingsPage(dep RuntimeDependencies) fyne.CanvasObject {
+	nav := nodeNavigation{showOnMap: dep.showOnMap}
 	content, _ := newNodeOverviewContent(nodeOverviewOptions{
 		Host:        overviewHostEmbedded,
 		NodeStore:   dep.Data.NodeStore,
 		Bus:         dep.Data.Bus,
 		NodeID:      func() string { return currentLocalNodeID(dep) },
 		LocalNodeID: func() string { return currentLocalNodeID(dep) },
-		Allowed:     func(id string, action NodeAction) bool { return nodeActionAvailable(dep, id, action) },
+		Allowed: func(id string, action NodeAction) bool {
+			return nodeNavActionAvailable(dep, nav, id, action)
+		},
 		Dispatch: func(id string, action NodeAction) {
-			dispatchNodeAction(nil, dep, nodeNavigation{}, id, action)
+			dispatchNodeAction(nil, dep, nav, id, action)
 		},
 		PositionMapURL: func(target domain.Node) *url.URL { return overviewNodePositionURL(dep, target) },
 	})

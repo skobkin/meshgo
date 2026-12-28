@@ -205,6 +205,8 @@ type RuntimeDependencies struct {
 	activity *windowActivity
 	// appIcon is set by the UI for itself too.
 	appIcon *appIconHolder
+	// showOnMap is set by the UI for itself too.
+	showOnMap func(nodeID string)
 
 	Data     DataDependencies
 	Actions  ActionDependencies

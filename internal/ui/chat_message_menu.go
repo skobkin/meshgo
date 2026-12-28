@@ -18,7 +18,10 @@ type chatMessageActions struct {
 	Reply        bool
 	ShowOriginal bool
 	NodeInfo     bool
-	Resend       bool
+	// ShowOnMap is about the sender. Whether it has a place is asked when the
+	// menu opens, as that changes without the chat.
+	ShowOnMap bool
+	Resend    bool
 }
 
 // chatMessageActionsFor is the only place which says what a message allows.
@@ -30,6 +33,7 @@ func chatMessageActionsFor(data chatMessageData) chatMessageActions {
 		Reply:        canReplyToMessage(data.Message),
 		ShowOriginal: data.Quote != nil && data.Quote.Available,
 		NodeInfo:     !data.outgoing() && data.SenderID != "",
+		ShowOnMap:    !data.outgoing() && data.SenderID != "",
 		Resend:       canResendMessage(data.Message),
 	}
 }
@@ -44,6 +48,7 @@ type chatMessageMenuHandlers struct {
 	Details      func(chatMessageData)
 	ShowOriginal func(chatMessageData)
 	NodeInfo     func(chatMessageData)
+	ShowOnMap    func(chatMessageData)
 }
 
 // newChatMessageMenu builds the menu of a message. sendBlocked means that the
@@ -66,6 +71,7 @@ func newChatMessageMenu(data chatMessageData, sendBlocked bool, handlers chatMes
 	add("Packet details", handlers.Details, actions.Details, true)
 	add("Show original", handlers.ShowOriginal, actions.ShowOriginal, data.Quote != nil)
 	add("Sender's node info", handlers.NodeInfo, actions.NodeInfo, !data.outgoing())
+	add("Show sender on map", handlers.ShowOnMap, actions.ShowOnMap, !data.outgoing())
 
 	return fyne.NewMenu(chatMenuTitle(data.Message.Body), items...)
 }

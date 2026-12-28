@@ -63,7 +63,9 @@ type chatButton struct {
 	// onEscape and onKey get Escape and the other keys which the button has no
 	// use for. Both may be nil.
 	onEscape func()
-	onKey    func(*fyne.KeyEvent)
+	// onPress is told of the primary mouse button going down. It may be nil.
+	onPress func(*desktop.MouseEvent)
+	onKey   func(*fyne.KeyEvent)
 
 	hovered, focused, pressed bool
 	beforePress               fyne.Focusable
@@ -179,6 +181,9 @@ func (b *chatButton) MouseDown(event *desktop.MouseEvent) {
 	if event.Button == desktop.MouseButtonPrimary && !b.Disabled() {
 		b.pressed = true
 		b.Refresh()
+		if b.onPress != nil {
+			b.onPress(event)
+		}
 	}
 }
 
@@ -188,6 +193,17 @@ func (b *chatButton) Tapped(*fyne.PointEvent) {
 	restore := b.beforePress
 	b.beforePress = nil
 	b.act(restore)
+}
+
+// clickAfterDrag ends a press which the driver has made a drag of what lies below
+// the button. It does so after 2 px, and then sends neither release nor click.
+func (b *chatButton) clickAfterDrag() {
+	// A pointer which has left the button has cleared the press.
+	if !b.pressed {
+		return
+	}
+	b.release()
+	b.Tapped(nil)
 }
 
 func (b *chatButton) FocusGained() {

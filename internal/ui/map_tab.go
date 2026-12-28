@@ -61,6 +61,9 @@ type mapTabWidget struct {
 	animated     bool
 	press        mapPress
 	lastPress    mapClick
+	ageing       mapAgeing
+	// pinPixels is the canvas scale which the pins were rendered for.
+	pinPixels int
 
 	nodes         []domain.Node
 	localNodeID   func() string
@@ -69,6 +72,16 @@ type mapTabWidget struct {
 	hoveredNodeID string
 	// onNodeSelected is told of a click on a pin.
 	onNodeSelected func(nodeID string)
+	// onPinMenu is told of a right click on a pin, at a place on the canvas.
+	onPinMenu func(nodeID string, position fyne.Position)
+
+	// popup is the card of the selected node, nil while closed.
+	popup   *mapNodePopup
+	actions mapNodeActions
+	// window is the canvas of the app's window, nil until setNodeActions.
+	window fyne.Canvas
+	// readNodes is nil in a tab without a store.
+	readNodes func() []domain.Node
 
 	autoCentered      bool
 	userMoved         bool
@@ -84,6 +97,7 @@ type mapTabWidget struct {
 	nodeLayer      *fyne.Container
 	nodeClip       *container.Clip
 	repaint        *canvas.Rectangle
+	popupLayer     *fyne.Container
 	tooltipLayer   *fyne.Container
 	tooltipManager *widgets.HoverTooltipManager
 
@@ -135,11 +149,13 @@ func newMapTab(
 	tab.onViewportChanged = onViewportChanged
 	tab.applyThemeVariant(initialVariant)
 	tab.applyMapDisplayConfig(initialDisplay)
+	tab.readNodes = store.SnapshotSorted
 	// The tab lives as long as the app, so the listener is never stopped.
 	listenNodeStoreChanges(messageBus, func() {
-		tab.setNodes(store.SnapshotSorted())
+		tab.showNodes(store.SnapshotSorted())
 	})
-	tab.setNodes(store.SnapshotSorted())
+	tab.showNodes(store.SnapshotSorted())
+	tab.startAgeing()
 
 	return tab
 }
@@ -174,6 +190,7 @@ func newMapTabWidget(view mapwidgets.Viewport, tileCacheDir string, localNodeID 
 		nodeLayer:      nodeLayer,
 		nodeClip:       container.NewClip(nodeLayer),
 		repaint:        repaint,
+		popupLayer:     container.NewWithoutLayout(),
 		tooltipLayer:   tooltipLayer,
 		tooltipManager: widgets.NewHoverTooltipManager(tooltipLayer),
 		scaleBar:       newMapScaleBar(),
@@ -194,13 +211,34 @@ func newMapTabWidget(view mapwidgets.Viewport, tileCacheDir string, localNodeID 
 	t.controls = newMapControls(t)
 	t.progress.Hide()
 	t.unavailable.Hide()
+	t.onNodeSelected = t.nodeSelected
+	t.onPinMenu = func(nodeID string, position fyne.Position) {
+		if t.actions.Menu != nil {
+			t.actions.Menu(nodeID, position)
+		}
+	}
 	t.ExtendBaseWidget(t)
 
 	return t
 }
 
-// close stops the tile store and the frames.
+// showNodes takes the nodes as they are now.
+func (t *mapTabWidget) showNodes(nodes []domain.Node) {
+	t.setNodes(nodes)
+	t.refreshPopup()
+}
+
+// setNodeActions is how the popup and the pins' menu reach the rest of the app.
+func (t *mapTabWidget) setNodeActions(actions mapNodeActions) {
+	t.actions = actions
+	t.window = actions.Canvas
+	t.refreshPopup()
+}
+
+// close stops the tile store, the frames and the timers.
 func (t *mapTabWidget) close() {
+	t.closePopup()
+	t.stopAgeing()
 	t.stopRunningFrames()
 	t.store.Close()
 }
@@ -213,16 +251,22 @@ func (t *mapTabWidget) resetTiles() {
 	t.updateTileStatus()
 }
 
-// Show starts the loading of tiles again.
+// Show starts the loading of tiles and the ageing of pins again.
 func (t *mapTabWidget) Show() {
 	t.BaseWidget.Show()
 	t.source.resume()
+	// The pins have aged meanwhile.
+	t.setNodes(t.nodes)
+	t.startAgeing()
 	t.render()
 }
 
-// Hide stops the loading of tiles, and any movement.
+// Hide closes the popup, and stops the loading of tiles, any movement and the
+// timer.
 func (t *mapTabWidget) Hide() {
 	t.BaseWidget.Hide()
+	t.closePopup()
+	t.stopAgeing()
 	t.source.suspend()
 	t.halt()
 }
@@ -233,12 +277,9 @@ func (t *mapTabWidget) applyThemeVariant(variant fyne.ThemeVariant) {
 	if t.markerVariant == variant {
 		return
 	}
-	mapLogger.Debug("applying map marker theme", "from", t.markerVariant, "to", variant)
+	mapLogger.Debug("applying map theme", "from", t.markerVariant, "to", variant)
 	t.markerVariant = variant
-	icon := mapMarkerResource(variant)
-	for _, node := range t.pins {
-		node.pin.SetIcon(icon)
-	}
+	t.styleLabels()
 	t.Refresh()
 }
 
@@ -285,6 +326,7 @@ func (t *mapTabWidget) CreateRenderer() fyne.WidgetRenderer {
 		t.scaleBar,
 		t.attribution,
 		t.controls.box,
+		t.popupLayer,
 		t.tooltipLayer,
 	}
 	r.refreshBackground()
@@ -299,7 +341,7 @@ type mapTabRenderer struct {
 
 func (r *mapTabRenderer) Layout(size fyne.Size) {
 	t := r.tab
-	for _, object := range []fyne.CanvasObject{t.background, t.tiles, t.input, t.nodeClip, t.tooltipLayer} {
+	for _, object := range []fyne.CanvasObject{t.background, t.tiles, t.input, t.nodeClip, t.popupLayer, t.tooltipLayer} {
 		object.Move(fyne.NewPos(0, 0))
 		object.Resize(size)
 	}
@@ -336,6 +378,7 @@ func (r *mapTabRenderer) Layout(size fyne.Size) {
 // repaint, and there is no other notice.
 func (r *mapTabRenderer) MinSize() fyne.Size {
 	t := r.tab
+	t.rescalePins()
 	if t.tileSize != 0 && t.tiles.TileSize() != t.tileSize {
 		t.fitMotion(t.Size())
 		t.render()

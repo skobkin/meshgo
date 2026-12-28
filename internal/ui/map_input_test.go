@@ -86,6 +86,31 @@ func TestMapInput_DragFromAControlDoesNotMoveTheMap(t *testing.T) {
 	}
 }
 
+func TestMapInput_ShortDragOnAControlIsAClick(t *testing.T) {
+	f := oneNodeFixture(t)
+	zoom := f.tab.motion.View().Zoom
+	zoomIn := f.tab.controls.zoomIn
+	drag := func(leave bool) {
+		zoomIn.MouseDown(primaryAt(fyne.NewPos(5, 5)))
+		f.tab.input.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(3, 0)})
+		if leave {
+			zoomIn.MouseOut()
+		}
+		f.tab.input.MouseUp(primaryAt(fyne.Position{}))
+		f.tab.input.DragEnd()
+		f.settle()
+	}
+
+	drag(false)
+	if got := f.tab.motion.View().Zoom; got != zoom+1 || zoomIn.pressed {
+		t.Fatalf("zoom %v, want %v, pressed %v", got, zoom+1, zoomIn.pressed)
+	}
+	drag(true)
+	if got := f.tab.motion.View().Zoom; got != zoom+1 {
+		t.Fatalf("a release beside the button zoomed to %v", got)
+	}
+}
+
 func TestMapInput_DoubleClickZoomsAtThePointer(t *testing.T) {
 	f := oneNodeFixture(t)
 	at := f.pinTip().AddXY(120, 60)

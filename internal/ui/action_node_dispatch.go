@@ -14,6 +14,8 @@ type nodeNavigation struct {
 	switchToChats    func()
 	openDMChat       func(chatKey string)
 	openNodeSettings func()
+	// showOnMap shows the node on the Map tab; nil if there is none.
+	showOnMap func(nodeID string)
 
 	// closers close the open node dialogs, the bottom one first.
 	closers []func()
@@ -80,9 +82,14 @@ func dispatchNodeAction(
 
 	switch action {
 	case NodeActionDirectMessage:
-		if handleNodeDirectMessageAction(dep, nav.switchToChats, nav.openDMChat, node) {
+		// Closed before the switch: under a dialog the tab being left can't take
+		// the focus off its buttons.
+		handleNodeDirectMessageAction(dep, func() {
 			nav.leaveDialogs()
-		}
+			if nav.switchToChats != nil {
+				nav.switchToChats()
+			}
+		}, nav.openDMChat, node)
 	case NodeActionShare:
 		handleNodeShareContactAction(window, dep, node)
 	case NodeActionFavorite, NodeActionUnfavorite:
@@ -102,6 +109,15 @@ func dispatchNodeAction(
 		// overlay up would only reach the overlay.
 		nav.leaveDialogs()
 		nav.openNodeSettings()
+	case NodeActionShowOnMap:
+		if nav.showOnMap == nil {
+			appLogger.Warn("show on map ignored: there is no map", "node_id", node.NodeID)
+
+			return
+		}
+		// Closed first, or the dialogs would cover the map.
+		nav.leaveDialogs()
+		nav.showOnMap(node.NodeID)
 	case NodeActionTelemetryLog:
 		handleNodeTelemetryLogAction(window, dep, node)
 	case NodeActionPositionLog:

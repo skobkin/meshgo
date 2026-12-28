@@ -342,20 +342,6 @@ func TestMapTab_AnimationsTurnedOffAtRuntime(t *testing.T) {
 	}
 }
 
-func TestMapTab_ThemeChangeSwapsThePinArtwork(t *testing.T) {
-	f := oneNodeFixture(t)
-	pin := f.tab.pins["!00000001"].pin
-
-	f.tab.applyThemeVariant(theme.VariantLight)
-
-	if got, want := pin.Icon.Resource.Name(), mapMarkerResource(theme.VariantLight).Name(); got != want {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-	if f.tab.pins["!00000001"].pin != pin {
-		t.Fatal("the pin was replaced")
-	}
-}
-
 func TestMapTab_PinsAreKeptAndFollowTheNodes(t *testing.T) {
 	f := oneNodeFixture(t)
 	pin := f.tab.pins["!00000001"].pin

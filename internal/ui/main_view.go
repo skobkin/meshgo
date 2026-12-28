@@ -156,8 +156,13 @@ func buildMainView(
 	connectionPause := newConnectionPauseNotice(dep)
 	dmOpenRequests := make(chan string, 8)
 	switchToChats := func() {}
+	switchToMap := func() {}
 	openNodeSettings := func() {}
 	openNodeInfo := func(string) {}
+	// showOnMap stays nil without a map, which hides the ways to it.
+	var showOnMap func(string)
+	openOnMap := func(string) {}
+	mapEscape := func() bool { return false }
 	openDMChat := func(chatKey string) {
 		select {
 		case dmOpenRequests <- chatKey:
@@ -201,6 +206,11 @@ func buildMainView(
 			return nodeActionAvailable(dep, nodeID, NodeActionInfo)
 		},
 		OnNodeInfo: func(nodeID string) { openNodeInfo(nodeID) },
+		CanShowOnMap: func(nodeID string) bool {
+			return showOnMap != nil && nodeActionAvailable(dep, nodeID, NodeActionShowOnMap)
+		},
+		OnShowOnMap: func(nodeID string) { openOnMap(nodeID) },
+		OtherEscape: func() bool { return mapEscape() },
 	})
 	// Read on each use: the switches are only set once the sidebar exists.
 	nodeNav := func() nodeNavigation {
@@ -208,7 +218,11 @@ func buildMainView(
 			switchToChats:    switchToChats,
 			openDMChat:       openDMChat,
 			openNodeSettings: openNodeSettings,
+			showOnMap:        showOnMap,
 		}
+	}
+	openOnMap = func(nodeID string) {
+		dispatchNodeAction(window, dep, nodeNav(), nodeID, NodeActionShowOnMap)
 	}
 	openNodeInfo = func(nodeID string) {
 		dispatchNodeAction(window, dep, nodeNav(), nodeID, NodeActionInfo)
@@ -238,6 +252,24 @@ func buildMainView(
 		applyMapTheme = mapWidget.applyThemeVariant
 		dep.Actions.OnMapDisplayConfigChanged = mapWidget.applyMapDisplayConfig
 		closeMap = mapWidget.close
+		mapEscape = mapWidget.takeEscape
+		mapWidget.setNodeActions(mapNodeActions{
+			Canvas:  window.Canvas(),
+			Allowed: func(nodeID string, action NodeAction) bool { return nodeActionAvailable(dep, nodeID, action) },
+			Dispatch: func(nodeID string, action NodeAction) {
+				dispatchNodeAction(window, dep, nodeNav(), nodeID, action)
+			},
+			Menu: func(nodeID string, position fyne.Position) {
+				showNodeMenu(window, dep, nodeNav(), nodeID, position, true)
+			},
+		})
+		// The switch is read on each use: the sidebar is made below.
+		showOnMap = func(nodeID string) {
+			switchToMap()
+			mapWidget.showNode(nodeID)
+			mapWidget.focusMap()
+		}
+		dep.showOnMap = showOnMap
 		if clearCache := dep.Actions.OnClearCache; clearCache != nil {
 			dep.Actions.OnClearCache = func() error {
 				err := clearCache()
@@ -287,6 +319,9 @@ func buildMainView(
 	sidebar.rightStack.Layout = tabsLayout{edgeToEdge: []fyne.CanvasObject{chatsTab, nodesTab, mapTab}}
 	switchToChats = func() {
 		sidebar.SwitchTab("Chats")
+	}
+	switchToMap = func() {
+		sidebar.SwitchTab("Map")
 	}
 	openNodeSettings = func() {
 		selectNodeOverviewTab(nodeSettingsTab)

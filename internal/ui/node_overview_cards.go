@@ -24,8 +24,8 @@ type overviewCardWidgets struct {
 	shape   string
 	object  fyne.CanvasObject
 	updates []func(overviewData)
-	// control is the card's focusable control, if it has one.
-	control fyne.Focusable
+	// control and second are the card's focusable controls, if it has them.
+	control, second fyne.Focusable
 }
 
 // overviewBody collects the parts of a body and how to fill in their values.
@@ -33,8 +33,8 @@ type overviewBody struct {
 	view    *nodeOverview
 	updates []func(overviewData)
 	cards   map[string]overviewCardWidgets
-	// control is set by the card being built.
-	control fyne.Focusable
+	// control and second are set by the card being built.
+	control, second fyne.Focusable
 }
 
 func (b *overviewBody) onUpdate(update func(overviewData)) { b.updates = append(b.updates, update) }
@@ -50,9 +50,9 @@ func (b *overviewBody) keep(name, shape string, build func() fyne.CanvasObject) 
 		b.updates = append(b.updates, card.updates...)
 	} else {
 		start := len(b.updates)
-		b.control = nil
+		b.control, b.second = nil, nil
 		card = overviewCardWidgets{shape: shape, object: build()}
-		card.updates, card.control = slices.Clone(b.updates[start:]), b.control
+		card.updates, card.control, card.second = slices.Clone(b.updates[start:]), b.control, b.second
 	}
 	b.cards[name] = card
 
@@ -303,9 +303,14 @@ func (b *overviewBody) positionCard(data overviewData) fyne.CanvasObject {
 	link := newOverviewLink("Open map", b.view.escape())
 	b.control = link
 	open := container.NewHBox(newNodeGlyphIcon(resources.GlyphExternalLink, theme.ColorNamePrimary), newOverviewTight(link))
+	onMap := newOverviewLink("Show on map", b.view.escape())
+	onMap.OnTapped = func() { b.view.dispatch(NodeActionShowOnMap) }
+	b.second = onMap
+	show := container.NewHBox(newNodeGlyphIcon(resources.GlyphPin, theme.ColorNamePrimary), newOverviewTight(onMap))
 	b.onUpdate(func(d overviewData) {
 		setObjectShown(open, d.mapURL != nil)
 		link.SetURL(d.mapURL)
+		setObjectShown(show, d.showOnMap)
 	})
 	// As many in a row as fit, the same way for every node.
 	columns := len(data.position.fields)
@@ -315,7 +320,7 @@ func (b *overviewBody) positionCard(data overviewData) fyne.CanvasObject {
 
 	return b.columnsCard(data.position,
 		func(d overviewData) overviewCardData { return d.position },
-		overviewEvenWeights(columns), 0, open)
+		overviewEvenWeights(columns), 0, show, open)
 }
 
 func (b *overviewBody) deviceCard() fyne.CanvasObject {

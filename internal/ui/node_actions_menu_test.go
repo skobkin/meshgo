@@ -48,7 +48,7 @@ func TestNewNodeContextMenu(t *testing.T) {
 			node := node
 			node.IsFavorite = &test.favorite
 			var actions []NodeAction
-			menu := newNodeContextMenu(node, test.localID, func(nodeID string, action NodeAction) {
+			menu := newNodeContextMenu(node, test.localID, false, func(nodeID string, action NodeAction) {
 				if nodeID != node.NodeID {
 					t.Errorf("action on %q", nodeID)
 				}

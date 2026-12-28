@@ -253,3 +253,18 @@ func nodeAgeText(lastHeard, now time.Time) string {
 
 	return formatSeenAgo(lastHeard, now)
 }
+
+// distanceLabel is a length in m or km. The limits are where the shorter form
+// would round up to the next one.
+func distanceLabel(meters float64) string {
+	switch {
+	case meters <= 0:
+		return "0 m"
+	case meters < 999.5:
+		return fmt.Sprintf("%.0f m", meters)
+	case meters < 9950:
+		return fmt.Sprintf("%.1f km", meters/1000)
+	default:
+		return fmt.Sprintf("%.0f km", meters/1000)
+	}
+}

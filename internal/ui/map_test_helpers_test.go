@@ -30,6 +30,8 @@ import (
 // No test of the package may reach a real tile server.
 func init() {
 	mapTileTransport = hangingTiles()
+	// And none may leave a timer behind.
+	startMapAgeTimer = func(time.Duration, func()) func() { return func() {} }
 }
 
 type roundTripFunc func(req *http.Request) (*http.Response, error)
@@ -200,6 +202,11 @@ func (f *mapFixture) load() {
 		f.settle()
 		loaded, _, total := f.tab.store.Progress()
 		if total > 0 && loaded == total && f.frame == nil {
+			// The store counts a tile a moment before it reports it, so the
+			// report of the last ones may still be on its way.
+			f.tab.tilesChangedInBackground()
+			f.settle()
+
 			return
 		}
 		time.Sleep(time.Millisecond)

@@ -158,6 +158,12 @@ func (m *Motion) Active() bool {
 	return m.view.Zoom != m.target || !m.dragging && m.target != math.Round(m.target)
 }
 
+// Sliding tells whether the map is gliding after a drag, or still on its way
+// after an arrow key.
+func (m *Motion) Sliding() bool {
+	return m.gliding || m.panX != 0 || m.panY != 0
+}
+
 // TargetView is the view at which the motion ends, as far as it is known: where
 // a glide or a drag will leave the map isn't. It tells which tiles to load.
 func (m *Motion) TargetView() Viewport {

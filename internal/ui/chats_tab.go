@@ -49,6 +49,12 @@ type chatsTabOptions struct {
 	// NodeKnown tells whether a peer has a node overview, which OnNodeInfo opens.
 	NodeKnown  func(string) bool
 	OnNodeInfo func(nodeID string)
+	// CanShowOnMap tells whether OnShowOnMap can show a node. Both may be nil.
+	CanShowOnMap func(string) bool
+	OnShowOnMap  func(nodeID string)
+	// OtherEscape is asked first about an Escape with nothing focused. It tells
+	// whether another tab took it. A canvas gives each press to one handler only.
+	OtherEscape func() bool
 	// DayTicks is watched for new days, every minute by default.
 	DayTicks <-chan time.Time
 	// Activity tells whether the window is in front. Without it, it is.
@@ -299,7 +305,11 @@ func (t *chatsTab) build() *fyne.Container {
 	}
 
 	if t.opts.Window != nil {
-		addCanvasEscapeHandler(t.opts.Window.Canvas(), t.handleEscape)
+		addCanvasEscapeHandler(t.opts.Window.Canvas(), func() {
+			if t.opts.OtherEscape == nil || !t.opts.OtherEscape() {
+				t.handleEscape()
+			}
+		})
 	}
 
 	// Without spacing, which would show where there is no notice.
@@ -662,6 +672,9 @@ func (t *chatsTab) openMessageMenu(data chatMessageData, at chatAnchor, byKeyboa
 		if t.opts.OnNodeInfo != nil {
 			handlers.NodeInfo = inChat(t.showSenderInfo)
 		}
+	}
+	if t.opts.OnShowOnMap != nil && t.opts.CanShowOnMap != nil && t.opts.CanShowOnMap(data.SenderID) {
+		handlers.ShowOnMap = inChat(func(data chatMessageData) { t.opts.OnShowOnMap(data.SenderID) })
 	}
 	if _, on := t.resending[data.Message.DeviceMessageID]; !on {
 		handlers.Resend = inChat(onNode(func(data chatMessageData) { t.resend(data, node) }))

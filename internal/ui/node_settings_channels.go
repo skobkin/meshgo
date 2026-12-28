@@ -1101,7 +1101,7 @@ func nodeChannelPositionPrecisionLabel(value uint32) string {
 	case 32:
 		return "Precise"
 	default:
-		return fmt.Sprintf("~ %s", nodeChannelDistanceLabel(nodeChannelPrecisionBitsToMeters(value)))
+		return fmt.Sprintf("~ %s", distanceLabel(nodeChannelPrecisionBitsToMeters(value)))
 	}
 }
 
@@ -1124,20 +1124,6 @@ func nodeChannelDisplayTitle(channel app.NodeChannelSettings, index int, presetT
 
 func nodeChannelPrecisionBitsToMeters(bits uint32) float64 {
 	return 23905787.925008 * math.Pow(0.5, float64(bits))
-}
-
-func nodeChannelDistanceLabel(meters float64) string {
-	if meters <= 0 {
-		return "0 m"
-	}
-	if meters >= 10000 {
-		return fmt.Sprintf("%.0f km", meters/1000)
-	}
-	if meters >= 1000 {
-		return fmt.Sprintf("%.1f km", meters/1000)
-	}
-
-	return fmt.Sprintf("%.0f m", meters)
 }
 
 func nodeChannelSettingsListEqual(left []app.NodeChannelSettings, right []app.NodeChannelSettings) bool {

@@ -18,6 +18,7 @@ const (
 	NodeActionUnfavorite           NodeAction = "unfavorite"
 	NodeActionTraceroute           NodeAction = "traceroute"
 	NodeActionInfo                 NodeAction = "info"
+	NodeActionShowOnMap            NodeAction = "show_on_map"
 	NodeActionSettings             NodeAction = "settings"
 	NodeActionTelemetryLog         NodeAction = "telemetry_log"
 	NodeActionPositionLog          NodeAction = "position_log"
@@ -32,7 +33,9 @@ const (
 // NodeActionHandler handles selected node action menu item.
 type NodeActionHandler func(nodeID string, action NodeAction)
 
-func newNodeContextMenu(node domain.Node, localID string, onAction NodeActionHandler) *fyne.Menu {
+// newNodeContextMenu builds the menu of a node. onMap leaves "Show on map" out
+// where there is a map to show it on already, or none at all.
+func newNodeContextMenu(node domain.Node, localID string, onMap bool, onAction NodeActionHandler) *fyne.Menu {
 	menuTitle := strings.TrimSpace(nodeDisplayName(node))
 	if menuTitle == "" {
 		menuTitle = "Node"
@@ -41,14 +44,15 @@ func newNodeContextMenu(node domain.Node, localID string, onAction NodeActionHan
 	locality := nodeLocalityOf(node.NodeID, localID)
 	actions := []NodeAction{
 		NodeActionDirectMessage, NodeActionShare, nodeFavoriteAction(node), NodeActionTraceroute, NodeActionInfo,
+		NodeActionShowOnMap,
 	}
 	if locality == nodeLocal {
-		actions = []NodeAction{NodeActionInfo, NodeActionSettings, NodeActionShare}
+		actions = []NodeAction{NodeActionInfo, NodeActionShowOnMap, NodeActionSettings, NodeActionShare}
 	}
 
 	items := make([]*fyne.MenuItem, 0, len(actions))
 	for _, action := range actions {
-		if !nodeActionAllowed(action, locality) {
+		if !nodeAllows(action, node, localID) || onMap && action == NodeActionShowOnMap {
 			continue
 		}
 		items = append(items, fyne.NewMenuItem(nodeActionMenuLabel(action), func() {
@@ -69,6 +73,18 @@ func showNodeContextMenu(
 	nodeID string,
 	position fyne.Position,
 ) {
+	showNodeMenu(window, dep, nav, nodeID, position, nav.showOnMap == nil)
+}
+
+// showNodeMenu is showNodeContextMenu; see newNodeContextMenu for onMap.
+func showNodeMenu(
+	window fyne.Window,
+	dep RuntimeDependencies,
+	nav nodeNavigation,
+	nodeID string,
+	position fyne.Position,
+	onMap bool,
+) {
 	if window == nil {
 		return
 	}
@@ -78,7 +94,7 @@ func showNodeContextMenu(
 
 		return
 	}
-	menu := newNodeContextMenu(node, currentLocalNodeID(dep), func(targetID string, action NodeAction) {
+	menu := newNodeContextMenu(node, currentLocalNodeID(dep), onMap, func(targetID string, action NodeAction) {
 		dispatchNodeAction(window, dep, nav, targetID, action)
 	})
 	showPopupMenu(window.Canvas(), menu, chatAnchor{Position: position}, nil)
@@ -100,6 +116,8 @@ func nodeActionMenuLabel(action NodeAction) string {
 		return "Node info"
 	case NodeActionSettings:
 		return "Node settings"
+	case NodeActionShowOnMap:
+		return "Show on map"
 	default:
 		return string(action)
 	}

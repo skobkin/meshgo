@@ -62,6 +62,10 @@ func newMapControls(t *mapTabWidget) *mapControls {
 	return c
 }
 
+func (c *mapControls) buttons() []*chatButton {
+	return []*chatButton{c.zoomIn, c.zoomOut, c.recentre}
+}
+
 // layoutColumn stacks the objects with a gap, each at its smallest height.
 type layoutColumn struct{ gap float32 }
 
@@ -135,6 +139,7 @@ func (r *mapChipRenderer) Layout(size fyne.Size) {
 
 func (r *mapChipRenderer) Refresh() {
 	th := r.chip.Theme()
+	r.text.Text = r.chip.text
 	r.face.FillColor, r.text.Color = mapOverlayColors(th)
 	r.face.CornerRadius = mapOverlayRadius
 	r.text.TextSize = th.Size(theme.SizeNameText)
@@ -145,6 +150,18 @@ func (r *mapChipRenderer) Refresh() {
 func (r *mapChipRenderer) Objects() []fyne.CanvasObject { return []fyne.CanvasObject{r.face, r.text} }
 
 func (r *mapChipRenderer) Destroy() {}
+
+// setText changes the note, and keeps it in the middle of the given size.
+func (c *mapChip) setText(text string, within fyne.Size) {
+	if c.text == text {
+		return
+	}
+	c.text = text
+	c.Refresh()
+	size := c.MinSize()
+	c.Resize(size)
+	c.Move(fyne.NewPos((within.Width-size.Width)/2, (within.Height-size.Height)/2))
+}
 
 // mapScaleLength is the longest 1, 2 or 5 times a power of ten which fits.
 func mapScaleLength(metersPerPixel float64) float64 {

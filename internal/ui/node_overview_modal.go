@@ -58,7 +58,9 @@ func showNodeOverviewModal(
 		Bus:         dep.Data.Bus,
 		NodeID:      func() string { return nodeID },
 		LocalNodeID: func() string { return currentLocalNodeID(dep) },
-		Allowed:     func(id string, action NodeAction) bool { return nodeActionAvailable(dep, id, action) },
+		Allowed: func(id string, action NodeAction) bool {
+			return nodeNavActionAvailable(dep, nav, id, action)
+		},
 		Dispatch: func(id string, action NodeAction) {
 			dispatchNodeAction(window, dep, nav, id, action)
 		},

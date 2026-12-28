@@ -371,7 +371,7 @@ func TestChatMessageActions(t *testing.T) {
 	)
 	in.NodeKnown = func(string) bool { return false }
 	data := buildChatMessageData(in)
-	if want := (chatMessageActions{CopyText: true, Details: true, React: true, Reply: true}); data[0].Actions != want {
+	if want := (chatMessageActions{CopyText: true, Details: true, React: true, Reply: true, ShowOnMap: true}); data[0].Actions != want {
 		t.Fatalf("unexpected actions: %+v", data[0].Actions)
 	}
 	if want := (chatMessageActions{CopyText: true, Details: true}); data[1].Actions != want {
