@@ -85,7 +85,7 @@ func TestChannelSync_ChannelsReturnAfterANumberChangeByAnotherClient(t *testing.
 		PayloadVariant: &generated.AdminMessage_SetConfig{SetConfig: loraConfigOf(&generated.Config_LoRaConfig{
 			UsePreset: true, ModemPreset: generated.Config_LoRaConfig_MEDIUM_FAST,
 		})},
-	}); err != nil {
+	}, ""); err != nil {
 		t.Fatalf("send: %v", err)
 	}
 

@@ -327,7 +327,7 @@ func TestServiceIsNotReadyAfterASetChannelWhichWaitedForASync(t *testing.T) {
 
 		done := make(chan error, 1)
 		go func() {
-			_, err := run.svc.SendAdmin(1, 0, false, setChannelMessage())
+			_, err := run.svc.SendAdmin(1, 0, false, setChannelMessage(), "")
 			done <- err
 		}()
 		synctest.Wait()
@@ -510,7 +510,7 @@ func TestServiceHoldsNoStatusLockWhileASubscriberIsSlow(t *testing.T) {
 		},
 		{name: "set channel", want: awaitConfig, change: func(t *testing.T, _ *fakeNode, run *syncRun) {
 			go func() {
-				if _, err := run.svc.SendAdmin(1, 0, false, setChannelMessage()); err != nil {
+				if _, err := run.svc.SendAdmin(1, 0, false, setChannelMessage(), ""); err != nil {
 					t.Errorf("set channel: %v", err)
 				}
 			}()

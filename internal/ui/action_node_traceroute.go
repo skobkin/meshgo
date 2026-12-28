@@ -34,7 +34,10 @@ func handleNodeTracerouteAction(
 		return
 	}
 
-	initial, err := dep.Actions.Traceroute.StartTraceroute(context.Background(), app.TracerouteTarget{NodeID: node.NodeID})
+	initial, err := dep.Actions.Traceroute.StartTraceroute(context.Background(), app.TracerouteTarget{
+		NodeID:      node.NodeID,
+		LocalNodeID: currentLocalNodeID(dep),
+	})
 	if err != nil {
 		var cooldownErr *app.TracerouteCooldownError
 		if errors.As(err, &cooldownErr) {

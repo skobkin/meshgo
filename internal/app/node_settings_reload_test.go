@@ -30,7 +30,7 @@ func (s *reloadingSender) RequestFullConfig() {
 	s.writesAtReload = s.setChannels
 }
 
-func (s *reloadingSender) SendAdmin(to, _ uint32, _ bool, payload *generated.AdminMessage) (string, error) {
+func (s *reloadingSender) SendAdmin(to, _ uint32, _ bool, payload *generated.AdminMessage, _ string) (string, error) {
 	s.packetID++
 	if payload.GetSetChannel() != nil {
 		s.setChannels++

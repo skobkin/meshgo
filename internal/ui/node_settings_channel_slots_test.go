@@ -62,7 +62,7 @@ func newChannelSlotsNode(t *testing.T, f *capabilitiesFixture, layout map[int]st
 	return n
 }
 
-func (n *channelSlotsNode) SendAdmin(to, _ uint32, _ bool, payload *generated.AdminMessage) (string, error) {
+func (n *channelSlotsNode) SendAdmin(to, _ uint32, _ bool, payload *generated.AdminMessage, _ string) (string, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.lastID++

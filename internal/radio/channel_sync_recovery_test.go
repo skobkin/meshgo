@@ -30,7 +30,7 @@ func (n *fakeNode) acknowledge(id string) {
 
 func setChannel(t *testing.T, run *syncRun) string {
 	t.Helper()
-	id, err := run.svc.SendAdmin(1, 0, false, setChannelMessage())
+	id, err := run.svc.SendAdmin(1, 0, false, setChannelMessage(), "")
 	if err != nil {
 		t.Fatalf("set channel: %v", err)
 	}
@@ -277,7 +277,7 @@ func TestServiceDropsAListWhichChangesWhileItWaitsToBeSynced(t *testing.T) {
 		synctest.Wait()
 		done := make(chan error, 1)
 		go func() {
-			_, err := run.svc.SendAdmin(1, 0, false, setChannelMessage())
+			_, err := run.svc.SendAdmin(1, 0, false, setChannelMessage(), "")
 			done <- err
 		}()
 		synctest.Wait()

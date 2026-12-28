@@ -19,7 +19,7 @@ type stubAdminSender struct {
 	send func(to uint32, channel uint32, wantResponse bool, payload *generated.AdminMessage) (string, error)
 }
 
-func (s stubAdminSender) SendAdmin(to uint32, channel uint32, wantResponse bool, payload *generated.AdminMessage) (string, error) {
+func (s stubAdminSender) SendAdmin(to uint32, channel uint32, wantResponse bool, payload *generated.AdminMessage, _ string) (string, error) {
 	return s.send(to, channel, wantResponse, payload)
 }
 

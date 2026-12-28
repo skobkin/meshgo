@@ -15,8 +15,8 @@ import (
 )
 
 type nodeOverviewRadioSender interface {
-	SendNodeInfoRequest(to uint32, channel uint32, requester *generated.User) (string, error)
-	SendTelemetryRequest(to uint32, channel uint32, kind radio.TelemetryRequestKind) (string, error)
+	SendNodeInfoRequest(to uint32, channel uint32, requester *generated.User, localNodeID string) (string, error)
+	SendTelemetryRequest(to uint32, channel uint32, kind radio.TelemetryRequestKind, localNodeID string) (string, error)
 }
 
 // NodeOverviewService provides request and history actions used by node overview UI.
@@ -72,8 +72,8 @@ func (s *NodeOverviewService) RequestUserInfo(ctx context.Context, targetNodeID 
 	}
 	channel := s.resolveTargetNodeChannel(strings.TrimSpace(targetNodeID))
 	requesterUser := nodeOverviewRequesterUser(requester)
-	if _, err := s.radio.SendNodeInfoRequest(targetNodeNum, channel, requesterUser); err != nil {
-		return err
+	if _, err := s.radio.SendNodeInfoRequest(targetNodeNum, channel, requesterUser, requesterID); err != nil {
+		return nodeRequestError(err)
 	}
 	s.logger.Info(
 		"requested remote user info",
@@ -86,7 +86,13 @@ func (s *NodeOverviewService) RequestUserInfo(ctx context.Context, targetNodeID 
 	return nil
 }
 
-func (s *NodeOverviewService) RequestTelemetry(ctx context.Context, targetNodeID string, kind radio.TelemetryRequestKind) error {
+// RequestTelemetry sends the request only through the node with localNodeID.
+func (s *NodeOverviewService) RequestTelemetry(
+	ctx context.Context,
+	targetNodeID string,
+	localNodeID string,
+	kind radio.TelemetryRequestKind,
+) error {
 	_ = ctx
 	if s == nil || s.radio == nil {
 		return fmt.Errorf("node overview service is not initialized")
@@ -98,9 +104,13 @@ func (s *NodeOverviewService) RequestTelemetry(ctx context.Context, targetNodeID
 	if err != nil {
 		return err
 	}
+	localNodeID = strings.TrimSpace(localNodeID)
+	if localNodeID == "" {
+		return nodeRequestError(radio.ErrNodeUnknown)
+	}
 	channel := s.resolveTargetNodeChannel(strings.TrimSpace(targetNodeID))
-	if _, err := s.radio.SendTelemetryRequest(targetNodeNum, channel, kind); err != nil {
-		return err
+	if _, err := s.radio.SendTelemetryRequest(targetNodeNum, channel, kind, localNodeID); err != nil {
+		return nodeRequestError(err)
 	}
 	s.logger.Info(
 		"requested remote telemetry",

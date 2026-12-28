@@ -604,6 +604,11 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 	if decoded.NodeData {
 		s.activity.Signal(busmsg.ActivityNodeData)
 	}
+	// Before the node is identified by a new number, so that a request which
+	// still has the old one is never refused in between.
+	if decoded.LocalNode != nil {
+		decoded.LocalNode.PreviousNum = s.nodeNumbers.note(decoded.LocalNode.NodeNum)
+	}
 	if start := decoded.DownloadStart; start != nil && start.NodeID != "" {
 		s.node.identify(start.NodeID)
 	}
@@ -638,9 +643,6 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 			s.retrySync(ctx)
 		}
 		decoded.TextMessage.ChatRevision = s.channels.revision.Load()
-	}
-	if decoded.LocalNode != nil {
-		decoded.LocalNode.PreviousNum = s.nodeNumbers.note(decoded.LocalNode.NodeNum)
 	}
 	if setup := decoded.MQTTProxySetup; setup != nil {
 		// Exact, as only this goroutine replaces the link.
@@ -889,11 +891,24 @@ func (s *Service) sendWantConfig(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) SendAdmin(to uint32, channel uint32, wantResponse bool, payload *generated.AdminMessage) (string, error) {
+// SendAdmin writes an admin message. Like the other requests below, it goes out
+// only through the node with localNodeID, unless that is empty.
+func (s *Service) SendAdmin(
+	to uint32,
+	channel uint32,
+	wantResponse bool,
+	payload *generated.AdminMessage,
+	localNodeID string,
+) (string, error) {
 	if payload == nil {
 		return "", fmt.Errorf("admin payload is required")
 	}
 	ticket := s.ticket()
+	// The ticket ties the write to one connection, so the node can't be another
+	// one by then. This comes before the channels are made unknown.
+	if err := s.checkRequestNode(localNodeID); err != nil {
+		return "", fmt.Errorf("send admin frame: %w", err)
+	}
 	encoded, err := s.codec.EncodeAdmin(to, channel, wantResponse, payload)
 	if err != nil {
 		return "", fmt.Errorf("encode admin payload: %w", err)
@@ -943,8 +958,11 @@ func (s *Service) invalidateChannels(ctx context.Context, ticket linkTicket, wri
 	return nil
 }
 
-func (s *Service) SendTraceroute(to uint32, channel uint32) (string, error) {
+func (s *Service) SendTraceroute(to uint32, channel uint32, localNodeID string) (string, error) {
 	ticket := s.ticket()
+	if err := s.checkRequestNode(localNodeID); err != nil {
+		return "", fmt.Errorf("send traceroute frame: %w", err)
+	}
 	encoded, err := s.codec.EncodeTraceroute(to, channel)
 	if err != nil {
 		return "", fmt.Errorf("encode traceroute packet: %w", err)
@@ -960,8 +978,11 @@ func (s *Service) SendTraceroute(to uint32, channel uint32) (string, error) {
 	return encoded.DeviceMessageID, nil
 }
 
-func (s *Service) SendNodeInfoRequest(to uint32, channel uint32, requester *generated.User) (string, error) {
+func (s *Service) SendNodeInfoRequest(to uint32, channel uint32, requester *generated.User, localNodeID string) (string, error) {
 	ticket := s.ticket()
+	if err := s.checkRequestNode(localNodeID); err != nil {
+		return "", fmt.Errorf("send node info request frame: %w", err)
+	}
 	encoded, err := s.codec.EncodeNodeInfoRequest(to, channel, requester)
 	if err != nil {
 		return "", fmt.Errorf("encode node info request: %w", err)
@@ -977,8 +998,11 @@ func (s *Service) SendNodeInfoRequest(to uint32, channel uint32, requester *gene
 	return encoded.DeviceMessageID, nil
 }
 
-func (s *Service) SendTelemetryRequest(to uint32, channel uint32, kind TelemetryRequestKind) (string, error) {
+func (s *Service) SendTelemetryRequest(to uint32, channel uint32, kind TelemetryRequestKind, localNodeID string) (string, error) {
 	ticket := s.ticket()
+	if err := s.checkRequestNode(localNodeID); err != nil {
+		return "", fmt.Errorf("send telemetry request frame: %w", err)
+	}
 	encoded, err := s.codec.EncodeTelemetryRequest(to, channel, kind)
 	if err != nil {
 		return "", fmt.Errorf("encode telemetry request: %w", err)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/domain"
+	"github.com/skobkin/meshgo/internal/radio"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
 
@@ -25,10 +26,12 @@ const (
 // TracerouteTarget identifies which node should be traced.
 type TracerouteTarget struct {
 	NodeID string
+	// LocalNodeID is the connected node which the trace starts from.
+	LocalNodeID string
 }
 
 type tracerouteSender interface {
-	SendTraceroute(to uint32, channel uint32) (string, error)
+	SendTraceroute(to uint32, channel uint32, localNodeID string) (string, error)
 }
 
 // TracerouteCooldownError is returned when a new request is blocked by cooldown.
@@ -156,6 +159,11 @@ func (s *TracerouteService) StartTraceroute(ctx context.Context, target Tracerou
 		return busmsg.TracerouteUpdate{}, fmt.Errorf("device is not connected")
 	}
 
+	localNodeID := strings.TrimSpace(target.LocalNodeID)
+	if localNodeID == "" {
+		return busmsg.TracerouteUpdate{}, nodeRequestError(radio.ErrNodeUnknown)
+	}
+
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
 
@@ -170,9 +178,9 @@ func (s *TracerouteService) StartTraceroute(ctx context.Context, target Tracerou
 	}
 	normalizedNodeID := formatNodeID(nodeNum)
 	channel := s.resolveNodeChannel(normalizedNodeID)
-	packetIDRaw, err := s.radio.SendTraceroute(nodeNum, channel)
+	packetIDRaw, err := s.radio.SendTraceroute(nodeNum, channel, localNodeID)
 	if err != nil {
-		return busmsg.TracerouteUpdate{}, err
+		return busmsg.TracerouteUpdate{}, nodeRequestError(err)
 	}
 	requestID, err := parsePacketID(packetIDRaw)
 	if err != nil {

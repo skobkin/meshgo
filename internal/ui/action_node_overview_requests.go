@@ -52,9 +52,11 @@ func handleNodeRequestTelemetryAction(dep RuntimeDependencies, node domain.Node,
 	if nodeID == "" {
 		return
 	}
+	// The node at the time of the click, which may be another one once the request is sent.
+	localNodeID := currentLocalNodeID(dep)
 
 	go func() {
-		err := dep.Actions.NodeOverview.RequestTelemetry(context.Background(), nodeID, kind)
+		err := dep.Actions.NodeOverview.RequestTelemetry(context.Background(), nodeID, localNodeID, kind)
 		fyne.Do(func() {
 			if err != nil {
 				showErrorModal(dep, err)

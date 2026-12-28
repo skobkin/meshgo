@@ -874,7 +874,7 @@ func TestRetryNowAroundConnect(t *testing.T) {
 func sendAdmin(svc *Service, message *generated.AdminMessage) <-chan error {
 	done := make(chan error, 1)
 	go func() {
-		_, err := svc.SendAdmin(1, 0, false, message)
+		_, err := svc.SendAdmin(1, 0, false, message, "")
 		done <- err
 	}()
 
@@ -1041,7 +1041,7 @@ func TestNothingIsWrittenAfterDisconnect(t *testing.T) {
 		// The connection is still open here.
 		expectNotConnected(t, <-sendAdmin(run.svc, setChannelMessage()))
 		expectNotConnected(t, (<-run.svc.SendText("dm:!abcd0001", "hi", TextSendOptions{})).Err)
-		_, err := run.svc.SendTraceroute(2, 0)
+		_, err := run.svc.SendTraceroute(2, 0, "")
 		expectNotConnected(t, err)
 		expectNotConnected(t, run.svc.SendMQTTProxy(t.Context(), old, proxyMessage("msh/demo", 1)))
 		node.expectWritten(t)
@@ -1094,7 +1094,7 @@ func TestConcurrentDisconnectAndConnect(t *testing.T) {
 					case 2:
 						run.svc.RetryNow()
 					case 3:
-						_, _ = run.svc.SendAdmin(1, 0, false, rebootMessage())
+						_, _ = run.svc.SendAdmin(1, 0, false, rebootMessage(), "")
 					case 4:
 						<-run.svc.SendText("dm:!abcd0001", "hi", TextSendOptions{})
 					case 5:

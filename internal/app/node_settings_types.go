@@ -7,6 +7,9 @@ import generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 type NodeSettingsTarget struct {
 	NodeID  string
 	IsLocal bool
+	// LocalNodeID is the connected node through which a remote one is reached.
+	// For a local target NodeID tells that.
+	LocalNodeID string
 }
 
 // NodeUserSettings contains editable owner/user settings.

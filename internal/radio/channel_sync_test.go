@@ -368,7 +368,7 @@ func TestServiceTreatsSlotsAsUnknownAfterSetChannel(t *testing.T) {
 		run := startSynced(t, node, hook)
 		synctest.Wait()
 
-		if _, err := run.svc.SendAdmin(1, 0, false, setChannelMessage()); err != nil {
+		if _, err := run.svc.SendAdmin(1, 0, false, setChannelMessage(), ""); err != nil {
 			t.Fatalf("set channel: %v", err)
 		}
 		expectSend(t, run, "channel:0", 0, ErrChannelsUnknown)
@@ -400,7 +400,7 @@ func TestServiceIgnoresALateProbeAnswerAfterAChannelChange(t *testing.T) {
 			t.Fatalf("requests: %+v", requests)
 		}
 
-		if _, err := run.svc.SendAdmin(1, 0, false, setChannelMessage()); err != nil {
+		if _, err := run.svc.SendAdmin(1, 0, false, setChannelMessage(), ""); err != nil {
 			t.Fatalf("set channel: %v", err)
 		}
 		run.svc.RequestFullConfig()
@@ -434,7 +434,7 @@ func TestServiceIgnoresADownloadRequestedBeforeAChannelChange(t *testing.T) {
 		run := startSynced(t, node, hook)
 		synctest.Wait()
 
-		if _, err := run.svc.SendAdmin(1, 0, false, setChannelMessage()); err != nil {
+		if _, err := run.svc.SendAdmin(1, 0, false, setChannelMessage(), ""); err != nil {
 			t.Fatalf("set channel: %v", err)
 		}
 		downloadAB(node, node.sent()[0].id)
@@ -461,7 +461,7 @@ func TestServiceWritesNoRequestBeforeThePendingSetChannel(t *testing.T) {
 
 		done := make(chan error)
 		go func() {
-			_, err := run.svc.SendAdmin(1, 0, false, setChannelMessage())
+			_, err := run.svc.SendAdmin(1, 0, false, setChannelMessage(), "")
 			done <- err
 		}()
 		synctest.Wait()

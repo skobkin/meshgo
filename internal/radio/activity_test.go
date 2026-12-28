@@ -267,12 +267,12 @@ func TestServiceSignalsDataWrittenToTheNode(t *testing.T) {
 		"admin": func(_ *testing.T, svc *Service) error {
 			_, err := svc.SendAdmin(1, 0, false, &generated.AdminMessage{
 				PayloadVariant: &generated.AdminMessage_GetConfigRequest{},
-			})
+			}, "")
 
 			return err
 		},
 		"traceroute": func(_ *testing.T, svc *Service) error {
-			_, err := svc.SendTraceroute(2, 0)
+			_, err := svc.SendTraceroute(2, 0, "")
 
 			return err
 		},
@@ -316,7 +316,7 @@ func TestServiceSignalsNothingForWritesWhichAreNotData(t *testing.T) {
 		node.mu.Lock()
 		node.packetErr = failure
 		node.mu.Unlock()
-		if _, err := run.svc.SendTraceroute(2, 0); !errors.Is(err, failure) {
+		if _, err := run.svc.SendTraceroute(2, 0, ""); !errors.Is(err, failure) {
 			t.Fatalf("got %v", err)
 		}
 		run.expect(t)
@@ -325,7 +325,7 @@ func TestServiceSignalsNothingForWritesWhichAreNotData(t *testing.T) {
 		node.packetErr = nil
 		node.mu.Unlock()
 		run.svc.Disconnect()
-		if _, err := run.svc.SendTraceroute(2, 0); !errors.Is(err, ErrNotConnected) {
+		if _, err := run.svc.SendTraceroute(2, 0, ""); !errors.Is(err, ErrNotConnected) {
 			t.Fatalf("got %v", err)
 		}
 		run.expect(t)
@@ -337,7 +337,7 @@ func TestServiceWhichWasNotStartedSignalsNothing(t *testing.T) {
 		messageBus := bus.New(slog.New(slog.DiscardHandler))
 		events := messageBus.Subscribe(bus.TopicPacketActivity)
 		svc := NewService(slog.New(slog.DiscardHandler), messageBus, newFakeNode(), newTestCodec(t))
-		if _, err := svc.SendTraceroute(2, 0); err != nil {
+		if _, err := svc.SendTraceroute(2, 0, ""); err != nil {
 			t.Fatalf("send: %v", err)
 		}
 		time.Sleep(time.Second)

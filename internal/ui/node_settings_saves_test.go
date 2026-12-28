@@ -21,7 +21,7 @@ type warningNode struct {
 	lastID uint32
 }
 
-func (n *warningNode) SendAdmin(_, _ uint32, _ bool, payload *generated.AdminMessage) (string, error) {
+func (n *warningNode) SendAdmin(_, _ uint32, _ bool, payload *generated.AdminMessage, _ string) (string, error) {
 	n.lastID++
 	id := strconv.FormatUint(uint64(n.lastID), 10)
 	if _, read := payload.GetPayloadVariant().(*generated.AdminMessage_GetOwnerRequest); read {

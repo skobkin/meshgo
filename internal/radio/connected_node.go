@@ -3,6 +3,8 @@ package radio
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"sync/atomic"
 
 	"github.com/skobkin/meshgo/internal/domain"
@@ -50,8 +52,41 @@ func (n *connectedNode) forget(ctx context.Context) {
 	n.id.Store(nil)
 }
 
-// check tells why a message for the node want can't be sent. The caller holds
-// the lock.
+// checkRequestNode tells why a request for the node want can't be sent. A number
+// which the node has had before on this connection is as good as its current one,
+// as firmware 2.8 changes it while it is being configured. An empty want isn't
+// checked.
+func (s *Service) checkRequestNode(want string) error {
+	if want == "" {
+		return nil
+	}
+	// Read before the numbers: handleFrame notes a new one before the node is
+	// identified by it.
+	id := s.node.id.Load()
+	if id == nil {
+		return ErrNodeUnknown
+	}
+	if s.currentNodeID(*id) != s.currentNodeID(domain.NormalizeNodeID(want)) {
+		return ErrNodeChanged
+	}
+
+	return nil
+}
+
+// currentNodeID replaces a former number of the connected node in id by its
+// current one.
+func (s *Service) currentNodeID(id string) string {
+	num, err := strconv.ParseUint(strings.TrimPrefix(id, "!"), 16, 32)
+	if err != nil {
+		return id
+	}
+
+	return formatNodeNum(s.nodeNumbers.resolve(uint32(num)))
+}
+
+// check tells why a message for the node want can't be sent. The answer holds
+// until the message is written if the caller has the lock, or a ticket of the
+// connection from before.
 func (n *connectedNode) check(want string) error {
 	switch id := n.id.Load(); {
 	case id == nil:

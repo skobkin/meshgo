@@ -6,6 +6,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/skobkin/meshgo/internal/bus"
 	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
@@ -165,6 +166,217 @@ func TestServiceReconnectsToTheSameNode(t *testing.T) {
 
 		if got := <-run.sendThrough(firstNode, "dm:!00000009"); got.Err != nil {
 			t.Fatalf("send after the reconnect: %v", got.Err)
+		}
+	})
+}
+
+// requests are the four requests which name the node they have to leave through.
+var requests = map[string]func(*Service, string) error{
+	"admin": func(svc *Service, node string) error {
+		_, err := svc.SendAdmin(1, 0, false, rebootMessage(), node)
+
+		return err
+	},
+	"set channel": func(svc *Service, node string) error {
+		_, err := svc.SendAdmin(1, 0, false, setChannelMessage(), node)
+
+		return err
+	},
+	"traceroute": func(svc *Service, node string) error {
+		_, err := svc.SendTraceroute(9, 0, node)
+
+		return err
+	},
+	"node info": func(svc *Service, node string) error {
+		_, err := svc.SendNodeInfoRequest(9, 0, &generated.User{Id: node}, node)
+
+		return err
+	},
+	"telemetry": func(svc *Service, node string) error {
+		_, err := svc.SendTelemetryRequest(9, 0, TelemetryRequestDevice, node)
+
+		return err
+	},
+}
+
+func packetCount(node *fakeNode) int {
+	synctest.Wait()
+	node.mu.Lock()
+	defer node.mu.Unlock()
+
+	return len(node.packets)
+}
+
+func TestServiceSendsRequestsThroughTheExpectedNodeOnly(t *testing.T) {
+	for name, send := range requests {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				node := newFakeNode()
+				node.onWantConfig = downloadAB
+				run := startSynced(t, node, &fakeSync{})
+				synctest.Wait()
+
+				if err := send(run.svc, secondNode); !errors.Is(err, ErrNodeChanged) {
+					t.Fatalf("another node: %v", err)
+				}
+				run.svc.node.drop()
+				if err := send(run.svc, firstNode); !errors.Is(err, ErrNodeUnknown) {
+					t.Fatalf("unknown node: %v", err)
+				}
+				if got := packetCount(node); got != 0 {
+					t.Fatalf("%d packets written", got)
+				}
+				// A refused write of a channel leaves the channels known.
+				if err := run.svc.checkChannel(run.svc.channels.revision.Load()); err != nil {
+					t.Fatalf("channels: %v", err)
+				}
+				run.svc.node.identify(firstNode)
+				for _, expected := range []string{firstNode, ""} {
+					if err := send(run.svc, expected); err != nil {
+						t.Fatalf("send for %q: %v", expected, err)
+					}
+				}
+			})
+		})
+	}
+}
+
+// replacingCodec runs a hook between the ticket of a request and its write.
+type replacingCodec struct {
+	Codec
+	encoding func()
+}
+
+func (c *replacingCodec) EncodeAdmin(to, channel uint32, wantResponse bool, payload *generated.AdminMessage) (EncodedAdmin, error) {
+	c.encoding()
+
+	return c.Codec.EncodeAdmin(to, channel, wantResponse, payload)
+}
+
+func (c *replacingCodec) EncodeTraceroute(to, channel uint32) (EncodedTraceroute, error) {
+	c.encoding()
+
+	return c.Codec.EncodeTraceroute(to, channel)
+}
+
+func (c *replacingCodec) EncodeNodeInfoRequest(to, channel uint32, requester *generated.User) (EncodedNodeInfoRequest, error) {
+	c.encoding()
+
+	return c.Codec.EncodeNodeInfoRequest(to, channel, requester)
+}
+
+func (c *replacingCodec) EncodeTelemetryRequest(to, channel uint32, kind TelemetryRequestKind) (EncodedTelemetryRequest, error) {
+	c.encoding()
+
+	return c.Codec.EncodeTelemetryRequest(to, channel, kind)
+}
+
+func TestServiceRefusesARequestWhoseConnectionIsReplacedBeforeTheWrite(t *testing.T) {
+	for name, send := range requests {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				node := newFakeNode()
+				node.onWantConfig = downloadAB
+				run := startSynced(t, node, &fakeSync{})
+				synctest.Wait()
+				run.svc.codec = &replacingCodec{Codec: run.svc.codec, encoding: func() {
+					node.fail <- errors.New("unplugged")
+					time.Sleep(initialRetryDelay)
+					synctest.Wait()
+				}}
+
+				if err := send(run.svc, firstNode); !errors.Is(err, ErrNotConnected) {
+					t.Fatalf("got %v", err)
+				}
+				if node.connectCount() != 2 {
+					t.Fatalf("connects %d", node.connectCount())
+				}
+				if got := packetCount(node); got != 0 {
+					t.Fatalf("%d packets written", got)
+				}
+			})
+		})
+	}
+}
+
+func TestServiceAcceptsAFormerNumberOfTheNode(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := newFakeNode()
+		node.onWantConfig = downloadAB
+		run := startSynced(t, node, &fakeSync{})
+		synctest.Wait()
+		expect := func(stage string) {
+			t.Helper()
+			if err := run.svc.checkRequestNode(firstNode); err != nil {
+				t.Fatalf("%s: %v", stage, err)
+			}
+		}
+
+		// As handleFrame does it: the number is noted before the node is identified.
+		run.svc.nodeNumbers.note(2)
+		expect("noted")
+		if err := run.svc.checkRequestNode(secondNode); err != nil {
+			t.Fatalf("new number before the node is identified: %v", err)
+		}
+		run.svc.node.identify(secondNode)
+		expect("identified")
+		if err := run.svc.checkRequestNode(secondNode); err != nil {
+			t.Fatalf("new number: %v", err)
+		}
+		if err := run.svc.checkRequestNode("!00000003"); !errors.Is(err, ErrNodeChanged) {
+			t.Fatalf("unrelated number: %v", err)
+		}
+	})
+}
+
+// A request with the old number is good at every moment of the change.
+func TestServiceNotesANewNumberBeforeItIdentifiesTheNode(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// The node sends no channels, so that a MyInfo starts the download anew.
+		node := newFakeNode()
+		run := startSynced(t, node, &fakeSync{})
+		myInfo := func(num, nodes uint32) {
+			node.send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{
+				MyInfo: &generated.MyNodeInfo{MyNodeNum: num, NodedbCount: nodes},
+			}})
+			synctest.Wait()
+		}
+		myInfo(1, 1)
+		// The download status is announced while handleFrame is at work.
+		var checks []error
+		run.svc.bus = &hookBus{MessageBus: run.svc.bus, onTopic: func(topic string) {
+			if topic == bus.TopicDownloadStatus {
+				checks = append(checks, run.svc.checkRequestNode(firstNode))
+			}
+		}}
+
+		myInfo(2, 2)
+
+		if len(checks) == 0 {
+			t.Fatal("nothing was announced")
+		}
+		for _, err := range checks {
+			if err != nil {
+				t.Fatalf("while the frame was handled: %v", err)
+			}
+		}
+	})
+}
+
+// The node tells its new number in a MyInfo alone.
+func TestServiceFollowsANumberChangeForRequests(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := newFakeNode()
+		node.onWantConfig = downloadAB
+		run := startSynced(t, node, &fakeSync{})
+		synctest.Wait()
+		node.send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{MyInfo: &generated.MyNodeInfo{MyNodeNum: 2}}})
+		synctest.Wait()
+
+		for _, expected := range []string{firstNode, secondNode} {
+			if _, err := run.svc.SendTraceroute(9, 0, expected); err != nil {
+				t.Fatalf("%s: %v", expected, err)
+			}
 		}
 	})
 }

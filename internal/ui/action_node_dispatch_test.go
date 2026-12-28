@@ -30,8 +30,8 @@ func (s nodeDispatchSpy) RequestUserInfo(_ context.Context, id string, _ app.Loc
 	return nil
 }
 
-func (s nodeDispatchSpy) RequestTelemetry(_ context.Context, id string, kind radio.TelemetryRequestKind) error {
-	s.calls <- fmt.Sprintf("telemetry %s %v", id, kind)
+func (s nodeDispatchSpy) RequestTelemetry(_ context.Context, id, localNodeID string, kind radio.TelemetryRequestKind) error {
+	s.calls <- fmt.Sprintf("telemetry %s %v via %s", id, kind, localNodeID)
 
 	return nil
 }
@@ -86,7 +86,7 @@ func TestDispatchNodeAction(t *testing.T) {
 	const peerID = "!0000002a"
 
 	telemetry := func(kind radio.TelemetryRequestKind) string {
-		return fmt.Sprintf("telemetry %s %v", peerID, kind)
+		return fmt.Sprintf("telemetry %s %v via !00000001", peerID, kind)
 	}
 	tests := []struct {
 		action NodeAction

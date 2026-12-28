@@ -17,7 +17,7 @@ type stubTracerouteSender struct {
 	send func(to uint32, channel uint32) (string, error)
 }
 
-func (s stubTracerouteSender) SendTraceroute(to uint32, channel uint32) (string, error) {
+func (s stubTracerouteSender) SendTraceroute(to uint32, channel uint32, _ string) (string, error) {
 	return s.send(to, channel)
 }
 
@@ -54,7 +54,7 @@ func TestTracerouteServiceStartTraceroute_EnforcesGlobalCooldown(t *testing.T) {
 		0,
 	)
 
-	first, err := service.StartTraceroute(context.Background(), TracerouteTarget{NodeID: "!0000002a"})
+	first, err := service.StartTraceroute(context.Background(), TracerouteTarget{NodeID: "!0000002a", LocalNodeID: "!00000001"})
 	if err != nil {
 		t.Fatalf("start traceroute: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestTracerouteServiceStartTraceroute_EnforcesGlobalCooldown(t *testing.T) {
 		t.Fatalf("unexpected status: %s", first.Status)
 	}
 
-	_, err = service.StartTraceroute(context.Background(), TracerouteTarget{NodeID: "!0000002b"})
+	_, err = service.StartTraceroute(context.Background(), TracerouteTarget{NodeID: "!0000002b", LocalNodeID: "!00000001"})
 	if err == nil {
 		t.Fatalf("expected cooldown error")
 	}
@@ -104,7 +104,7 @@ func TestTracerouteServiceProgressAndCompletion(t *testing.T) {
 	sub := messageBus.Subscribe(bus.TopicTracerouteUpdate)
 	defer messageBus.Unsubscribe(sub, bus.TopicTracerouteUpdate)
 
-	if _, err := service.StartTraceroute(context.Background(), TracerouteTarget{NodeID: "!0000002a"}); err != nil {
+	if _, err := service.StartTraceroute(context.Background(), TracerouteTarget{NodeID: "!0000002a", LocalNodeID: "!00000001"}); err != nil {
 		t.Fatalf("start traceroute: %v", err)
 	}
 
@@ -168,7 +168,7 @@ func TestTracerouteServiceTimesOutPendingRequest(t *testing.T) {
 	sub := messageBus.Subscribe(bus.TopicTracerouteUpdate)
 	defer messageBus.Unsubscribe(sub, bus.TopicTracerouteUpdate)
 
-	if _, err := service.StartTraceroute(context.Background(), TracerouteTarget{NodeID: "!00000007"}); err != nil {
+	if _, err := service.StartTraceroute(context.Background(), TracerouteTarget{NodeID: "!00000007", LocalNodeID: "!00000001"}); err != nil {
 		t.Fatalf("start traceroute: %v", err)
 	}
 

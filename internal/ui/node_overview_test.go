@@ -652,7 +652,7 @@ func (s *overviewRequestSpy) RequestUserInfo(context.Context, string, app.LocalN
 	return s.err
 }
 
-func (s *overviewRequestSpy) RequestTelemetry(_ context.Context, _ string, kind radio.TelemetryRequestKind) error {
+func (s *overviewRequestSpy) RequestTelemetry(_ context.Context, _, _ string, kind radio.TelemetryRequestKind) error {
 	s.requests <- kind
 
 	return s.err

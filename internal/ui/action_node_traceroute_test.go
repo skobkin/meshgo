@@ -179,6 +179,9 @@ func TestHandleNodeTracerouteAction_SuccessShowsModal(t *testing.T) {
 	if spy.lastTarget.NodeID != node.NodeID {
 		t.Fatalf("unexpected traceroute target node id: %q", spy.lastTarget.NodeID)
 	}
+	if spy.lastTarget.LocalNodeID != "!00000001" {
+		t.Fatalf("unexpected local node id: %q", spy.lastTarget.LocalNodeID)
+	}
 	if modalCalled != 1 {
 		t.Fatalf("expected modal to be shown once, got %d", modalCalled)
 	}

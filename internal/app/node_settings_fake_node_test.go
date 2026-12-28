@@ -12,6 +12,7 @@ import (
 
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/domain"
+	"github.com/skobkin/meshgo/internal/radio"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
@@ -43,6 +44,11 @@ type settingsNode struct {
 	storeWrites bool
 	// onResolve runs after a number has been resolved.
 	onResolve func()
+
+	// replaced is the number of another device which has taken over, and
+	// unidentified is set while a new connection has not told who it leads to.
+	replaced     uint32
+	unidentified bool
 
 	// As the radio service keeps them for one connection.
 	mu      sync.Mutex
@@ -125,7 +131,38 @@ func (n *settingsNode) reconnect() {
 	n.bus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnected})
 }
 
-func (n *settingsNode) SendAdmin(to, _ uint32, _ bool, payload *generated.AdminMessage) (string, error) {
+// check refuses what the radio service would refuse.
+func (n *settingsNode) check(localNodeID string) error {
+	if localNodeID == "" {
+		return nil
+	}
+	num, err := parseNodeID(localNodeID)
+	if err != nil {
+		return err
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.former[num] {
+		num = n.current
+	}
+	connected := n.num
+	if n.replaced != 0 {
+		connected = n.replaced
+	}
+	switch {
+	case n.unidentified:
+		return radio.ErrNodeUnknown
+	case num != connected:
+		return radio.ErrNodeChanged
+	default:
+		return nil
+	}
+}
+
+func (n *settingsNode) SendAdmin(to, _ uint32, _ bool, payload *generated.AdminMessage, localNodeID string) (string, error) {
+	if err := n.check(localNodeID); err != nil {
+		return "", err
+	}
 	n.lastID++
 	sent := sentAdmin{to: to, id: n.lastID, message: proto.Clone(payload).(*generated.AdminMessage)}
 	n.sent = append(n.sent, sent)

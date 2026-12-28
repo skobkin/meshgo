@@ -24,7 +24,7 @@ type nodeOverviewRadioSpy struct {
 	telemetryErr     error
 }
 
-func (s *nodeOverviewRadioSpy) SendNodeInfoRequest(to uint32, channel uint32, requester *generated.User) (string, error) {
+func (s *nodeOverviewRadioSpy) SendNodeInfoRequest(to uint32, channel uint32, requester *generated.User, _ string) (string, error) {
 	s.nodeInfoTo = to
 	s.nodeInfoChannel = channel
 	s.nodeInfoRequester = requester
@@ -35,7 +35,7 @@ func (s *nodeOverviewRadioSpy) SendNodeInfoRequest(to uint32, channel uint32, re
 	return "11", nil
 }
 
-func (s *nodeOverviewRadioSpy) SendTelemetryRequest(to uint32, channel uint32, kind radio.TelemetryRequestKind) (string, error) {
+func (s *nodeOverviewRadioSpy) SendTelemetryRequest(to uint32, channel uint32, kind radio.TelemetryRequestKind, _ string) (string, error) {
 	s.telemetryTo = to
 	s.telemetryChannel = channel
 	s.telemetryKind = kind
@@ -170,7 +170,7 @@ func TestNodeOverviewServiceRequestTelemetry(t *testing.T) {
 		nil,
 	)
 
-	err := service.RequestTelemetry(context.Background(), "!0000002a", radio.TelemetryRequestPower)
+	err := service.RequestTelemetry(context.Background(), "!0000002a", "!00000001", radio.TelemetryRequestPower)
 	if err != nil {
 		t.Fatalf("request telemetry: %v", err)
 	}
@@ -201,7 +201,7 @@ func TestNodeOverviewServiceRequestFailsWhenDisconnected(t *testing.T) {
 	if err := service.RequestUserInfo(context.Background(), "!0000002a", LocalNodeSnapshot{ID: "!00000001"}); err == nil {
 		t.Fatalf("expected connection error for user info request")
 	}
-	if err := service.RequestTelemetry(context.Background(), "!0000002a", radio.TelemetryRequestDevice); err == nil {
+	if err := service.RequestTelemetry(context.Background(), "!0000002a", "!00000001", radio.TelemetryRequestDevice); err == nil {
 		t.Fatalf("expected connection error for telemetry request")
 	}
 }
@@ -221,7 +221,7 @@ func TestNodeOverviewServiceRequestTelemetryPropagatesRadioError(t *testing.T) {
 		nil,
 	)
 
-	err := service.RequestTelemetry(context.Background(), "!0000002a", radio.TelemetryRequestDevice)
+	err := service.RequestTelemetry(context.Background(), "!0000002a", "!00000001", radio.TelemetryRequestDevice)
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("expected telemetry send error, got %v", err)
 	}

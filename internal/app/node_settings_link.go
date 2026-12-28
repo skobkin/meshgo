@@ -110,6 +110,8 @@ type localNodeResolver interface {
 type nodeLink struct {
 	service *NodeSettingsService
 	num     uint32
+	// remoteVia is the connected node on the way to a remote target.
+	remoteVia string
 	// reload asks for the channels once the operation is over.
 	reload bool
 	// lost is why the connection is gone.
@@ -134,6 +136,8 @@ func (s *NodeSettingsService) openLink(ctx context.Context, target NodeSettingsT
 		if resolver, ok := s.radio.(localNodeResolver); ok {
 			link.num = resolver.ResolveLocalNode(nodeNum)
 		}
+	} else {
+		link.remoteVia = target.LocalNodeID
 	}
 	if report, ok := ctx.Value(saveReportKey{}).(*SaveReport); ok {
 		link.report = report
@@ -141,6 +145,15 @@ func (s *NodeSettingsService) openLink(ctx context.Context, target NodeSettingsT
 	}
 
 	return link
+}
+
+// localNodeID is the node which the messages of the link have to leave through.
+func (l *nodeLink) localNodeID() string {
+	if l.local != nil {
+		return formatNodeID(l.num)
+	}
+
+	return l.remoteVia
 }
 
 func (l *nodeLink) close() {

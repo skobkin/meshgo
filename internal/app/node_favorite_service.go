@@ -16,7 +16,7 @@ import (
 const nodeFavoriteAdminChannel = 0
 
 type nodeFavoriteRadioSender interface {
-	SendAdmin(to uint32, channel uint32, wantResponse bool, payload *generated.AdminMessage) (string, error)
+	SendAdmin(to uint32, channel uint32, wantResponse bool, payload *generated.AdminMessage, localNodeID string) (string, error)
 }
 
 // NodeFavoriteService toggles Meshtastic node favorites and keeps local state in sync.
@@ -85,8 +85,8 @@ func (s *NodeFavoriteService) SetFavorite(ctx context.Context, targetNodeID stri
 	} else {
 		adminPayload.PayloadVariant = &generated.AdminMessage_RemoveFavoriteNode{RemoveFavoriteNode: targetNodeNum}
 	}
-	if _, err := s.radio.SendAdmin(localNodeNum, nodeFavoriteAdminChannel, false, adminPayload); err != nil {
-		return err
+	if _, err := s.radio.SendAdmin(localNodeNum, nodeFavoriteAdminChannel, false, adminPayload, formatNodeID(localNodeNum)); err != nil {
+		return nodeRequestError(err)
 	}
 
 	s.publishLocalFavoriteUpdate(targetNodeID, favorite)

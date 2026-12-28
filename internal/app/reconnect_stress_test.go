@@ -239,7 +239,7 @@ func TestConnectionUnderRandomRequests(t *testing.T) {
 				sends.Go(func() {
 					_, _ = svc.SendAdmin(1, 0, false, &generated.AdminMessage{
 						PayloadVariant: &generated.AdminMessage_RebootSeconds{RebootSeconds: 1},
-					})
+					}, "")
 				})
 			default:
 				time.Sleep(time.Duration(random.IntN(5)) * time.Millisecond)

@@ -24,7 +24,7 @@ const (
 )
 
 type adminSender interface {
-	SendAdmin(to uint32, channel uint32, wantResponse bool, payload *generated.AdminMessage) (string, error)
+	SendAdmin(to uint32, channel uint32, wantResponse bool, payload *generated.AdminMessage, localNodeID string) (string, error)
 }
 
 // fullConfigRequester is an adminSender which can also ask the node for its data
@@ -299,7 +299,7 @@ func (s *NodeSettingsService) exchange(
 				return event, true, nil
 			}
 		}
-		requestID, err := s.sendAdmin(node.num, wantResponse, message)
+		requestID, err := s.sendAdmin(node, wantResponse, message)
 		if err != nil {
 			return failed(err)
 		}
@@ -404,14 +404,14 @@ func deliveryError(wantResponse bool, reason string) error {
 
 // sendAdmin is a low-level helper that sends one admin message and normalizes the
 // returned packet ID string into uint32 so higher-level wait helpers can correlate events.
-func (s *NodeSettingsService) sendAdmin(to uint32, wantResponse bool, message *generated.AdminMessage) (uint32, error) {
+func (s *NodeSettingsService) sendAdmin(node *nodeLink, wantResponse bool, message *generated.AdminMessage) (uint32, error) {
 	switch message.GetPayloadVariant().(type) {
 	case *generated.AdminMessage_SetFixedPosition, *generated.AdminMessage_RemoveFixedPosition:
 		s.position.Forget()
 	}
-	packetIDRaw, err := s.radio.SendAdmin(to, nodeSettingsChannel, wantResponse, message)
+	packetIDRaw, err := s.radio.SendAdmin(node.num, nodeSettingsChannel, wantResponse, message, node.localNodeID())
 	if err != nil {
-		return 0, err
+		return 0, nodeRequestError(err)
 	}
 	packetID, err := parsePacketID(packetIDRaw)
 	if err != nil {
