@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -382,6 +383,13 @@ func newManagedNodeSettingsPage[T any](
 				mu.Unlock()
 				if saveGate != nil {
 					saveGate.Release(pageID)
+				}
+				// The form stays unsaved, as nobody knows what the node has now.
+				if errors.Is(err, app.ErrSaveUnconfirmed) {
+					controls.SetStatus(withSaveWarnings(nodeSettingsUnconfirmedStatus, report), 0, 1)
+					updateButtons()
+
+					return
 				}
 				if err != nil {
 					controls.SetStatus(withSaveWarnings(fmt.Sprintf("Save failed: %v", err), report), 0, 1)

@@ -380,3 +380,30 @@ func TestServiceFollowsANumberChangeForRequests(t *testing.T) {
 		}
 	})
 }
+
+// The chats show what an error unwraps to in the end.
+func TestServiceMarksAFailedWriteWithoutChangingItsText(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := newFakeNode()
+		node.onWantConfig = downloadAB
+		run := startSynced(t, node, &fakeSync{})
+		synctest.Wait()
+		failure := errors.New("broken pipe")
+		node.mu.Lock()
+		node.packetErr = failure
+		node.mu.Unlock()
+
+		_, err := run.svc.SendAdmin(1, 0, false, rebootMessage(), firstNode)
+		if !errors.Is(err, ErrWriteFailed) || errors.Is(err, ErrWriteInterrupted) {
+			t.Fatalf("admin: %v", err)
+		}
+		got := <-run.sendThrough(firstNode, "dm:!00000009")
+		cause := got.Err
+		for errors.Unwrap(cause) != nil {
+			cause = errors.Unwrap(cause)
+		}
+		if !errors.Is(got.Err, ErrWriteFailed) || !errors.Is(cause, failure) {
+			t.Fatalf("message: %v, cause %v", got.Err, cause)
+		}
+	})
+}

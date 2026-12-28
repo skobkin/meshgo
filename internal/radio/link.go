@@ -20,6 +20,20 @@ var ErrNotConnected = errors.New("The node is not connected, send again once it 
 //nolint:staticcheck // ST1005: the user reads it in the send status.
 var ErrWriteInterrupted = errors.New("The connection ended while it was being sent")
 
+// ErrWriteFailed tells of a write which the transport has failed while the
+// connection seemed to be there. The frame may have reached the node.
+var ErrWriteFailed = errors.New("writing to the node failed")
+
+// failedWrite marks an error as ErrWriteFailed without changing its text or what
+// it unwraps to, which is what the chats show.
+type failedWrite struct{ err error }
+
+func (e failedWrite) Error() string { return e.err.Error() }
+
+func (e failedWrite) Unwrap() error { return e.err }
+
+func (e failedWrite) Is(target error) bool { return target == ErrWriteFailed }
+
 // errManualStop is the cause of a round which the user has ended.
 var errManualStop = errors.New("disconnected by the user")
 
@@ -149,7 +163,7 @@ func (s *Service) writeFrame(ctx context.Context, ticket linkTicket, payload []b
 			return fmt.Errorf("%w: %w", ErrWriteInterrupted, err)
 		}
 
-		return err
+		return failedWrite{err: err}
 	}
 	sent = true
 

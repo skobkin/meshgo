@@ -196,9 +196,17 @@ func updateModuleConfig[S comparable](
 	section func(*generated.ModuleConfig) S,
 	apply func(S),
 ) error {
-	return s.saveRead(ctx, target, action, func(readCtx context.Context, node *nodeLink) (*generated.AdminMessage, error) {
+	read := func(readCtx context.Context, node *nodeLink) (*generated.AdminMessage, error) {
 		return moduleConfigUpdate(readCtx, s, node, action, configType, section, apply)
-	})
+	}
+	switch configType {
+	case generated.AdminMessage_MQTT_CONFIG, generated.AdminMessage_SERIAL_CONFIG:
+		if s != nil && s.sessionCutsBluetooth(target) {
+			return s.saveWithoutSession(ctx, target, action, read)
+		}
+	}
+
+	return s.saveRead(ctx, target, action, read)
 }
 
 // saveRead writes the one message which read makes.

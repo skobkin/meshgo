@@ -38,6 +38,8 @@ type settingsNode struct {
 	canned   string
 	channels []*generated.Channel
 
+	// sendErr may fail a message before the node sees it.
+	sendErr func(*generated.AdminMessage) error
 	// hook may answer a message instead of the node; it reports whether it has.
 	hook func(sentAdmin) bool
 	// storeWrites keeps what is written, to be read back.
@@ -162,6 +164,11 @@ func (n *settingsNode) check(localNodeID string) error {
 func (n *settingsNode) SendAdmin(to, _ uint32, _ bool, payload *generated.AdminMessage, localNodeID string) (string, error) {
 	if err := n.check(localNodeID); err != nil {
 		return "", err
+	}
+	if n.sendErr != nil {
+		if err := n.sendErr(payload); err != nil {
+			return "", err
+		}
 	}
 	n.lastID++
 	sent := sentAdmin{to: to, id: n.lastID, message: proto.Clone(payload).(*generated.AdminMessage)}

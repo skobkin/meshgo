@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -102,6 +103,9 @@ type localNodeResolver interface {
 	// other number as it is.
 	ResolveLocalNode(num uint32) uint32
 }
+
+// errLinkLost ends an operation whose connection is gone.
+var errLinkLost = errors.New("connection changed")
 
 // nodeLink follows the node which one operation talks to. Firmware 2.8 can change
 // its own number while it is being configured, and then it no longer answers to
@@ -230,7 +234,7 @@ func (l *nodeLink) drainConn() error {
 func (l *nodeLink) noteConn(raw any) error {
 	status, ok := raw.(busmsg.ConnectionStatus)
 	if ok && status.State != busmsg.ConnectionStateConnected && l.lost == nil {
-		l.lost = fmt.Errorf("connection changed to %s", status.State)
+		l.lost = fmt.Errorf("%w to %s", errLinkLost, status.State)
 	}
 
 	return l.lost

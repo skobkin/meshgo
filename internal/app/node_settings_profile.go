@@ -307,12 +307,31 @@ func (s *NodeSettingsService) ImportProfile(
 		}
 	}
 
+	// MQTT and Serial settings would cut off the commit on some connections.
+	// leftOut names those of them which the node doesn't have already.
+	var leftOut []NodeProfileSkip
+	cutsBluetooth := s.sessionCutsBluetooth(target)
+	if cutsBluetooth {
+		readLoRa := read
+		read = func(readCtx context.Context, node *nodeLink) error {
+			if readLoRa != nil {
+				if err := readLoRa(readCtx, node); err != nil {
+					return err
+				}
+			}
+			leftOut = s.differingBluetoothCutters(readCtx, node, profile.GetModuleConfig())
+
+			return nil
+		}
+	}
+
 	// started is set once something may have been written.
 	var started bool
 	err := s.editSettings(ctx, target, "install_profile", nodeSettingsProfileImportTimeout, read, func(saveCtx context.Context, node *nodeLink) error {
 		started = true
 		// Not earlier: an import which writes nothing leaves nothing out.
 		ReportSkipped(ctx, profileSkips(profile, capabilities, currentOwner.GetIsLicensed())...)
+		ReportSkipped(ctx, leftOut...)
 		setOwner := func() error {
 			if !writeOwner {
 				return nil
@@ -437,6 +456,9 @@ func (s *NodeSettingsService) ImportProfile(
 		}
 
 		for _, module := range ProfileModules(profile.GetModuleConfig(), capabilities) {
+			if cutsBluetooth && (module.Name == "mqtt" || module.Name == "serial") {
+				continue
+			}
 			if err := s.sendAdminAndWaitStatus(saveCtx, node, "set_module_config."+module.Name, &generated.AdminMessage{
 				PayloadVariant: &generated.AdminMessage_SetModuleConfig{SetModuleConfig: module.Config},
 			}); err != nil {
@@ -515,6 +537,44 @@ func (s *NodeSettingsService) ImportProfile(
 	}
 
 	return nil
+}
+
+// differingBluetoothCutters names the MQTT and Serial settings of a profile
+// which the node doesn't have. A section which can't be read counts as differing.
+func (s *NodeSettingsService) differingBluetoothCutters(
+	ctx context.Context,
+	node *nodeLink,
+	modules *generated.LocalModuleConfig,
+) []NodeProfileSkip {
+	// One limit for both reads, as they use up the time of the import.
+	ctx, cancel := context.WithTimeout(ctx, NodeProfileImportCompareTimeout)
+	defer cancel()
+
+	var out []NodeProfileSkip
+	differs := func(
+		configType generated.AdminMessage_ModuleConfigType,
+		wanted proto.Message,
+		held func(*generated.ModuleConfig) proto.Message,
+	) bool {
+		current, err := s.readModuleConfig(ctx, node, configType, "get_module_config before install_profile")
+		if err != nil {
+			s.logger.Warn("can't compare settings which the import leaves out", "config_type", configType, "error", err)
+
+			return true
+		}
+
+		return !proto.Equal(held(current), wanted)
+	}
+	if wanted := modules.GetMqtt(); wanted != nil && differs(generated.AdminMessage_MQTT_CONFIG, wanted,
+		func(c *generated.ModuleConfig) proto.Message { return c.GetMqtt() }) {
+		out = append(out, NodeProfileSkip{Section: NodeProfileSectionMQTT})
+	}
+	if wanted := modules.GetSerial(); wanted != nil && differs(generated.AdminMessage_SERIAL_CONFIG, wanted,
+		func(c *generated.ModuleConfig) proto.Message { return c.GetSerial() }) {
+		out = append(out, NodeProfileSkip{Section: NodeProfileSectionSerial})
+	}
+
+	return out
 }
 
 // targetCapabilities knows nothing about a node which isn't the connected one.

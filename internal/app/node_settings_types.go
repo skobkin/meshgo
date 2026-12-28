@@ -404,6 +404,10 @@ const (
 	// strings which the node didn't answer for.
 	NodeProfileSectionRingtone
 	NodeProfileSectionCannedMessages
+	// NodeProfileSectionMQTT and NodeProfileSectionSerial are not written where
+	// that would cut off a Bluetooth connection.
+	NodeProfileSectionMQTT
+	NodeProfileSectionSerial
 )
 
 // NodeProfileSkip is a section which an export or import has left out.

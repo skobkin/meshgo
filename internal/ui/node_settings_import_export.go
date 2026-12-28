@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,7 +21,8 @@ const (
 	nodeSettingsProfileFileExt = ".cfg"
 	nodeSettingsProfileTimeout = 45 * time.Second
 	// The import's own limit is for its writes, and it reads before them.
-	nodeSettingsProfileImportDialogTimeout = nodeSettingsProfileTimeout + 20*time.Second
+	nodeSettingsProfileImportDialogTimeout = nodeSettingsProfileTimeout + 20*time.Second +
+		app.NodeProfileImportCompareTimeout
 )
 
 func newNodeImportExportPage(dep RuntimeDependencies) fyne.CanvasObject {
@@ -300,11 +302,17 @@ func importProfileStatus(
 
 	err := service.ImportProfile(ctx, target, profile, options)
 	status := fmt.Sprintf("Imported profile from %s.", fileName)
+	skipped := report.Skipped()
 	if err != nil {
 		status = fmt.Sprintf("Import failed: %v.", err)
+		// Their pages must not be advised now: a save there would go into the
+		// edit session which is left open.
+		skipped = slices.DeleteFunc(skipped, func(item app.NodeProfileSkip) bool {
+			return item.Section == app.NodeProfileSectionMQTT || item.Section == app.NodeProfileSectionSerial
+		})
 	}
 
-	return withSaveWarnings(withSkippedSections(status, report.Skipped()), report), err
+	return withSaveWarnings(withSkippedSections(status, skipped), report), err
 }
 
 func defaultNodeSettingsProfileFilename(dep RuntimeDependencies) string {
@@ -463,6 +471,10 @@ func profileSkipNote(skipped app.NodeProfileSkip) string {
 		return "ringtone (the node doesn't provide it)"
 	case app.NodeProfileSectionCannedMessages:
 		return "canned messages (the node doesn't provide them)"
+	case app.NodeProfileSectionMQTT:
+		return "MQTT settings (this firmware would switch Bluetooth off during the import, set them on the MQTT page)"
+	case app.NodeProfileSectionSerial:
+		return "Serial settings (this firmware would switch Bluetooth off during the import, set them on the Serial page)"
 	case app.NodeProfileSectionLongName:
 		return fmt.Sprintf("the end of the long name (the node keeps %d bytes)", skipped.Limit)
 	default:

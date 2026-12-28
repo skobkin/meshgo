@@ -21,6 +21,10 @@ const (
 	nodeSettingsSaveTimeout = 2 * nodeSettingsOpTimeout
 )
 
+// nodeSettingsUnconfirmedStatus is for a save which app.ErrSaveUnconfirmed ends.
+const nodeSettingsUnconfirmedStatus = "No confirmation from the node. If it restarts, press Reload once it is " +
+	"connected again to check the settings. If it doesn't come back, restart it by hand."
+
 var nodeSettingsTabLogger = slog.With("component", "ui.node_settings_tab")
 
 type nodeSettingsSaveGate struct {
