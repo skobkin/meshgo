@@ -231,7 +231,9 @@ func (d *pairingDialer) Dial(ctx context.Context) (bluetoothLink, error) {
 		// counts for the next one.
 		d.served = requests
 	}
-	if d.backend.classify(err) != bluetoothErrorLostDuringSetup {
+	// ErrPairingBroken is what losses end in, so it keeps them: one more after the
+	// user connects again is enough to ask.
+	if d.backend.classify(err) != bluetoothErrorLostDuringSetup && !errors.Is(err, ErrPairingBroken) {
 		d.losses = 0
 	}
 	if err != nil {

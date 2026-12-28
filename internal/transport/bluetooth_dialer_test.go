@@ -562,6 +562,44 @@ func TestPairingDialerBackgroundLossesPause(t *testing.T) {
 	}
 }
 
+// Losses which have paused reconnecting still count, so one more after the user
+// connects again is enough to be asked about the pairing.
+func TestPairingDialerLossesAfterPause(t *testing.T) {
+	tests := []struct {
+		name string
+		// between are the outcomes of the connections after the pause and before the
+		// loss.
+		between []error
+		asked   bool
+	}{
+		{name: "one more loss", asked: true},
+		{name: "success in between", between: []error{nil}},
+		{name: "another failure in between", between: []error{errFakeOther}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			outcomes := slices.Concat([]error{errFakeLost, errFakeLost}, tc.between, []error{errFakeLost})
+			backend := &fakeBackend{limit: 2, paired: true, openErrs: outcomes}
+			prompter := &fakePrompter{forgetErr: ErrPairingCanceled}
+			dialer := newFakeDialer(backend, prompter)
+			_, _ = dialer.Dial(t.Context())
+			if _, err := dialer.Dial(t.Context()); !errors.Is(err, ErrPairingBroken) {
+				t.Fatalf("not paused: %v", err)
+			}
+
+			dialer.allowPairing()
+			var err error
+			for range len(tc.between) + 1 {
+				_, err = dialer.Dial(t.Context())
+			}
+
+			if asked := prompter.forgets == 1; asked != tc.asked || errors.Is(err, ErrPairingCanceled) != tc.asked {
+				t.Fatalf("asked to forget %d times: %v", prompter.forgets, err)
+			}
+		})
+	}
+}
+
 // A system which doesn't tell the state must not hang the attempt, and says
 // nothing about the pairing.
 func TestPairingDialerStateTimeLimit(t *testing.T) {
