@@ -55,7 +55,3 @@ func sortBluetoothScanDevices(devices []DiscoveredBluetoothDevice) {
 		return devices[i].Address < devices[j].Address
 	})
 }
-
-func normalizeBluetoothAddress(address string) string {
-	return strings.ToUpper(strings.TrimSpace(address))
-}

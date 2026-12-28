@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/skobkin/meshgo/internal/bluetoothutil"
+	"github.com/skobkin/meshgo/internal/transport"
 	"tinygo.org/x/bluetooth"
 )
 
@@ -121,7 +122,7 @@ func scanBluetoothOnce(ctx context.Context, adapter *bluetooth.Adapter, onDevice
 func scanDeviceFromResult(result bluetooth.ScanResult) DiscoveredBluetoothDevice {
 	return DiscoveredBluetoothDevice{
 		Name:                 strings.TrimSpace(result.LocalName()),
-		Address:              normalizeBluetoothAddress(result.Address.String()),
+		Address:              transport.NormalizeBluetoothAddress(result.Address.String()),
 		RSSI:                 int(result.RSSI),
 		HasMeshtasticService: result.HasServiceUUID(bluetoothutil.MeshtasticServiceUUID()),
 	}

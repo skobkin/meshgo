@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -40,12 +41,23 @@ func (l *bluetoothNodeList) add(device DiscoveredBluetoothDevice) {
 	l.devices[device.Address] = device
 }
 
-// sorted returns Meshtastic nodes, or all devices.
-func (l *bluetoothNodeList) sorted(all bool) []DiscoveredBluetoothDevice {
+// sorted returns Meshtastic nodes, or all devices. The connected devices are
+// merged into the list of this call only.
+func (l *bluetoothNodeList) sorted(all bool, connected ...DiscoveredBluetoothDevice) []DiscoveredBluetoothDevice {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	devices := make([]DiscoveredBluetoothDevice, 0, len(l.devices))
-	for _, device := range l.devices {
+	merged := make(map[string]DiscoveredBluetoothDevice, len(l.devices)+len(connected))
+	maps.Copy(merged, l.devices)
+	for _, device := range connected {
+		if heard, ok := merged[device.Address]; ok {
+			device = mergeBluetoothScanDevice(heard, device)
+			// A signal value from before the connection says nothing now.
+			device.RSSI = 0
+		}
+		merged[device.Address] = device
+	}
+	devices := make([]DiscoveredBluetoothDevice, 0, len(merged))
+	for _, device := range merged {
 		if all || device.HasMeshtasticService {
 			devices = append(devices, device)
 		}
@@ -58,9 +70,12 @@ func (l *bluetoothNodeList) sorted(all bool) []DiscoveredBluetoothDevice {
 // bluetoothNodeDialog lets the user choose from nearby nodes while it scans. Use
 // it only on the UI thread.
 type bluetoothNodeDialog struct {
-	scan     func(ctx context.Context, onDevice func(DiscoveredBluetoothDevice)) error
-	runAsync func(func())
-	runOnUI  func(func())
+	scan func(ctx context.Context, onDevice func(DiscoveredBluetoothDevice)) error
+	// connected is the node which MeshGo is connected to, if any. It normally
+	// doesn't advertise, so the scan can't report it. It may be nil.
+	connected func() (DiscoveredBluetoothDevice, bool)
+	runAsync  func(func())
+	runOnUI   func(func())
 
 	found    bluetoothNodeList
 	visible  []DiscoveredBluetoothDevice
@@ -85,11 +100,12 @@ type bluetoothNodeDialog struct {
 func showBluetoothNodeDialog(
 	window fyne.Window,
 	scan func(ctx context.Context, onDevice func(DiscoveredBluetoothDevice)) error,
+	connected func() (DiscoveredBluetoothDevice, bool),
 	runAsync, runOnUI func(func()),
 	onOpenSettings func(),
 	onChoose func(DiscoveredBluetoothDevice),
 ) *bluetoothNodeDialog {
-	d := &bluetoothNodeDialog{scan: scan, runAsync: runAsync, runOnUI: runOnUI}
+	d := &bluetoothNodeDialog{scan: scan, connected: connected, runAsync: runAsync, runOnUI: runOnUI}
 	d.ctx, d.close = context.WithCancel(context.Background()) //nolint:gosec // Called when the dialog closes.
 
 	d.list = widget.NewList(
@@ -138,6 +154,7 @@ func showBluetoothNodeDialog(
 // start scans until the time is over or the dialog is closed.
 func (d *bluetoothNodeDialog) start() {
 	d.showResult(bluetoothNodeScanningStatus, false, false)
+	d.refresh()
 	ctx, cancel := context.WithTimeout(d.ctx, bluetoothNodeScanDuration)
 	d.runAsync(func() {
 		defer cancel()
@@ -190,7 +207,13 @@ func (d *bluetoothNodeDialog) showResult(text string, scanAgain, openSettings bo
 // the order changes.
 func (d *bluetoothNodeDialog) refresh() {
 	previous := d.selectedIndex()
-	d.visible = d.found.sorted(d.showAll.Checked)
+	var connected []DiscoveredBluetoothDevice
+	if d.connected != nil {
+		if device, ok := d.connected(); ok {
+			connected = append(connected, device)
+		}
+	}
+	d.visible = d.found.sorted(d.showAll.Checked, connected...)
 	d.list.Refresh()
 
 	switch index := d.selectedIndex(); {

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/skobkin/meshgo/internal/bluetoothutil"
+	"github.com/skobkin/meshgo/internal/transport"
 	"github.com/skobkin/meshgo/internal/winble"
 )
 
@@ -47,7 +48,7 @@ func scanDeviceFromAdvertisement(advertisement winble.Advertisement) DiscoveredB
 
 	return DiscoveredBluetoothDevice{
 		Name:    strings.TrimSpace(advertisement.Name),
-		Address: normalizeBluetoothAddress(advertisement.Address),
+		Address: transport.NormalizeBluetoothAddress(advertisement.Address),
 		RSSI:    advertisement.RSSI,
 		HasMeshtasticService: slices.ContainsFunc(advertisement.Services, func(uuid string) bool {
 			return strings.EqualFold(uuid, service)

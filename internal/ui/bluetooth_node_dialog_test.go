@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/config"
+	"github.com/skobkin/meshgo/internal/radio/busmsg"
 )
 
 var (
@@ -26,6 +27,8 @@ type fakeBluetoothScan struct {
 	ctx      context.Context
 	result   chan error
 	started  chan struct{}
+	// connected is what the dialog is told about the connected node.
+	connected func() (DiscoveredBluetoothDevice, bool)
 }
 
 func newFakeBluetoothScan() *fakeBluetoothScan {
@@ -45,7 +48,8 @@ func (s *fakeBluetoothScan) scan(ctx context.Context, onDevice func(DiscoveredBl
 
 func (s *fakeBluetoothScan) show(t *testing.T, window fyne.Window, onChoose func(DiscoveredBluetoothDevice)) *bluetoothNodeDialog {
 	t.Helper()
-	d := showBluetoothNodeDialog(window, s.scan, func(fn func()) { go fn() }, func(fn func()) { s.ui <- fn }, func() {}, onChoose)
+	d := showBluetoothNodeDialog(window, s.scan, s.connected,
+		func(fn func()) { go fn() }, func(fn func()) { s.ui <- fn }, func() {}, onChoose)
 	t.Cleanup(d.close)
 	<-s.started
 
@@ -120,6 +124,97 @@ func TestBluetoothNodeDialogFilter(t *testing.T) {
 	d.showAll.SetChecked(false)
 	if _, ok := d.selectedDevice(); ok || !d.choose.Disabled() {
 		t.Fatal("a hidden device is still selected")
+	}
+}
+
+func TestBluetoothNodeDialogListsConnectedNode(t *testing.T) {
+	skipGUIUnderRace(t)
+	scan := newFakeBluetoothScan()
+	connected := true
+	scan.connected = func() (DiscoveredBluetoothDevice, bool) {
+		return DiscoveredBluetoothDevice{Address: farNode.Address, HasMeshtasticService: true}, connected
+	}
+	d := scan.show(t, fynetest.NewTempWindow(t, widget.NewLabel("")), nil)
+	if d.showAll.Checked || len(d.visible) != 1 || d.visible[0].Address != farNode.Address || d.visible[0].RSSI != 0 {
+		t.Fatalf("the connected node is not listed: %+v", d.visible)
+	}
+
+	// An advertisement without the service, as a scan may report it.
+	scan.onDevice(DiscoveredBluetoothDevice{Name: "Far", Address: farNode.Address})
+	d.refresh()
+	if len(d.visible) != 1 || d.visible[0].Name != "Far" || !d.visible[0].HasMeshtasticService {
+		t.Fatalf("not merged with the scan result: %+v", d.visible)
+	}
+
+	connected = false
+	d.refresh()
+	if len(d.visible) != 0 {
+		t.Fatalf("still listed after the connection ended: %+v", d.visible)
+	}
+
+	// A signal value heard earlier is hidden only while connected.
+	scan.onDevice(farNode)
+	connected = true
+	d.refresh()
+	if len(d.visible) != 1 || d.visible[0].RSSI != 0 {
+		t.Fatalf("shows a signal value of a connected node: %+v", d.visible)
+	}
+	connected = false
+	d.refresh()
+	if len(d.visible) != 1 || d.visible[0].RSSI != farNode.RSSI {
+		t.Fatalf("the heard signal value was lost: %+v", d.visible)
+	}
+}
+
+func TestConnectedBluetoothNode(t *testing.T) {
+	cfg := config.Default()
+	cfg.Connection.Transport = config.TransportBluetooth
+	cfg.Connection.BluetoothName = "Near"
+	cfg.Connection.BluetoothAddress = "aa:00:00:00:00:01"
+	connected := busmsg.ConnectionStatus{
+		State: busmsg.ConnectionStateConnected, TransportName: "bluetooth", Target: "Near",
+	}
+	reconnecting, overIP, otherTarget := connected, connected, connected
+	reconnecting.State = busmsg.ConnectionStateReconnecting
+	overIP.TransportName = "ip"
+	otherTarget.Target = "Far"
+	savedIP := cfg
+	savedIP.Connection.Transport = config.TransportIP
+	// The connection accepts it, and a scan reports it with colons.
+	withoutColons := cfg
+	withoutColons.Connection.BluetoothAddress = "aa0000000001"
+
+	tests := []struct {
+		name    string
+		status  busmsg.ConnectionStatus
+		unknown bool
+		cfg     config.AppConfig
+		want    bool
+	}{
+		{name: "connected", status: connected, cfg: cfg, want: true},
+		{name: "address without colons", status: connected, cfg: withoutColons, want: true},
+		{name: "no status yet", status: connected, unknown: true, cfg: cfg},
+		{name: "reconnecting", status: reconnecting, cfg: cfg},
+		{name: "another transport", status: overIP, cfg: cfg},
+		{name: "another node than the saved one", status: otherTarget, cfg: cfg},
+		{name: "another transport saved", status: connected, cfg: savedIP},
+	}
+	for _, test := range tests {
+		dep := RuntimeDependencies{Data: DataDependencies{
+			CurrentConnStatus: func() (busmsg.ConnectionStatus, bool) { return test.status, !test.unknown },
+			CurrentConfig:     func() config.AppConfig { return test.cfg },
+		}}
+		got, ok := connectedBluetoothNode(dep)
+		want := DiscoveredBluetoothDevice{}
+		if test.want {
+			want = DiscoveredBluetoothDevice{Name: "Near", Address: nearNode.Address, HasMeshtasticService: true}
+		}
+		if ok != test.want || got != want {
+			t.Errorf("%s: got %+v %t", test.name, got, ok)
+		}
+	}
+	if _, ok := connectedBluetoothNode(RuntimeDependencies{}); ok {
+		t.Error("a node without a runtime")
 	}
 }
 

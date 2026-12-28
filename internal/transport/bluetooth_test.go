@@ -442,8 +442,8 @@ func TestNormalizeBluetoothAddress(t *testing.T) {
 		"not an address":      "NOT AN ADDRESS",
 		"":                    "",
 	} {
-		if got := normalizeBluetoothAddress(address); got != want {
-			t.Errorf("normalizeBluetoothAddress(%q) = %q, want %q", address, got, want)
+		if got := NormalizeBluetoothAddress(address); got != want {
+			t.Errorf("NormalizeBluetoothAddress(%q) = %q, want %q", address, got, want)
 		}
 	}
 }

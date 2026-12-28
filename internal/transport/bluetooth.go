@@ -91,7 +91,7 @@ type bluetoothAttempt struct {
 // NewBluetoothTransport creates a transport for one node. Without a prompter it
 // can't pair with a node that needs a PIN.
 func NewBluetoothTransport(address, adapterID string, prompter BluetoothPrompter) *BluetoothTransport {
-	address = normalizeBluetoothAddress(address)
+	address = NormalizeBluetoothAddress(address)
 	adapterID = strings.TrimSpace(adapterID)
 
 	return &BluetoothTransport{
@@ -386,9 +386,9 @@ func closeBluetoothLink(link bluetoothLink) error {
 	return link.Close(ctx)
 }
 
-// normalizeBluetoothAddress adds missing colons, which the parser accepts but the
+// NormalizeBluetoothAddress adds missing colons, which the parser accepts but the
 // system doesn't. An invalid address is reported by validateBluetoothAddress.
-func normalizeBluetoothAddress(address string) string {
+func NormalizeBluetoothAddress(address string) string {
 	address = strings.ToUpper(strings.TrimSpace(address))
 	if mac, err := bluetooth.ParseMAC(address); err == nil {
 		return mac.String()

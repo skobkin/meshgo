@@ -12,7 +12,10 @@ import (
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/widget"
 
+	"github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/config"
+	"github.com/skobkin/meshgo/internal/radio/busmsg"
+	"github.com/skobkin/meshgo/internal/transport"
 )
 
 const (
@@ -95,11 +98,13 @@ func newBluetoothSettingsForm(dep RuntimeDependencies, setStatus func(string)) *
 		scan := func(ctx context.Context, onDevice func(DiscoveredBluetoothDevice)) error {
 			return scanner.Scan(ctx, adapterID, onDevice)
 		}
-		showBluetoothNodeDialog(window, scan, runAsync, runOnUI, openSettings, func(device DiscoveredBluetoothDevice) {
-			settingsLogger.Info("Bluetooth node chosen", "address", device.Address, "name", device.Name)
-			f.setNode(device.Name, device.Address)
-			setStatus(chosenNodeText(dep))
-		})
+		connected := func() (DiscoveredBluetoothDevice, bool) { return connectedBluetoothNode(dep) }
+		showBluetoothNodeDialog(window, scan, connected, runAsync, runOnUI, openSettings,
+			func(device DiscoveredBluetoothDevice) {
+				settingsLogger.Info("Bluetooth node chosen", "address", device.Address, "name", device.Name)
+				f.setNode(device.Name, device.Address)
+				setStatus(chosenNodeText(dep))
+			})
 	})
 	buttons := container.NewHBox(chooseButton)
 	details := container.New(layout.NewFormLayout(), widget.NewLabel("Address"), f.address)
@@ -134,6 +139,29 @@ func openBluetoothSettings(dep RuntimeDependencies) error {
 	}
 
 	return err
+}
+
+// connectedBluetoothNode is the node which MeshGo is connected to over Bluetooth,
+// named by the saved settings, which the connection uses.
+func connectedBluetoothNode(dep RuntimeDependencies) (DiscoveredBluetoothDevice, bool) {
+	if dep.Data.CurrentConnStatus == nil || dep.Data.CurrentConfig == nil {
+		return DiscoveredBluetoothDevice{}, false
+	}
+	status, known := dep.Data.CurrentConnStatus()
+	cfg := dep.Data.CurrentConfig().Connection
+	address := transport.NormalizeBluetoothAddress(cfg.BluetoothAddress)
+	// The target differs while a change of the settings is being applied.
+	if !known || status.State != busmsg.ConnectionStateConnected || address == "" ||
+		cfg.Transport != config.TransportBluetooth ||
+		status.TransportName != app.TransportNameFromType(cfg.Transport) || status.Target != app.ConnectionTarget(cfg) {
+		return DiscoveredBluetoothDevice{}, false
+	}
+
+	return DiscoveredBluetoothDevice{
+		Name:                 strings.TrimSpace(cfg.BluetoothName),
+		Address:              address,
+		HasMeshtasticService: true,
+	}, true
 }
 
 // load shows the saved settings.
