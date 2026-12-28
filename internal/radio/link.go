@@ -32,6 +32,10 @@ const (
 	housekeepingFrame
 )
 
+// LinkID names a connection, so that something which has come from it can later
+// be sent to it only. The zero value is no connection.
+type LinkID uint64
+
 // linkTicket ties a frame to the connection which was there when the caller was
 // asked to send it, or to the time between two connections.
 type linkTicket struct {
@@ -74,17 +78,11 @@ func (s *Service) ticket() linkTicket {
 	return linkTicket{number: s.linkNow().number, stops: stops, refused: s.stopped.Load()}
 }
 
-// ticketForNext is like ticket, but between two connections it binds a frame to
-// the next one. After Disconnect there is no next one to wait for.
-func (s *Service) ticketForNext() linkTicket {
-	stops := s.stops.Load()
-	ticket := linkTicket{stops: stops, refused: s.stopped.Load()}
-	if state := s.link.Load(); state != nil {
-		ticket.number = state.number
-		if state.writes == nil {
-			ticket.number++
-		}
-	}
+// ticketFor binds a frame to the given connection, which may be gone by now.
+func (s *Service) ticketFor(link LinkID) linkTicket {
+	ticket := s.ticket()
+	ticket.number = uint64(link)
+	ticket.refused = ticket.refused || link == 0
 
 	return ticket
 }

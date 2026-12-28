@@ -13,9 +13,9 @@ import (
 	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
-// NodeSender hands messages to the connected node.
+// NodeSender hands messages to the node of a connection.
 type NodeSender interface {
-	SendMQTTProxy(ctx context.Context, msg *generated.MqttClientProxyMessage) error
+	SendMQTTProxy(ctx context.Context, link radio.LinkID, msg *generated.MqttClientProxyMessage) error
 }
 
 // dialFunc connects to a broker. onMessage must not block.
@@ -218,12 +218,13 @@ func (s *Service) reconcile() {
 		return
 	}
 	s.root, s.skipped = root, skipped
-	if s.current != nil && s.current.settings.equal(settings) {
+	// A session is of one connection, even if the next one wants the same.
+	if s.current != nil && s.current.link == s.setup.Link && s.current.settings.equal(settings) {
 		return
 	}
 	var next *session
 	onData := func() { s.activity.Signal(busmsg.ActivityBrokerData) }
-	next = newSession(s.logger, settings, s.node, s.dial, onData, func(status busmsg.MQTTProxyStatus) {
+	next = newSession(s.logger, settings, s.setup.Link, s.node, s.dial, onData, func(status busmsg.MQTTProxyStatus) {
 		s.update(func() {
 			// A session which is being stopped has nothing to tell any more.
 			if s.current == next {

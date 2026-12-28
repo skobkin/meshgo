@@ -642,6 +642,10 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 	if decoded.LocalNode != nil {
 		decoded.LocalNode.PreviousNum = s.nodeNumbers.note(decoded.LocalNode.NodeNum)
 	}
+	if setup := decoded.MQTTProxySetup; setup != nil {
+		// Exact, as only this goroutine replaces the link.
+		setup.Link = LinkID(s.linkNow().number)
+	}
 	s.bus.Publish(bus.TopicRadioFrom, decoded)
 	// Before the statuses, so that a save learns of a new number or a warning
 	// no later than of the answer which follows it.

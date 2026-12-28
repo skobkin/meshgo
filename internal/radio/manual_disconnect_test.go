@@ -377,7 +377,7 @@ func TestDisconnect(t *testing.T) {
 				go func() {
 					// It goes on for a second after the disconnect.
 					for range 200 {
-						_ = run.svc.SendMQTTProxy(ctx, proxyMessage("msh/demo", 1))
+						_ = run.svc.SendMQTTProxy(ctx, currentLink(run.svc), proxyMessage("msh/demo", 1))
 						time.Sleep(10 * time.Millisecond)
 					}
 				}()
@@ -1036,32 +1036,37 @@ func TestNothingIsWrittenAfterDisconnect(t *testing.T) {
 		node.closeTime = 5 * time.Second
 		run := startManual(t, node)
 		synctest.Wait()
+		old := currentLink(run.svc)
 		run.svc.Disconnect()
 		// The connection is still open here.
 		expectNotConnected(t, <-sendAdmin(run.svc, setChannelMessage()))
 		expectNotConnected(t, (<-run.svc.SendText("dm:!abcd0001", "hi", TextSendOptions{})).Err)
 		_, err := run.svc.SendTraceroute(2, 0)
 		expectNotConnected(t, err)
-		expectNotConnected(t, run.svc.SendMQTTProxy(t.Context(), proxyMessage("msh/demo", 1)))
+		expectNotConnected(t, run.svc.SendMQTTProxy(t.Context(), old, proxyMessage("msh/demo", 1)))
 		node.expectWritten(t)
 	})
 }
 
-// An MQTT message which comes between two connections waits for the next one,
-// also after an attempt which has failed.
-func TestMQTTMessageWaitsThroughFailedAttempts(t *testing.T) {
+// An MQTT message of a lost connection is not kept for the next one, also not
+// through an attempt which has failed.
+func TestMQTTMessageOfALostConnectionIsNotKept(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		node := newLinkedNode()
 		run := startManual(t, node)
 		synctest.Wait()
+		old := currentLink(run.svc)
 		node.set(func() { node.dialErr = errors.New("refused") })
 		node.Drop()
 		synctest.Wait()
-		done := sendProxy(t.Context(), run.svc)
+		expectNotConnected(t, proxyResult(t, sendProxyTo(t.Context(), run.svc, old)))
 		time.Sleep(time.Minute)
 		node.set(func() { node.dialErr = nil })
 		run.svc.RetryNow()
-		if err := <-done; err != nil {
+		synctest.Wait()
+		expectNotConnected(t, proxyResult(t, sendProxyTo(t.Context(), run.svc, old)))
+		node.expectWritten(t)
+		if err := proxyResult(t, sendProxy(t.Context(), run.svc)); err != nil {
 			t.Fatalf("send: %v", err)
 		}
 		node.expectWritten(t, 2)
@@ -1104,7 +1109,7 @@ func TestConcurrentDisconnectAndConnect(t *testing.T) {
 						run.svc.RequestFullConfig()
 					default:
 						ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
-						_ = run.svc.SendMQTTProxy(ctx, proxyMessage("msh/demo", 1))
+						_ = run.svc.SendMQTTProxy(ctx, currentLink(run.svc), proxyMessage("msh/demo", 1))
 						cancel()
 					}
 					time.Sleep(time.Duration(random.IntN(3)) * time.Millisecond)

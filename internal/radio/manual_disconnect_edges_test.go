@@ -115,6 +115,7 @@ func TestNothingIsWrittenWhileTheOldConnectionCloses(t *testing.T) {
 				node.closeTime = 5 * time.Second
 				run := startManual(t, node)
 				run.expect(t, connecting, connected)
+				old := currentLink(run.svc)
 				run.svc.Disconnect()
 				run.svc.Connect(nil)
 				if wait {
@@ -122,7 +123,7 @@ func TestNothingIsWrittenWhileTheOldConnectionCloses(t *testing.T) {
 				}
 				expectNotConnected(t, <-sendAdmin(run.svc, rebootMessage()))
 				expectNotConnected(t, (<-run.svc.SendText("dm:!abcd0001", "hi", TextSendOptions{})).Err)
-				expectNotConnected(t, run.svc.SendMQTTProxy(t.Context(), proxyMessage("msh/demo", 1)))
+				expectNotConnected(t, run.svc.SendMQTTProxy(t.Context(), old, proxyMessage("msh/demo", 1)))
 				node.expectWritten(t)
 			})
 		})

@@ -136,6 +136,7 @@ func (b *fakeBroker) isClosed(conn *fakeConn) bool {
 }
 
 type sentMessage struct {
+	link    radio.LinkID
 	message *generated.MqttClientProxyMessage
 	at      time.Time
 }
@@ -148,7 +149,7 @@ type fakeSender struct {
 	onSend func(ctx context.Context, message *generated.MqttClientProxyMessage) error
 }
 
-func (f *fakeSender) SendMQTTProxy(ctx context.Context, message *generated.MqttClientProxyMessage) error {
+func (f *fakeSender) SendMQTTProxy(ctx context.Context, link radio.LinkID, message *generated.MqttClientProxyMessage) error {
 	f.mu.Lock()
 	onSend := f.onSend
 	f.mu.Unlock()
@@ -159,7 +160,7 @@ func (f *fakeSender) SendMQTTProxy(ctx context.Context, message *generated.MqttC
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.sent = append(f.sent, sentMessage{message: message, at: time.Now()})
+	f.sent = append(f.sent, sentMessage{link: link, message: message, at: time.Now()})
 
 	return nil
 }
@@ -348,6 +349,31 @@ func TestServiceKeepsTheConnectionWhileTheSetupIsTheSame(t *testing.T) {
 	})
 }
 
+// The next connection may be to another node, also if it wants the same and the
+// end of the last one was not heard of.
+func TestServiceStartsAnewForAnotherLink(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		run := startProxy(t, true)
+		onLink := func(link radio.LinkID) *radio.MQTTProxySetup {
+			setup := asking()
+			setup.Link = link
+
+			return setup
+		}
+		run.connectNode(onLink(1))
+		first := run.conn(1)
+		run.setup(onLink(3))
+		second := run.conn(2)
+		if !run.broker.isClosed(first) {
+			t.Error("the first connection is still open")
+		}
+		second.onMessage(brokerMessage{Topic: "a", Payload: envelope(2, otherNodeID)})
+		if sent := run.node.messages(); len(sent) != 1 || sent[0].link != 3 {
+			t.Fatalf("the node got %+v", sent)
+		}
+	})
+}
+
 func TestServiceReconnectsForAnotherChannel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		run := startProxy(t, true)
@@ -491,6 +517,40 @@ func TestServiceKeepsTheNodesApart(t *testing.T) {
 			t.Errorf("the second node got %+v", sent)
 		}
 	})
+}
+
+func TestSessionWarnsOfWhatTheNodeDoesNotTake(t *testing.T) {
+	tests := map[string]struct {
+		err  error
+		warn bool
+	}{
+		"the connection is gone": {err: fmt.Errorf("wait for the node: %w", radio.ErrNotConnected)},
+		"too large":              {err: radio.ErrMQTTProxyTooLarge},
+		"cut off":                {err: radio.ErrWriteInterrupted, warn: true},
+		"another failure":        {err: errTest, warn: true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var log strings.Builder
+				sender := &fakeSender{onSend: func(context.Context, *generated.MqttClientProxyMessage) error { return tt.err }}
+				session := newSession(slog.New(slog.NewTextHandler(&log, nil)), brokerSettings{}, 1, sender, nil, nil, nil)
+				session.toNode.put(&generated.MqttClientProxyMessage{Topic: "a"})
+				ctx, cancel := context.WithCancel(t.Context())
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					session.feedNode(ctx)
+				}()
+				synctest.Wait()
+				cancel()
+				<-done
+				if got := strings.Contains(log.String(), "level=WARN"); got != tt.warn {
+					t.Fatalf("warned %v, want %v: %s", got, tt.warn, log.String())
+				}
+			})
+		})
+	}
 }
 
 func TestServiceRetriesLessAndLessOften(t *testing.T) {

@@ -277,7 +277,7 @@ func TestServiceSignalsDataWrittenToTheNode(t *testing.T) {
 			return err
 		},
 		"MQTT proxy": func(t *testing.T, svc *Service) error {
-			return svc.SendMQTTProxy(t.Context(), proxyMessage("msh/demo", 1))
+			return svc.SendMQTTProxy(t.Context(), currentLink(svc), proxyMessage("msh/demo", 1))
 		},
 	}
 	for name, send := range sends {

@@ -25,13 +25,15 @@ const (
 	nodeSendInterval = 50 * time.Millisecond
 )
 
-// session serves one node with one set of settings. It has its own queues, so
-// that nothing gets from one node to another.
+// session serves one connection to a node with one set of settings. It has its
+// own queues, so that nothing gets from one node to another.
 type session struct {
 	logger   *slog.Logger
 	settings brokerSettings
-	node     NodeSender
-	dial     dialFunc
+	// link is the connection to the node which the session was made for.
+	link radio.LinkID
+	node NodeSender
+	dial dialFunc
 	// onData is called for a message which the broker has taken from us, and for
 	// one of its own which the node wants. It must not block.
 	onData func()
@@ -43,13 +45,13 @@ type session struct {
 }
 
 func newSession(
-	logger *slog.Logger, settings brokerSettings, node NodeSender, dial dialFunc,
+	logger *slog.Logger, settings brokerSettings, link radio.LinkID, node NodeSender, dial dialFunc,
 	onData func(), report func(busmsg.MQTTProxyStatus),
 ) *session {
 	logger = logger.With("broker", settings.Address)
 
 	return &session{
-		logger: logger, settings: settings, node: node, dial: dial, onData: onData, report: report,
+		logger: logger, settings: settings, link: link, node: node, dial: dial, onData: onData, report: report,
 		toBroker: newQueue[brokerMessage](logger, "to the broker"),
 		toNode:   newQueue[*generated.MqttClientProxyMessage](logger, "to the node"),
 	}
@@ -173,8 +175,10 @@ func (s *session) feedNode(ctx context.Context) {
 		if !ok {
 			return
 		}
-		err := s.node.SendMQTTProxy(ctx, message)
-		if err != nil && ctx.Err() == nil && !errors.Is(err, radio.ErrMQTTProxyTooLarge) {
+		err := s.node.SendMQTTProxy(ctx, s.link, message)
+		// A lost connection is refused before the session is stopped.
+		expected := errors.Is(err, radio.ErrMQTTProxyTooLarge) || errors.Is(err, radio.ErrNotConnected)
+		if err != nil && ctx.Err() == nil && !expected {
 			s.logger.Warn("message from the MQTT broker was not sent to the node", "error", err)
 		}
 		s.logger.Debug("message from the broker", "topic", message.GetTopic(), "size", len(message.GetData()), "sent", err == nil)

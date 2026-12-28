@@ -271,12 +271,35 @@ func startProxyNode(t *testing.T, node *radiotest.Node) *Service {
 	return service
 }
 
-// sendProxy sends a message in the background and returns where its result comes.
+// currentLink is what the setup of the current connection carries.
+func currentLink(service *Service) LinkID { return LinkID(service.linkNow().number) }
+
+// sendProxy sends a message to the current connection in the background and
+// returns where its result comes.
 func sendProxy(ctx context.Context, service *Service) <-chan error {
+	return sendProxyTo(ctx, service, currentLink(service))
+}
+
+func sendProxyTo(ctx context.Context, service *Service, link LinkID) <-chan error {
 	done := make(chan error, 1)
-	go func() { done <- service.SendMQTTProxy(ctx, proxyMessage("t", 1)) }()
+	go func() { done <- service.SendMQTTProxy(ctx, link, proxyMessage("t", 1)) }()
 
 	return done
+}
+
+// proxyResult takes the result of a send which must have ended by now. Waiting
+// for it would go on for ever, as the service's timers keep the time running.
+func proxyResult(t *testing.T, done <-chan error) error {
+	t.Helper()
+	synctest.Wait()
+	select {
+	case err := <-done:
+		return err
+	default:
+		t.Fatal("the send is still waiting")
+
+		return nil
+	}
 }
 
 func expectProxyMessages(t *testing.T, node *radiotest.Node, want int) {
@@ -292,6 +315,7 @@ func TestSendMQTTProxyWaitsForDownload(t *testing.T) {
 		node := radiotest.NewNode("Home")
 		node.Hold()
 		service := startProxyNode(t, node)
+		synctest.Wait()
 
 		done := sendProxy(t.Context(), service)
 		ctx, cancel := context.WithCancel(t.Context())
@@ -310,24 +334,128 @@ func TestSendMQTTProxyWaitsForDownload(t *testing.T) {
 	})
 }
 
-func TestSendMQTTProxyWaitsAfterReconnect(t *testing.T) {
+// A message of a lost connection is refused at any time, while one of the next
+// waits for its download.
+func TestSendMQTTProxyKeepsToItsConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		node := radiotest.NewNode("Home")
 		service := startProxyNode(t, node)
 		synctest.Wait()
+		old := currentLink(service)
 
 		node.Hold()
 		node.Drop()
 		synctest.Wait()
-		done := sendProxy(t.Context(), service)
-		expectProxyMessages(t, node, 0) // between the connections
+		expectNotConnected(t, proxyResult(t, sendProxyTo(t.Context(), service, old))) // between the connections
 		time.Sleep(initialRetryDelay)
-		expectProxyMessages(t, node, 0) // during the download
+		synctest.Wait()
+		next := currentLink(service)
+		if next == old {
+			t.Fatal("the next connection has the same identity")
+		}
+		expectNotConnected(t, proxyResult(t, sendProxyTo(t.Context(), service, old))) // during the download
+		done := sendProxyTo(t.Context(), service, next)
+		expectProxyMessages(t, node, 0)
 		node.Release()
-		if err := <-done; err != nil {
+		if err := proxyResult(t, done); err != nil {
+			t.Fatalf("send: %v", err)
+		}
+		expectNotConnected(t, proxyResult(t, sendProxyTo(t.Context(), service, old))) // after it
+		expectProxyMessages(t, node, 1)
+	})
+}
+
+func TestSendMQTTProxyStopsWaitingWithTheConnection(t *testing.T) {
+	ends := map[string]func(node *radiotest.Node, service *Service){
+		"lost":         func(node *radiotest.Node, _ *Service) { node.Drop() },
+		"disconnected": func(_ *radiotest.Node, service *Service) { service.Disconnect() },
+	}
+	for name, end := range ends {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				node := radiotest.NewNode("Home")
+				node.Hold()
+				service := startProxyNode(t, node)
+				synctest.Wait()
+				done := sendProxy(t.Context(), service)
+				synctest.Wait()
+
+				// No time passes until the result has to be there.
+				end(node, service)
+				expectNotConnected(t, proxyResult(t, done))
+				expectProxyMessages(t, node, 0)
+			})
+		})
+	}
+}
+
+func TestSendMQTTProxyAfterDisconnectAndConnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := radiotest.NewNode("Home")
+		service := startProxyNode(t, node)
+		synctest.Wait()
+		old := currentLink(service)
+
+		service.Disconnect()
+		service.Connect(nil)
+		// Before the loop has ended the old link.
+		expectNotConnected(t, <-sendProxyTo(t.Context(), service, old))
+		synctest.Wait()
+		expectNotConnected(t, <-sendProxyTo(t.Context(), service, old))
+		if err := <-sendProxy(t.Context(), service); err != nil {
 			t.Fatalf("send: %v", err)
 		}
 		expectProxyMessages(t, node, 1)
+	})
+}
+
+func TestSendMQTTProxyWithoutAConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := radiotest.NewNode("Home")
+		service := startProxyNode(t, node)
+		expectNotConnected(t, <-sendProxyTo(t.Context(), service, 0))
+		expectProxyMessages(t, node, 0)
+	})
+}
+
+func TestMQTTProxySetupNamesItsConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := radiotest.NewNode("Home")
+		ctx, cancel := context.WithCancel(t.Context())
+		messageBus := bus.New(slog.New(slog.DiscardHandler))
+		frames := messageBus.Subscribe(bus.TopicRadioFrom)
+		service := NewService(slog.New(slog.DiscardHandler), messageBus, node, newTestCodec(t))
+		service.Start(ctx)
+		defer func() {
+			cancel()
+			synctest.Wait()
+			messageBus.Close()
+		}()
+		nextSetup := func() *MQTTProxySetup {
+			for raw := range frames {
+				if frame, _ := raw.(DecodedFrame); frame.MQTTProxySetup != nil {
+					return frame.MQTTProxySetup
+				}
+			}
+
+			return nil
+		}
+
+		first := nextSetup().Link
+		// A download on the same connection, after a reboot.
+		node.Reboot()
+		if again := nextSetup().Link; again != first {
+			t.Fatalf("after a reboot: got %d, want %d", again, first)
+		}
+		node.Drop()
+		second := nextSetup().Link
+		if second == first {
+			t.Fatalf("both connections are %d", first)
+		}
+		if err := <-sendProxyTo(t.Context(), service, second); err != nil {
+			t.Fatalf("send: %v", err)
+		}
+		expectNotConnected(t, <-sendProxyTo(t.Context(), service, first))
 	})
 }
 

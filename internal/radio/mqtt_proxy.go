@@ -33,6 +33,8 @@ var ErrMQTTProxyTooLarge = errors.New("MQTT message is too large for the node")
 
 // MQTTProxySetup is what the connected node needs from an MQTT proxy.
 type MQTTProxySetup struct {
+	// Link is the connection to the node, which SendMQTTProxy takes.
+	Link    LinkID
 	NodeNum uint32
 	// Config is nil if the node sent none.
 	Config *generated.ModuleConfig_MQTTConfig
@@ -152,20 +154,25 @@ func (g *proxyGate) wait(ctx context.Context) error {
 	}
 }
 
-// SendMQTTProxy hands a message from the broker to the node. It waits until the
-// node takes such messages, or until ctx ends.
-func (s *Service) SendMQTTProxy(ctx context.Context, msg *generated.MqttClientProxyMessage) error {
-	// Before any wait, so that a message can't get to a later connection.
-	ticket := s.ticketForNext()
+// SendMQTTProxy hands a message from the broker to the node of the connection
+// link, which is the one of its MQTTProxySetup. It waits until that node takes
+// such messages, or until ctx or the connection ends. A message never gets to
+// another connection.
+func (s *Service) SendMQTTProxy(ctx context.Context, link LinkID, msg *generated.MqttClientProxyMessage) error {
+	ticket := s.ticketFor(link)
 	payload, err := s.codec.EncodeMQTTProxy(msg)
 	if err != nil {
 		return err
 	}
-	if ticket.refused {
+	// Bound before the check, so that the wait ends with the connection which was
+	// checked.
+	waitCtx, release := s.boundToLink(ctx)
+	defer release()
+	if !s.liveLink(ticket) {
 		return ErrNotConnected
 	}
-	if err := s.proxyGate.wait(ctx); err != nil {
-		return fmt.Errorf("wait for the node: %w", err)
+	if err := s.proxyGate.wait(waitCtx); err != nil {
+		return fmt.Errorf("wait for the node: %w", s.linkError(ticket, err))
 	}
 	writeCtx, cancel := context.WithTimeout(ctx, mqttProxyWriteTimeout)
 	defer cancel()
