@@ -97,6 +97,11 @@ type chatsTab struct {
 	// rows still have.
 	resending map[string]chatSendRequest
 	book      chatNoticeBook
+	drafts    chatDraftBook
+	// swappingDraft is set while a draft is put into or out of the composer.
+	swappingDraft bool
+	// keptDraftShown is when a kept draft took the place of a sent message.
+	keptDraftShown time.Time
 	// attempts counts what was sent or refused.
 	attempts uint64
 
@@ -145,6 +150,8 @@ func newChatsTabState(opts chatsTabOptions) *chatsTab {
 		resending:  make(map[string]chatSendRequest),
 	}
 	t.book.store = opts.Store
+	t.drafts.store = opts.Store
+	t.drafts.resets = opts.Store.Resets()
 	// Without a bus the node store cannot report changes, so nothing is tracked.
 	if opts.Bus != nil {
 		t.nodeNames = newChatNodeNames(opts.NodeName, opts.RelayNames, opts.LocalNodeID)
@@ -272,6 +279,9 @@ func (t *chatsTab) build() *fyne.Container {
 		Prepare: t.prepare,
 		Send:    t.sendCurrent,
 		Changed: func() {
+			if t.swappingDraft {
+				return
+			}
 			t.notices.typed()
 			t.noticesFollowDraft()
 		},
@@ -496,16 +506,24 @@ func (t *chatsTab) deleteChat(chatKey string) {
 		t.clearSelectionOnRefresh = true
 	}
 	if err := t.opts.OnDeleteChat(chatKey); err != nil {
-		if chatKey == t.selectedKey {
-			t.clearSelectionOnRefresh = false
-		}
 		chatsLogger.Warn("delete chat failed", "chat_key", chatKey, "error", err)
 		dialog.ShowError(err, t.opts.Window)
+		// The chat can be gone all the same, if only saving the config failed.
+		if _, exists := t.opts.Store.ChatByKey(chatKey); exists {
+			if chatKey == t.selectedKey {
+				t.clearSelectionOnRefresh = false
+			}
 
-		return
+			return
+		}
 	}
 	// A removed channel keeps its notices otherwise, and could bring them back.
 	t.book.removeChat(chatKey)
+	// The chat may be back before the redraw, which then would keep its draft.
+	t.drafts.removeChat(chatKey)
+	if chatKey == t.selectedKey {
+		t.clearComposer()
+	}
 }
 
 // chatOpen says why a chat is opened.
@@ -529,8 +547,9 @@ func (t *chatsTab) openChat(chatKey string, why chatOpen) {
 // showChat shows a listed chat with its messages. Only a new choice is saved as
 // such: whoever moves the channels moves the saved selection too.
 func (t *chatsTab) showChat(chatKey string, why chatOpen, messages []chatMessageData) {
-	if why != chatOpenKept && chatKey != t.selectedKey {
-		t.replyToDeviceMessageID = ""
+	changed := why != chatOpenKept && chatKey != t.selectedKey
+	if changed {
+		t.leaveChat()
 	}
 	t.selectedKey = chatKey
 	t.keepNoChatOpen = false
@@ -554,6 +573,11 @@ func (t *chatsTab) showChat(chatKey string, why chatOpen, messages []chatMessage
 		t.timeline.Update(messages)
 	} else {
 		t.timeline.Open(messages)
+	}
+	if changed {
+		t.enterChat()
+	} else if why == chatOpenKept {
+		t.adoptMergedDraft()
 	}
 	t.markOpenChatRead()
 	t.drawOpenChat()
@@ -912,6 +936,11 @@ func (t *chatsTab) setSending(inFlight bool) {
 }
 
 func (t *chatsTab) sendCurrent() {
+	if t.notices.now().Sub(t.keptDraftShown) < chatNoticeSettle {
+		chatsLogger.Debug("send ignored: a kept draft has just appeared")
+
+		return
+	}
 	draft := t.composer.Text()
 	prepared := t.prepare(draft)
 	if t.selectedKey == "" {
@@ -959,11 +988,19 @@ func (t *chatsTab) finishSend(sent chatSendRequest, err error) {
 		t.addNotice(sendFailure(sent, err))
 	case message:
 		chatsLogger.Info("chat message sent", "chat_key", sent.chatKey, "bytes", len(sent.body))
-		if t.composer.Text() == sent.draft {
-			t.composer.SetText("")
+		// Another chat's composer is left alone, even if it holds the same text.
+		submitted := own && t.composer.Text() == sent.draft
+		if submitted {
+			// Not SetText, which would leave a selection open for the next text.
+			t.composer.SetDraft("")
 		}
 		if own && t.stillReplyingTo(sent) {
 			t.clearReplyTarget()
+		}
+		if submitted {
+			t.showKeptDraft()
+		} else {
+			t.drafts.sent(sent)
 		}
 	case sent.kind == chatNoticeResend:
 		chatsLogger.Info("chat message resent", "chat_key", sent.chatKey, "resent_message_id", sent.resendID)
@@ -984,6 +1021,7 @@ func (t *chatsTab) finishSend(sent chatSendRequest, err error) {
 func (t *chatsTab) closeChat() {
 	chatsLogger.Debug("closing chat", "chat_key", t.selectedKey)
 	t.keepNoChatOpen = true
+	t.leaveChat()
 	t.selectedKey = ""
 	t.pendingRequestedChatKey = ""
 	t.pendingScrollChatKey = ""
@@ -1034,6 +1072,7 @@ func (t *chatsTab) refreshFromStore() {
 		"chat_count", len(t.chats),
 	)
 	t.pruneResending()
+	t.dropDraftsAfterReset()
 	updated := readShownChats(t.opts.Store, t.chatRevision)
 	updatedChats := updated.Chats
 	openKey := t.selectedKey
@@ -1075,6 +1114,10 @@ func (t *chatsTab) refreshFromStore() {
 		t.savedChatMissing = true
 	}
 	updatedMessages := t.buildMessages(updated.Messages(nextSelectedKey))
+	// While the key, the revision and the messages are still those of the chat.
+	if nextSelectedKey != openKey {
+		t.leaveChat()
+	}
 	unchanged := updated.Revision == t.chatRevision
 	t.shown, t.chatRevision = updated, updated.Revision
 	if unchanged &&
@@ -1101,15 +1144,13 @@ func (t *chatsTab) refreshFromStore() {
 	}
 	t.chats = updatedChats
 	t.book.prune()
+	t.drafts.prune()
 	pruneReadIncomingByChat(t.readUpToByKey, t.chats)
-	if nextSelectedKey != openKey {
-		t.replyToDeviceMessageID = ""
-	}
 	// The open chat is where its history has moved to.
 	t.selectedKey = openKey
 	switch {
 	case nextSelectedKey == "":
-		t.showNoChat(deleted)
+		t.showNoChat()
 	case nextSelectedKey == openKey:
 		t.showChat(openKey, chatOpenKept, updatedMessages)
 	case selfOpened:
@@ -1131,18 +1172,13 @@ func (t *chatsTab) pruneResending() {
 	}
 }
 
-// showNoChat shows that a refresh has left no chat open. deleted tells that the
-// one open before is gone.
-func (t *chatsTab) showNoChat(deleted bool) {
+// showNoChat shows that a refresh has left no chat open.
+func (t *chatsTab) showNoChat() {
 	t.selectedKey = ""
 	t.messages = nil
 	t.timeline.Open(nil)
 	// Counts what has arrived in the chats, none of which is open.
 	t.markOpenChatRead()
-	// A closed chat keeps its draft, only a deleted one loses it.
-	if deleted {
-		t.composer.SetText("")
-	}
 	t.pendingScrollChatKey = ""
 	t.drawOpenChat()
 }

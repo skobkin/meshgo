@@ -41,8 +41,12 @@ func TestChatsTabHeldEnterInTheListSendsNothing(t *testing.T) {
 	if !h.composerFocused() || h.selected[len(h.selected)-1] != "channel:1" {
 		t.Fatalf("expected Beta to be open with the composer focused, saved %v", h.selected)
 	}
-	if len(h.sent) != 0 || h.entry.Text != "draft" {
+	if len(h.sent) != 0 || h.entry.Text != "" {
 		t.Fatalf("expected nothing to be sent")
+	}
+	h.tapChat(t, "Alpha")
+	if h.entry.Text != "draft" {
+		t.Fatalf("expected the draft to be kept, got %q", h.entry.Text)
 	}
 }
 

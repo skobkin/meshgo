@@ -147,8 +147,21 @@ func (t *chatsTab) renderNotices() {
 			}
 			shown = append(shown, chatNotice{Kind: e.kind, Text: text, Retry: e.retry != nil && t.canRetry(*e.retry)})
 		}
+		// A waiting draft is told about whenever no other notice needs the row
+		// of the composer, which is the last one. A removed channel can't be sent to.
+		if !domain.IsRetiredKey(t.selectedKey) && !t.hasMessageNotice() && t.drafts.waiting(t.selectedKey, t.chatRevision) {
+			shown = append(shown, chatNotice{Kind: chatNoticeMessage, Text: chatDraftKeptNotice})
+		}
 	}
 	t.notices.SetNotices(shown)
+}
+
+// hasMessageNotice tells whether the book has a notice about the composer of the
+// open chat.
+func (t *chatsTab) hasMessageNotice() bool {
+	return slices.ContainsFunc(t.book.of(t.selectedKey, t.chatRevision), func(e chatNoticeEntry) bool {
+		return e.kind == chatNoticeMessage
+	})
 }
 
 // noticesFollowDraft shows or hides Retry, which depends on the composer.
@@ -159,7 +172,11 @@ func (t *chatsTab) noticesFollowDraft() {
 }
 
 func (t *chatsTab) dismissNotice(kind chatNoticeKind) {
-	t.book.dismiss(t.selectedKey, t.chatRevision, kind)
+	if kind == chatNoticeMessage && !t.hasMessageNotice() {
+		t.drafts.dismiss(t.selectedKey, t.chatRevision)
+	} else {
+		t.book.dismiss(t.selectedKey, t.chatRevision, kind)
+	}
 	t.renderNotices()
 	t.layoutComposer()
 	// A button dismissed by keyboard goes away with the focus on it.

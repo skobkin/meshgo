@@ -207,6 +207,7 @@ func TestChatsTabClosedChatStaysClosedOnNewMessage(t *testing.T) {
 	h.ui.waitFor(t, func() bool { return h.unread(t, "Alpha") })
 
 	h.assertClosed(t)
+	h.tapChat(t, "Alpha")
 	if h.entry.Text != "draft" {
 		t.Fatalf("expected draft to be kept, got %q", h.entry.Text)
 	}
@@ -315,7 +316,9 @@ func TestChatsTabDeletedChatStillClearsDraft(t *testing.T) {
 
 	h.store.DeleteChat("dm:!00000001")
 
-	h.ui.waitFor(t, func() bool { return h.entry.Text == "" })
+	h.ui.waitFor(t, func() bool { return !h.listed("Alpha") })
+
+	h.assertDraftGone(t)
 }
 
 func TestChatsTabReopenedThenDeletedChatClearsDraft(t *testing.T) {
@@ -326,5 +329,21 @@ func TestChatsTabReopenedThenDeletedChatClearsDraft(t *testing.T) {
 
 	h.store.DeleteChat("dm:!00000001")
 
-	h.ui.waitFor(t, func() bool { return h.entry.Text == "" })
+	h.ui.waitFor(t, func() bool { return !h.listed("Alpha") })
+
+	h.assertDraftGone(t)
+}
+
+// assertDraftGone brings the deleted chat "Alpha" back and opens it.
+func (h *closeTestTab) assertDraftGone(t *testing.T) {
+	t.Helper()
+	if h.entry.Text != "" {
+		t.Fatalf("expected an empty composer, got %q", h.entry.Text)
+	}
+	h.store.UpsertChat(domain.Chat{Key: "dm:!00000001", Title: "Alpha", Type: domain.ChatTypeDM})
+	h.ui.waitFor(t, func() bool { return h.listed("Alpha") })
+	h.tapChat(t, "Alpha")
+	if h.entry.Text != "" {
+		t.Fatalf("expected nothing to return, got %q", h.entry.Text)
+	}
 }

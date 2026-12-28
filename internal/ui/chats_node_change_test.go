@@ -339,4 +339,10 @@ func TestChatsTabReplyStaysInItsChat(t *testing.T) {
 	if h.parts().replyToDeviceMessageID != "" {
 		t.Fatal("expected the reply to stay behind")
 	}
+
+	h.tapChat(t, "Alpha")
+
+	if h.parts().replyToDeviceMessageID != "11" || !h.replyShown() {
+		t.Fatal("expected the reply to be back")
+	}
 }

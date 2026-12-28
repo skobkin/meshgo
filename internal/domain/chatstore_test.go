@@ -221,3 +221,16 @@ func TestChatStoreMessages_KeepsArrivalOrderOfEqualTimes(t *testing.T) {
 		t.Fatalf("expected the order %v, got %v", want, got)
 	}
 }
+
+func TestChatStoreCountsItsResets(t *testing.T) {
+	store := NewChatStore()
+	store.DeleteChat("dm:!00000001")
+	if got := store.Resets(); got != 0 {
+		t.Fatalf("expected no reset, got %d", got)
+	}
+	store.Reset()
+	store.Reset()
+	if got := store.Resets(); got != 2 {
+		t.Fatalf("expected 2 resets, got %d", got)
+	}
+}

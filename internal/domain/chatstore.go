@@ -26,6 +26,8 @@ type ChatStore struct {
 	early *StatusBuffer
 	// replaced has the packets of failed messages which were sent again.
 	replaced ReplacedPackets
+	// resets counts the calls of Reset.
+	resets uint64
 }
 
 func NewChatStore() *ChatStore {
@@ -371,7 +373,18 @@ func (s *ChatStore) Reset() {
 	defer s.mu.Unlock()
 	s.chats = make(map[string]Chat)
 	s.messages = make(map[string][]ChatMessage)
+	s.resets++
 	s.notify()
+}
+
+// Resets is the number of times the store was emptied as a whole. A reader which
+// was not told about each of them sees from it that its chats are new ones, also
+// if they have the old keys.
+func (s *ChatStore) Resets() uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.resets
 }
 
 func (s *ChatStore) DeleteChat(chatKey string) {

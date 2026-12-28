@@ -344,6 +344,7 @@ func TestChatsTabClosedChatStaysClosedAfterMove(t *testing.T) {
 	}
 
 	h.assertClosed(t)
+	h.tapChat(t, "Alpha")
 	if h.entry.Text != "draft" {
 		t.Fatalf("expected draft to be kept, got %q", h.entry.Text)
 	}

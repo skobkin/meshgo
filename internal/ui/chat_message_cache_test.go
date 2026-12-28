@@ -120,7 +120,7 @@ func TestChatMetaCacheReuses(t *testing.T) {
 func TestChatsTabForgetsMetadataOfAClosedChat(t *testing.T) {
 	for name, leave := range map[string]func(*gateTestTab){
 		"closed":  func(h *gateTestTab) { h.parts().closeChat() },
-		"deleted": func(h *gateTestTab) { h.parts().showNoChat(true) },
+		"deleted": func(h *gateTestTab) { h.parts().showNoChat() },
 	} {
 		h := newGateTestTab(t)
 		h.ready()

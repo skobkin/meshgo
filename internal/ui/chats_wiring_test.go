@@ -498,7 +498,7 @@ func TestChatsTabStartsWithoutChats(t *testing.T) {
 	}
 }
 
-func TestChatsTabCloseChatFromTheMenuDropsTheReply(t *testing.T) {
+func TestChatsTabCloseChatFromTheMenuKeepsTheReply(t *testing.T) {
 	h := newCloseTestTab(t, nil)
 	h.parts().replyToDeviceMessageID = "1"
 	h.parts().refreshReplyIndicator()
@@ -506,12 +506,12 @@ func TestChatsTabCloseChatFromTheMenuDropsTheReply(t *testing.T) {
 	h.openMoreMenu()
 	h.tapMenuItem(t, "Close chat")
 	if h.parts().replyToDeviceMessageID != "" || h.replyShown() {
-		t.Fatalf("expected closing to drop the reply")
+		t.Fatalf("expected no reply without an open chat")
 	}
 	h.tapChat(t, "Alpha")
 
-	if h.parts().replyToDeviceMessageID != "" || h.replyShown() {
-		t.Fatalf("expected no reply in the reopened chat")
+	if h.parts().replyToDeviceMessageID != "1" || !h.replyShown() {
+		t.Fatalf("expected the reply to be back")
 	}
 }
 
