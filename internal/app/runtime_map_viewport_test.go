@@ -21,12 +21,12 @@ func TestRuntimeRememberMapViewport_PersistsConfig(t *testing.T) {
 		},
 	}
 
-	rt.RememberMapViewport(12, 34, -56)
+	rt.RememberMapViewport(12, 51.5, -0.125)
 
 	if !rt.Core.Config.UI.MapViewport.Set {
 		t.Fatalf("expected map viewport flag to be set")
 	}
-	if rt.Core.Config.UI.MapViewport.Zoom != 12 || rt.Core.Config.UI.MapViewport.X != 34 || rt.Core.Config.UI.MapViewport.Y != -56 {
+	if rt.Core.Config.UI.MapViewport.Zoom != 12 || rt.Core.Config.UI.MapViewport.Latitude != 51.5 || rt.Core.Config.UI.MapViewport.Longitude != -0.125 {
 		t.Fatalf("unexpected runtime map viewport: %+v", rt.Core.Config.UI.MapViewport)
 	}
 
@@ -37,7 +37,7 @@ func TestRuntimeRememberMapViewport_PersistsConfig(t *testing.T) {
 	if !saved.UI.MapViewport.Set {
 		t.Fatalf("expected saved map viewport flag to be set")
 	}
-	if saved.UI.MapViewport.Zoom != 12 || saved.UI.MapViewport.X != 34 || saved.UI.MapViewport.Y != -56 {
+	if saved.UI.MapViewport.Zoom != 12 || saved.UI.MapViewport.Latitude != 51.5 || saved.UI.MapViewport.Longitude != -0.125 {
 		t.Fatalf("unexpected saved viewport: %+v", saved.UI.MapViewport)
 	}
 }

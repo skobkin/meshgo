@@ -1,6 +1,10 @@
 package ui
 
-import "math"
+import (
+	"math"
+
+	mapwidgets "github.com/skobkin/meshgo/internal/ui/widgets/map"
+)
 
 const (
 	nodePositionLinkTargetRadiusPx = 90.0
@@ -23,11 +27,9 @@ func nodePositionLinkZoomLevel(latitude float64, precisionBits *uint32) int {
 		return nodePositionLinkUnknownZoom
 	}
 
-	lat := max(-mapMaxLatitudeMerc, min(mapMaxLatitudeMerc, latitude))
-	metersPerPixel := radiusMeters / nodePositionLinkTargetRadiusPx
-	zoom := math.Log2(
-		(math.Cos(lat*math.Pi/180) * mapEarthCircumferenceMeters) / (float64(mapTileSize) * metersPerPixel),
-	)
+	// The width of a pixel at zoom 0, halved with each level.
+	worldPixel := mapwidgets.Viewport{}.MetersPerPixel(latitude, mapwidgets.TileSizeForScale(1))
+	zoom := math.Log2(worldPixel / (radiusMeters / nodePositionLinkTargetRadiusPx))
 	if math.IsNaN(zoom) || math.IsInf(zoom, 0) {
 		return nodePositionLinkUnknownZoom
 	}

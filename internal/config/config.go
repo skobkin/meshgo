@@ -91,10 +91,14 @@ type AutostartConfig struct {
 
 // MapViewportConfig stores the latest map tab viewport selected by user.
 type MapViewportConfig struct {
-	Set  bool `json:"set"`
-	Zoom int  `json:"zoom"`
-	X    int  `json:"x"`
-	Y    int  `json:"y"`
+	Set       bool    `json:"set"`
+	Zoom      int     `json:"zoom"`
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+	// X and Y are tile offsets from the middle of the world, which older versions
+	// saved instead of the coordinates. They are only read.
+	X int `json:"x,omitempty"`
+	Y int `json:"y,omitempty"`
 }
 
 // MapDisplayConfig stores map overlay display preferences.
@@ -261,6 +265,8 @@ func normalizeMapViewport(viewport MapViewportConfig) MapViewportConfig {
 	if viewport.Zoom > 19 {
 		viewport.Zoom = 19
 	}
+	viewport.Latitude = max(-90, min(90, viewport.Latitude))
+	viewport.Longitude = max(-180, min(180, viewport.Longitude))
 
 	return viewport
 }

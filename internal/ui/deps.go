@@ -149,7 +149,7 @@ type ActionDependencies struct {
 	OnSave                    func(cfg config.AppConfig) error
 	OnChatSelected            func(chatKey string, revision uint64)
 	OnDeleteChat              func(chatKey string) error
-	OnMapViewportChanged      func(zoom, x, y int)
+	OnMapViewportChanged      func(zoom int, latitude, longitude float64)
 	OnMapDisplayConfigChanged func(cfg config.MapDisplayConfig)
 	OnRetryConnection         func()
 	OnDisconnect              func()

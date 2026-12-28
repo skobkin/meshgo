@@ -44,6 +44,9 @@ const (
 	GlyphDown         Glyph = "down"
 	GlyphBack         Glyph = "back"
 	GlyphShield       Glyph = "shield"
+	GlyphPlus         Glyph = "plus"
+	GlyphMinus        Glyph = "minus"
+	GlyphLocate       Glyph = "locate"
 	GlyphBell         Glyph = "bell"
 )
 

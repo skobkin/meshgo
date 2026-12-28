@@ -95,7 +95,7 @@ func TestNodesTabGeometry(t *testing.T) {
 	for _, name := range []string{"Chats", "Map", "Node", "App"} {
 		view.sidebar.SwitchTab(name)
 		inset := pad
-		if name == "Chats" {
+		if name == "Chats" || name == "Map" {
 			inset = 0
 		}
 		expect(name, view.sidebar.tabs[name], fyne.NewPos(61+inset, 32+inset), fyne.NewSize(939-2*inset, 668-2*inset))
@@ -190,7 +190,8 @@ func TestNodesTabColorsFollowTheTheme(t *testing.T) {
 		window.Canvas().Focus(list)
 		list.highlight(2, false)
 
-		for _, name := range []string{"Chats", "Map", "Node", "App"} {
+		// The map covers the surface itself.
+		for _, name := range []string{"Chats", "Node", "App"} {
 			view.sidebar.SwitchTab(name)
 			shot = window.Canvas().Capture()
 			expect(name+" surface", 62, 33, want.content)

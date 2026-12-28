@@ -27,6 +27,7 @@ type mainView struct {
 	rightStack          *fyne.Container
 	sidebar             sidebarLayout
 	applyMapTheme       func(fyne.ThemeVariant)
+	closeMap            func()
 	applySettingsTheme  func(fyne.ThemeVariant)
 	updateIndicator     *updateIndicator
 	connStatusPresenter *connectionStatusPresenter
@@ -232,9 +233,20 @@ func buildMainView(
 		dep.Actions.OnMapViewportChanged,
 	)
 	applyMapTheme := func(fyne.ThemeVariant) {}
+	closeMap := func() {}
 	if mapWidget, ok := mapTab.(*mapTabWidget); ok {
 		applyMapTheme = mapWidget.applyThemeVariant
 		dep.Actions.OnMapDisplayConfigChanged = mapWidget.applyMapDisplayConfig
+		closeMap = mapWidget.close
+		if clearCache := dep.Actions.OnClearCache; clearCache != nil {
+			dep.Actions.OnClearCache = func() error {
+				err := clearCache()
+				// Also after an error, which may leave the cache half empty.
+				mapWidget.resetTiles()
+
+				return err
+			}
+		}
 	}
 	// The header is made below. Saving is only possible once it is.
 	var header *windowHeader
@@ -272,7 +284,7 @@ func buildMainView(
 		tabIcons,
 		updateIndicator.Button(),
 	)
-	sidebar.rightStack.Layout = tabsLayout{edgeToEdge: []fyne.CanvasObject{chatsTab, nodesTab}}
+	sidebar.rightStack.Layout = tabsLayout{edgeToEdge: []fyne.CanvasObject{chatsTab, nodesTab, mapTab}}
 	switchToChats = func() {
 		sidebar.SwitchTab("Chats")
 	}
@@ -310,6 +322,7 @@ func buildMainView(
 		rightStack:          sidebar.rightStack,
 		sidebar:             sidebar,
 		applyMapTheme:       applyMapTheme,
+		closeMap:            closeMap,
 		applySettingsTheme:  settingsTab.applyThemeVariant,
 		updateIndicator:     updateIndicator,
 		connStatusPresenter: connStatusPresenter,

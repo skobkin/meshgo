@@ -7,7 +7,6 @@ toolchain go1.27.5
 require (
 	fyne.io/fyne/v2 v2.8.5
 	fyne.io/systray v1.12.3-0.20260810170012-af4e8e793ec4
-	fyne.io/x/fyne v0.0.0-20261222103538-316a51df9f16
 	github.com/cskr/pubsub v1.0.2
 	github.com/eclipse/paho.mqtt.golang v1.5.2
 	github.com/go-ole/go-ole v1.3.0

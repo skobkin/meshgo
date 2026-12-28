@@ -55,6 +55,8 @@ type chatButton struct {
 	// tooltipIsLabel is set until SetTooltip replaces the default.
 	tooltipIsLabel bool
 	tooltips       *widgets.HoverTooltipManager
+	// tooltipBeside is for a button with others above and below it.
+	tooltipBeside bool
 	// activate gets the widget which should have the focus after what it opens
 	// is closed, or nil.
 	activate func(restore fyne.Focusable)
@@ -319,7 +321,11 @@ func (b *chatButton) showTooltip() {
 	if b.tooltip == "" {
 		return
 	}
-	b.tooltips.Show(b, widget.NewLabel(b.tooltip))
+	show := b.tooltips.Show
+	if b.tooltipBeside {
+		show = b.tooltips.ShowBeside
+	}
+	show(b, widget.NewLabel(b.tooltip))
 	if !b.focused {
 		b.tooltips.HideWhenIdle(b)
 	}

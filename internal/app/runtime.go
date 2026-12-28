@@ -417,37 +417,28 @@ func (r *Runtime) RememberSelectedChat(chatKey string, revision uint64) {
 	r.selectedRevision = revision
 }
 
-func (r *Runtime) RememberMapViewport(zoom, x, y int) {
-	if zoom < 0 {
-		zoom = 0
-	}
-	if zoom > 19 {
-		zoom = 19
+func (r *Runtime) RememberMapViewport(zoom int, latitude, longitude float64) {
+	next := config.MapViewportConfig{
+		Set:       true,
+		Zoom:      max(0, min(19, zoom)),
+		Latitude:  latitude,
+		Longitude: longitude,
 	}
 
 	r.mu.Lock()
-	current := r.Core.Config.UI.MapViewport
-	if current.Set && current.Zoom == zoom && current.X == x && current.Y == y {
-		r.mu.Unlock()
+	defer r.mu.Unlock()
 
+	if r.Core.Config.UI.MapViewport == next {
 		return
 	}
-
 	cfg := r.Core.Config
-	cfg.UI.MapViewport = config.MapViewportConfig{
-		Set:  true,
-		Zoom: zoom,
-		X:    x,
-		Y:    y,
-	}
+	cfg.UI.MapViewport = next
 	if err := config.Save(r.Core.Paths.ConfigFile, cfg); err != nil {
-		r.mu.Unlock()
-		slog.Warn("save map viewport", "error", err, "zoom", zoom, "x", x, "y", y)
+		slog.Warn("save map viewport", "error", err, "zoom", zoom, "lat", latitude, "lon", longitude)
 
 		return
 	}
 	r.Core.Config = cfg
-	r.mu.Unlock()
 }
 
 // DeleteChat removes a direct message chat or the history of a removed channel.

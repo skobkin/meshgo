@@ -1,8 +1,6 @@
 package mapwidgets
 
 import (
-	"image/color"
-
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/driver/desktop"
@@ -31,10 +29,14 @@ type MapMarkerWidget struct {
 	manager       *widgets.HoverTooltipManager
 	hovered       bool
 	onHoverChange func(hovered bool)
+	onPress       func(*desktop.MouseEvent)
+	onRelease     func()
+	onTap         func()
 }
 
 var _ desktop.Hoverable = (*MapMarkerWidget)(nil)
 var _ fyne.Tappable = (*MapMarkerWidget)(nil)
+var _ desktop.Mouseable = (*MapMarkerWidget)(nil)
 
 // NewMapMarkerWidget creates a new map marker widget with the specified icon, tooltip, and tooltip manager.
 func NewMapMarkerWidget(res fyne.Resource, tooltip string, manager *widgets.HoverTooltipManager) *MapMarkerWidget {
@@ -76,6 +78,46 @@ func (m *MapMarkerWidget) MouseOut() {
 
 func (m *MapMarkerWidget) Tapped(*fyne.PointEvent) {
 	m.showTooltip()
+	if m.onTap != nil {
+		m.onTap()
+	}
+}
+
+func (m *MapMarkerWidget) MouseDown(event *desktop.MouseEvent) {
+	if m.onPress != nil {
+		m.onPress(event)
+	}
+}
+
+func (m *MapMarkerWidget) MouseUp(*desktop.MouseEvent) {
+	if m.onRelease != nil {
+		m.onRelease()
+	}
+}
+
+// SetPressHandler updates the callbacks of a mouse button going down and up.
+func (m *MapMarkerWidget) SetPressHandler(press func(*desktop.MouseEvent), release func()) {
+	m.onPress, m.onRelease = press, release
+}
+
+// SetTapHandler updates the callback of a click.
+func (m *MapMarkerWidget) SetTapHandler(handler func()) {
+	m.onTap = handler
+}
+
+// SetTooltip changes the tooltip and closes an open one.
+func (m *MapMarkerWidget) SetTooltip(text string) {
+	if m.tooltip == text {
+		return
+	}
+	m.tooltip = text
+	m.manager.Hide(m)
+}
+
+// SetIcon changes the artwork.
+func (m *MapMarkerWidget) SetIcon(res fyne.Resource) {
+	m.Icon.Resource = res
+	m.Icon.Refresh()
 }
 
 func (m *MapMarkerWidget) TappedSecondary(*fyne.PointEvent) {
@@ -128,55 +170,4 @@ func (m *MapMarkerWidget) SetHovered(hovered bool) {
 	if m.onHoverChange != nil {
 		m.onHoverChange(hovered)
 	}
-}
-
-// MapInteractionLayer is a transparent widget layer that handles scroll and drag events for map interaction.
-type MapInteractionLayer struct {
-	widget.BaseWidget
-
-	onScroll func(*fyne.ScrollEvent)
-	onDrag   func(fyne.Position, fyne.Delta)
-	bg       *canvas.Rectangle
-}
-
-var _ fyne.Scrollable = (*MapInteractionLayer)(nil)
-var _ fyne.Draggable = (*MapInteractionLayer)(nil)
-
-// NewMapInteractionLayer creates a new interaction layer with the specified scroll and drag handlers.
-func NewMapInteractionLayer(onScroll func(*fyne.ScrollEvent), onDrag func(fyne.Position, fyne.Delta)) *MapInteractionLayer {
-	bg := canvas.NewRectangle(color.Transparent)
-	layer := &MapInteractionLayer{
-		onScroll: onScroll,
-		onDrag:   onDrag,
-		bg:       bg,
-	}
-	layer.ExtendBaseWidget(layer)
-
-	return layer
-}
-
-func (l *MapInteractionLayer) Scrolled(event *fyne.ScrollEvent) {
-	if l == nil || l.onScroll == nil || event == nil {
-		return
-	}
-
-	l.onScroll(event)
-}
-
-func (l *MapInteractionLayer) Dragged(event *fyne.DragEvent) {
-	if l == nil || l.onDrag == nil || event == nil {
-		return
-	}
-
-	l.onDrag(event.Position, event.Dragged)
-}
-
-func (l *MapInteractionLayer) DragEnd() {}
-
-func (l *MapInteractionLayer) MinSize() fyne.Size {
-	return fyne.NewSize(1, 1)
-}
-
-func (l *MapInteractionLayer) CreateRenderer() fyne.WidgetRenderer {
-	return widget.NewSimpleRenderer(l.bg)
 }

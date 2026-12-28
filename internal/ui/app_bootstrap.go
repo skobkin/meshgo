@@ -70,6 +70,9 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err erro
 		initialStatus,
 		update.selfUpdate,
 	)
+	if view.closeMap != nil {
+		defer view.closeMap()
+	}
 
 	theming = newThemeRuntime(fyApp, view.sidebar, view.updateIndicator, view.applyMapTheme, view.header)
 	theming.BindAppIcon(savedIcon, dep.appIcon)
