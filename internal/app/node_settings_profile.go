@@ -266,7 +266,7 @@ func (s *NodeSettingsService) ImportProfile(
 		}
 	}
 
-	// Read before the save, which can make the tracker forget the node.
+	// Read before the save, during which another node may connect.
 	capabilities := s.targetCapabilities(target)
 	writeOwner := profile.LongName != nil || profile.ShortName != nil || profile.IsUnmessagable != nil
 	var currentOwner *generated.User

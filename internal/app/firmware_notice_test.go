@@ -20,14 +20,10 @@ func warning(text string) busmsg.ClientNotification {
 	return busmsg.ClientNotification{Level: generated.LogRecord_WARNING, Message: text}
 }
 
-func nodeFrame(num uint32, deviceID string) radio.DecodedFrame {
-	return radio.DecodedFrame{MyInfo: &radio.MyInfo{NodeNum: num, DeviceID: []byte(deviceID)}}
-}
-
 // newIdentifiedCollector has heard from node 1 already.
 func newIdentifiedCollector() *FirmwareNoticeCollector {
 	c := NewFirmwareNoticeCollector()
-	c.handleFrame(nodeFrame(1, "one"))
+	c.handleFrame(localNodeFrame(1, 1))
 
 	return c
 }
@@ -203,7 +199,7 @@ func TestFirmwareNoticesStayReadOverDutyCycleRepeats(t *testing.T) {
 
 	// Another node's warning has not been read.
 	c.MarkRead(c.Notices()[0].Seq)
-	c.handleFrame(nodeFrame(2, "two"))
+	c.handleFrame(localNodeFrame(2, 2))
 	duty(3)
 	newest("other node", 1, true)
 }
@@ -247,13 +243,13 @@ func TestFirmwareNoticesFollowTheNode(t *testing.T) {
 	if got := noticeTexts(c); !slices.Equal(got, []string{"old ×1"}) {
 		t.Fatalf("before the node is known: %q", got)
 	}
-	c.handleFrame(nodeFrame(1, "one"))
+	c.handleFrame(localNodeFrame(1, 1))
 	if got := noticeTexts(c); !slices.Equal(got, []string{"early ×1", "old ×1"}) {
 		t.Fatalf("same node: %q", got)
 	}
 
-	// A new number of the same device.
-	c.handleFrame(nodeFrame(5, "one"))
+	// A new number of the same node.
+	c.handleFrame(localNodeFrame(5, 1))
 	if len(c.Notices()) != 2 {
 		t.Fatalf("renumbered: %q", noticeTexts(c))
 	}
@@ -261,7 +257,7 @@ func TestFirmwareNoticesFollowTheNode(t *testing.T) {
 	// Another node.
 	lose()
 	notify(c, warning("other's"))
-	c.handleFrame(nodeFrame(2, "two"))
+	c.handleFrame(localNodeFrame(2, 2))
 	if got := noticeTexts(c); !slices.Equal(got, []string{"other's ×1"}) {
 		t.Fatalf("other node: %q", got)
 	}
@@ -270,26 +266,9 @@ func TestFirmwareNoticesFollowTheNode(t *testing.T) {
 	lose()
 	notify(c, warning("nobody's"))
 	lose()
-	c.handleFrame(nodeFrame(2, "two"))
+	c.handleFrame(localNodeFrame(2, 2))
 	if got := noticeTexts(c); !slices.Equal(got, []string{"other's ×1"}) {
 		t.Fatalf("lost: %q", got)
-	}
-}
-
-// Without a device_id a new number is only recognised on a live connection.
-func TestFirmwareNoticesFollowARenumberedNodeWithoutDeviceID(t *testing.T) {
-	c := NewFirmwareNoticeCollector()
-	c.handleFrame(nodeFrame(1, ""))
-	notify(c, warning("kept"))
-	frame := nodeFrame(2, "")
-	frame.LocalNode = &busmsg.LocalNodeInfo{NodeNum: 2, PreviousNum: 1}
-	c.handleFrame(frame)
-	if len(c.Notices()) != 1 {
-		t.Fatalf("notices: %q", noticeTexts(c))
-	}
-	c.handleFrame(nodeFrame(3, ""))
-	if len(c.Notices()) != 0 {
-		t.Fatalf("notices: %q", noticeTexts(c))
 	}
 }
 
@@ -301,7 +280,7 @@ func TestFirmwareNoticeCollectorFollowsTheBus(t *testing.T) {
 
 	n := warning("hello")
 	messageBus.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{State: busmsg.ConnectionStateConnecting})
-	messageBus.Publish(bus.TopicRadioFrom, nodeFrame(1, "one"))
+	messageBus.Publish(bus.TopicRadioFrom, localNodeFrame(1, 1))
 	messageBus.Publish(bus.TopicRadioFrom, radio.DecodedFrame{ClientNotification: &n})
 
 	select {
@@ -322,7 +301,7 @@ func TestFirmwareNoticeCollectorKeepsTheOrderOfTheBus(t *testing.T) {
 	c.Start(t.Context(), messageBus)
 
 	for i := range 200 {
-		first, second := nodeFrame(1, "one"), nodeFrame(2, "two")
+		first, second := localNodeFrame(1, 1), localNodeFrame(2, 2)
 		old, next := warning(fmt.Sprintf("old %d", i)), warning(fmt.Sprintf("new %d", i))
 		messageBus.Publish(bus.TopicRadioFrom, first)
 		messageBus.Publish(bus.TopicRadioFrom, radio.DecodedFrame{ClientNotification: &old})
@@ -404,10 +383,10 @@ func TestNotificationServiceNodeWarnings(t *testing.T) {
 
 	// A reconnect keeps the limit, another node has its own.
 	collector.handleConn(busmsg.ConnectionStatus{State: busmsg.ConnectionStateReconnecting})
-	collector.handleFrame(nodeFrame(1, "one"))
+	collector.handleFrame(localNodeFrame(1, 1))
 	handle(duty(4), 3)
 	collector.handleConn(busmsg.ConnectionStatus{State: busmsg.ConnectionStateReconnecting})
-	collector.handleFrame(nodeFrame(2, "two"))
+	collector.handleFrame(localNodeFrame(2, 2))
 	handle(duty(3), 4)
 	handle(key, 5)
 
@@ -444,7 +423,7 @@ func TestOldFirmwareKeyWarningsReachTheSystem(t *testing.T) {
 		messageBus.Publish(bus.TopicRadioFrom, frame)
 	}
 
-	receive(&generated.FromRadio{PayloadVariant: &generated.FromRadio_MyInfo{MyInfo: &generated.MyNodeInfo{MyNodeNum: 7}}})
+	messageBus.Publish(bus.TopicRadioFrom, localNodeFrame(7, 1))
 	texts := []string{
 		"Compromised keys were detected and regenerated.",
 		"Remote device Base has advertised your public key. This may indicate a compromised key. " +
@@ -468,7 +447,7 @@ func TestNodeWarningsWaitForTheNotificationService(t *testing.T) {
 	changes := messageBus.Subscribe(bus.TopicFirmwareNotices)
 	collector := NewFirmwareNoticeCollector()
 	collector.Start(t.Context(), messageBus)
-	messageBus.Publish(bus.TopicRadioFrom, nodeFrame(1, "one"))
+	messageBus.Publish(bus.TopicRadioFrom, localNodeFrame(1, 1))
 	key := busmsg.ClientNotification{
 		Level: generated.LogRecord_WARNING, Type: generated.ClientNotification_DUPLICATED_PUBLIC_KEY, Message: "duplicate",
 	}

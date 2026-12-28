@@ -6,9 +6,9 @@ func TestNodeCapabilitiesTrackerDowngrade(t *testing.T) {
 	t.Parallel()
 
 	tracker := NewNodeCapabilitiesTracker()
-	feed(tracker, myInfo(testLocalNum, "a"), licensedFrame(true), metadataFrame("2.8.0"), presetsFrame(), completeFrame())
+	feed(tracker, localNodeFrame(testLocalNum, 1), licensedFrame(true), metadataFrame("2.8.0"), presetsFrame(), completeFrame())
 	// 2.7 sends no preset map.
-	feed(tracker, myInfo(testLocalNum, "a"), licensedFrame(true), metadataFrame("2.7.26"), completeFrame())
+	feed(tracker, localNodeFrame(testLocalNum, 1), licensedFrame(true), metadataFrame("2.7.26"), completeFrame())
 
 	got := viewOf(tracker.Current())
 	if got.version != "2.7.26" || got.presets || !got.licensed {
@@ -19,19 +19,20 @@ func TestNodeCapabilitiesTrackerDowngrade(t *testing.T) {
 	}
 }
 
-// Without a device id the new number looks like another node.
-func TestNodeCapabilitiesTrackerNewNumberWithoutDeviceID(t *testing.T) {
+// Turning licensed mode on renumbers a node, which stays the same one.
+func TestNodeCapabilitiesTrackerKeepsARenumberedNode(t *testing.T) {
 	t.Parallel()
 
 	tracker := NewNodeCapabilitiesTracker()
-	feed(tracker, myInfo(testLocalNum, ""), licensedFrame(true), metadataFrame("2.8.0"), completeFrame())
-	before := tracker.Current()
-	feed(tracker, myInfo(testLocalNum+1, ""))
+	feed(tracker, localNodeFrame(testLocalNum, 1), licensedFrame(true), metadataFrame("2.8.0"), completeFrame())
+	want := viewOf(tracker.Current())
+	feed(tracker, localNodeFrame(testLocalNum+1, 1))
 
-	if tracker.Current().FirmwareVersion().Known() {
-		t.Fatal("kept for another number")
+	if got := viewOf(tracker.Current()); got != want {
+		t.Fatalf("after a new number: %+v, want %+v", got, want)
 	}
-	if !before.FirmwareVersion().Known() {
-		t.Fatal("a snapshot taken before changed")
+	tracker.RecordOwner("!00000010", false)
+	if licensed, known := tracker.Current().Licensed(); licensed || !known {
+		t.Fatalf("save to the old number: licensed %v known %v", licensed, known)
 	}
 }

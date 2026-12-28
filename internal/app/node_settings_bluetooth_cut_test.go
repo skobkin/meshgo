@@ -27,7 +27,7 @@ func newConnectedSettingsNode(t *testing.T, transport, version string) (*NodeSet
 	}
 	if version != "" {
 		tracker := NewNodeCapabilitiesTracker()
-		feed(tracker, myInfo(1, "a"), metadataFrame(version))
+		feed(tracker, localNodeFrame(1, 1), metadataFrame(version))
 		service.TrackCapabilities(tracker)
 	}
 	node.modules[generated.AdminMessage_MQTT_CONFIG] = &generated.ModuleConfig{

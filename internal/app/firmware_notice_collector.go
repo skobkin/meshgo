@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"slices"
 	"sync"
@@ -43,10 +42,10 @@ type FirmwareNotice struct {
 
 // firmwareAlert is a notification which may be worth a system notification.
 type firmwareAlert struct {
-	// node tells the notifications of one node from those of the next.
-	node uint64
-	key  firmwareNoticeKey
-	text string
+	// identity tells the notifications of one node from those of the next.
+	identity uint64
+	key      firmwareNoticeKey
+	text     string
 }
 
 // FirmwareNoticeCollector keeps the latest notifications of the connected node.
@@ -57,16 +56,14 @@ type FirmwareNoticeCollector struct {
 
 	mu sync.Mutex
 	// notices are ordered by their latest arrival, the oldest first.
-	notices  []FirmwareNotice
-	seq      uint64
-	nodeNum  uint32
-	deviceID []byte
+	notices []FirmwareNotice
+	seq     uint64
 	// identified is set once the node of the connection has told who it is.
 	// Until then its notifications wait in pending.
 	identified bool
 	pending    []FirmwareNotice
-	// node counts the nodes which have been connected one after another.
-	node uint64
+	// identity is that of the node which the notices are from.
+	identity uint64
 	// dutyReadAt is when the user has last seen the duty cycle warning.
 	dutyReadAt time.Time
 	// alerts wait to be published, which begins once released is set.
@@ -209,41 +206,28 @@ func (c *FirmwareNoticeCollector) handleConn(status busmsg.ConnectionStatus) {
 }
 
 func (c *FirmwareNoticeCollector) handleFrame(frame radio.DecodedFrame) {
-	if frame.MyInfo == nil && frame.ClientNotification == nil {
+	if frame.LocalNode == nil && frame.ClientNotification == nil {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if info := frame.MyInfo; info != nil && info.NodeNum != 0 {
-		var previousNum uint32
-		if frame.LocalNode != nil {
-			previousNum = frame.LocalNode.PreviousNum
-		}
-		c.handleMyInfo(*info, previousNum)
+	if frame.LocalNode != nil {
+		c.handleLocalNode(*frame.LocalNode)
 	}
 	if frame.ClientNotification != nil {
 		c.note(*frame.ClientNotification)
 	}
 }
 
-// handleMyInfo tells the node apart as NodeCapabilitiesTracker does.
-func (c *FirmwareNoticeCollector) handleMyInfo(info radio.MyInfo, previousNum uint32) {
-	same := info.NodeNum == c.nodeNum || (previousNum != 0 && previousNum == c.nodeNum)
-	if len(c.deviceID) > 0 && len(info.DeviceID) > 0 {
-		same = bytes.Equal(c.deviceID, info.DeviceID)
-	}
-	if !same {
-		c.node++
-		c.deviceID, c.dutyReadAt = nil, time.Time{}
+// handleLocalNode drops what another node has said and takes what waited.
+func (c *FirmwareNoticeCollector) handleLocalNode(node busmsg.LocalNodeInfo) {
+	if node.Identity != c.identity {
+		c.identity, c.dutyReadAt = node.Identity, time.Time{}
 		if len(c.notices) > 0 {
 			c.notices = nil
 			c.announce()
 		}
-	}
-	c.nodeNum = info.NodeNum
-	if len(info.DeviceID) > 0 {
-		c.deviceID = bytes.Clone(info.DeviceID)
 	}
 	c.identified = true
 	for _, notice := range c.pending {
@@ -282,9 +266,9 @@ func (c *FirmwareNoticeCollector) add(notice FirmwareNotice) {
 	}
 	c.notices = trimNotices(append(c.notices, notice))
 	if notice.kind != firmwareNoticeOther {
-		alert := firmwareAlert{node: c.node, key: notice.key, text: notice.Text}
+		alert := firmwareAlert{identity: c.identity, key: notice.key, text: notice.Text}
 		// The duty cycle warning can come many times before the release.
-		c.alerts = slices.DeleteFunc(c.alerts, func(a firmwareAlert) bool { return a.node == alert.node && a.key == alert.key })
+		c.alerts = slices.DeleteFunc(c.alerts, func(a firmwareAlert) bool { return a.identity == alert.identity && a.key == alert.key })
 		c.alerts = append(c.alerts, alert)
 	}
 	c.announce()

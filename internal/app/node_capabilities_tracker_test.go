@@ -14,8 +14,9 @@ import (
 
 const testLocalNum = uint32(0x10)
 
-func myInfo(num uint32, deviceID string) radio.DecodedFrame {
-	return radio.DecodedFrame{MyInfo: &radio.MyInfo{NodeNum: num, DeviceID: []byte(deviceID)}}
+// localNodeFrame is how the radio service tells which node is connected.
+func localNodeFrame(num uint32, identity uint64) radio.DecodedFrame {
+	return radio.DecodedFrame{LocalNode: &busmsg.LocalNodeInfo{NodeNum: num, Identity: identity}}
 }
 
 func metadataFrame(version string) radio.DecodedFrame {
@@ -75,7 +76,7 @@ func TestNodeCapabilitiesTrackerLifetime(t *testing.T) {
 		}
 	}
 	download := func(version string, presets bool) []radio.DecodedFrame {
-		frames := []radio.DecodedFrame{myInfo(testLocalNum, "a"), licensedFrame(true), metadataFrame(version)}
+		frames := []radio.DecodedFrame{localNodeFrame(testLocalNum, 1), licensedFrame(true), metadataFrame(version)}
 		if presets {
 			frames = append(frames, presetsFrame())
 		}
@@ -87,12 +88,11 @@ func TestNodeCapabilitiesTrackerLifetime(t *testing.T) {
 	noPresets.presets = false
 
 	step("first download", full, download("2.8.0", true)...)
-	step("reconnect to the same node", full, myInfo(testLocalNum, "a"))
-	step("same node, new number", full, myInfo(testLocalNum+1, "a"))
-	step("and back without a device id", full, myInfo(testLocalNum+1, ""))
+	step("reconnect to the same node", full, localNodeFrame(testLocalNum, 1))
+	step("same node, new number", full, localNodeFrame(testLocalNum+1, 1))
 
 	// Firmware which sends no preset map must not keep the old one.
-	step("download without a map", full, myInfo(testLocalNum, "a"), licensedFrame(true), metadataFrame("2.8.0"))
+	step("download without a map", full, localNodeFrame(testLocalNum, 1), licensedFrame(true), metadataFrame("2.8.0"))
 	step("download without a map, done", noPresets, completeFrame())
 	step("map again", full, download("2.8.0", true)...)
 
@@ -100,7 +100,7 @@ func TestNodeCapabilitiesTrackerLifetime(t *testing.T) {
 	// The owner's entry has the role too, which the metadata would repeat.
 	asClient := full
 	asClient.role = generated.Config_DeviceConfig_CLIENT
-	step("download without metadata", asClient, myInfo(testLocalNum, "a"), licensedFrame(true), presetsFrame())
+	step("download without metadata", asClient, localNodeFrame(testLocalNum, 1), licensedFrame(true), presetsFrame())
 	step("download without metadata, done",
 		capabilitiesView{licensed: true, known: true, presets: true, role: generated.Config_DeviceConfig_CLIENT},
 		completeFrame())
@@ -108,11 +108,9 @@ func TestNodeCapabilitiesTrackerLifetime(t *testing.T) {
 	// Without a download there is nothing to drop.
 	step("stray completion", full, completeFrame())
 
-	step("another node", capabilitiesView{}, myInfo(testLocalNum+2, "b"))
+	step("another node", capabilitiesView{}, localNodeFrame(testLocalNum+2, 2))
 	step("its data", full, licensedFrame(true), metadataFrame("2.8.0"), presetsFrame(), completeFrame())
-	step("another device with the same number", capabilitiesView{}, myInfo(testLocalNum+2, "c"))
-	feed(tracker, metadataFrame("2.8.0"))
-	step("another number without a device id", capabilitiesView{}, myInfo(testLocalNum+3, ""))
+	step("another node with the same number", capabilitiesView{}, localNodeFrame(testLocalNum+2, 3))
 }
 
 func TestNodeCapabilitiesTrackerOwnerSources(t *testing.T) {
@@ -144,7 +142,7 @@ func TestNodeCapabilitiesTrackerOwnerSources(t *testing.T) {
 
 	tracker.RecordOwner("!00000000", true)
 	check("save before any node", false, generated.Config_DeviceConfig_CLIENT)
-	feed(tracker, myInfo(testLocalNum, "a"), licensedFrame(false))
+	feed(tracker, localNodeFrame(testLocalNum, 1), licensedFrame(false))
 	check("node info", false, generated.Config_DeviceConfig_CLIENT)
 	feed(tracker, adminFrame(testLocalNum+1, owner(true)), adminFrame(testLocalNum+1, device))
 	check("another node's responses", false, generated.Config_DeviceConfig_CLIENT)
@@ -159,10 +157,10 @@ func TestNodeCapabilitiesTrackerOwnerSources(t *testing.T) {
 	check("saves to another node", false, generated.Config_DeviceConfig_ROUTER)
 
 	// Turning licensed mode on changes the number before the save is over.
-	feed(tracker, myInfo(testLocalNum+1, "a"))
+	feed(tracker, localNodeFrame(testLocalNum+1, 1))
 	tracker.RecordOwner("!00000010", true)
 	check("save to the old number", true, generated.Config_DeviceConfig_ROUTER)
-	feed(tracker, myInfo(testLocalNum+5, "b"))
+	feed(tracker, localNodeFrame(testLocalNum+5, 2))
 	tracker.RecordOwner("!00000010", true)
 	check("save to a node which is gone", false, generated.Config_DeviceConfig_CLIENT)
 
@@ -193,7 +191,7 @@ func TestNodeCapabilitiesTrackerAnnouncesChanges(t *testing.T) {
 			t.Fatalf("no change announced")
 		}
 	}
-	messageBus.Publish(bus.TopicRadioFrom, myInfo(testLocalNum, "a"))
+	messageBus.Publish(bus.TopicRadioFrom, localNodeFrame(testLocalNum, 1))
 	messageBus.Publish(bus.TopicRadioFrom, metadataFrame("2.8.0"))
 	await()
 	if got := tracker.Current().FirmwareVersion(); got != 20800 {
@@ -208,7 +206,7 @@ func TestNodeCapabilitiesTrackerAnnouncesChanges(t *testing.T) {
 			drained = true
 		}
 	}
-	messageBus.Publish(bus.TopicRadioFrom, myInfo(testLocalNum, "a"))
+	messageBus.Publish(bus.TopicRadioFrom, localNodeFrame(testLocalNum, 1))
 	messageBus.Publish(bus.TopicRadioFrom, metadataFrame("2.8.0"))
 	messageBus.Publish(bus.TopicRadioFrom, completeFrame())
 	select {
@@ -216,43 +214,4 @@ func TestNodeCapabilitiesTrackerAnnouncesChanges(t *testing.T) {
 		t.Fatalf("unchanged data was announced")
 	case <-time.After(100 * time.Millisecond):
 	}
-}
-
-func TestNodeCapabilitiesTrackerIdentity(t *testing.T) {
-	t.Parallel()
-
-	tracker := NewNodeCapabilitiesTracker()
-	identity := tracker.NodeIdentity()
-	step := func(name string, another bool, frames ...radio.DecodedFrame) {
-		t.Helper()
-		// Nothing but the identity changes, and that is announced too.
-		select {
-		case <-tracker.changes:
-		default:
-		}
-		feed(tracker, frames...)
-		got := tracker.NodeIdentity()
-		if (got != identity) != another {
-			t.Fatalf("%s: identity %d after %d", name, got, identity)
-		}
-		if another && len(tracker.changes) != 1 {
-			t.Fatalf("%s: not announced", name)
-		}
-		identity = got
-	}
-	renumbered := func(from, to uint32, id string) radio.DecodedFrame {
-		frame := myInfo(to, id)
-		frame.LocalNode = &busmsg.LocalNodeInfo{NodeNum: to, PreviousNum: from}
-
-		return frame
-	}
-
-	step("first node", false, myInfo(testLocalNum, "a"))
-	step("reconnect", false, myInfo(testLocalNum, "a"))
-	step("new number, same device", false, myInfo(testLocalNum+1, "a"))
-	step("another device with that number", true, myInfo(testLocalNum+1, "b"))
-	step("another node without a device id", true, myInfo(testLocalNum+2, ""))
-	step("its reconnect", false, myInfo(testLocalNum+2, ""))
-	step("it changes its number while connected", false, renumbered(testLocalNum+2, testLocalNum+3, ""))
-	step("another number without a device id", true, myInfo(testLocalNum+4, ""))
 }

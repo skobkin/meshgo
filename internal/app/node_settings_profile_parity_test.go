@@ -42,7 +42,7 @@ func profileNode(t *testing.T, prepare func(protoreflect.Message)) (*NodeSetting
 
 func trackFirmware(service *NodeSettingsService, metadata *generated.DeviceMetadata) *NodeCapabilitiesTracker {
 	tracker := NewNodeCapabilitiesTracker()
-	feed(tracker, myInfo(1, "a"))
+	feed(tracker, localNodeFrame(1, 1))
 	if metadata != nil {
 		feed(tracker, radio.DecodedFrame{DeviceMetadata: metadata})
 	}

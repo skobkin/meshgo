@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"slices"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/radio"
+	"github.com/skobkin/meshgo/internal/radio/busmsg"
 	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
@@ -26,19 +26,18 @@ type NodeCapabilitiesChanged struct{}
 // its end the metadata and the preset map which it didn't bring: firmware may
 // have been changed in between.
 //
-// A node which changes its number is only recognised by its device_id. Without
-// one, what was known is dropped, so a page takes its snapshot before a save.
+// Which node is connected is decided by the radio service, see
+// radio.Service.NodeIdentity. Another node may connect during a save, so a page
+// takes its snapshot before one.
 type NodeCapabilitiesTracker struct {
 	changes chan struct{}
 
 	mu       sync.RWMutex
 	current  NodeCapabilities
 	nodeNum  uint32
-	deviceID []byte
-	// formerNums are the numbers which this device had before.
-	formerNums []uint32
-	// identity counts the nodes which have been connected one after another.
 	identity uint64
+	// formerNums are the numbers which this node had before.
+	formerNums []uint32
 
 	downloading  bool
 	seenMetadata bool
@@ -59,20 +58,6 @@ func (t *NodeCapabilitiesTracker) Current() NodeCapabilities {
 	defer t.mu.RUnlock()
 
 	return t.current
-}
-
-// NodeIdentity changes when another node is connected, but not on a reconnect or
-// a new number of the same one. A node without a device_id is only known to be
-// the same if the number stays, or changes on a live connection.
-// bus.TopicNodeCapabilities tells when to read it again.
-func (t *NodeCapabilitiesTracker) NodeIdentity() uint64 {
-	if t == nil {
-		return 0
-	}
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-
-	return t.identity
 }
 
 // Start follows the frames on the bus. It has subscribed when it returns.
@@ -142,19 +127,15 @@ func (t *NodeCapabilitiesTracker) record(nodeID string, change func(source *Node
 
 func (t *NodeCapabilitiesTracker) handleFrame(frame radio.DecodedFrame) {
 	// Most frames are mesh packets, which tell nothing about the node.
-	if frame.MyInfo == nil && frame.DeviceMetadata == nil && frame.RegionPresets == nil &&
+	if frame.LocalNode == nil && frame.DeviceMetadata == nil && frame.RegionPresets == nil &&
 		frame.LocalUser == nil && frame.AdminMessage == nil && frame.ConfigCompleteID == 0 {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if frame.MyInfo != nil {
-		var previousNum uint32
-		if frame.LocalNode != nil {
-			previousNum = frame.LocalNode.PreviousNum
-		}
-		t.handleMyInfo(*frame.MyInfo, previousNum)
+	if frame.LocalNode != nil {
+		t.handleLocalNode(*frame.LocalNode)
 	}
 	source := t.current.source
 	if frame.DeviceMetadata != nil {
@@ -196,28 +177,16 @@ func (t *NodeCapabilitiesTracker) handleFrame(frame radio.DecodedFrame) {
 	t.replace(source)
 }
 
-// handleMyInfo starts a download, or announces a new number outside one.
-func (t *NodeCapabilitiesTracker) handleMyInfo(info radio.MyInfo, previousNum uint32) {
-	sameDevice := info.NodeNum == t.nodeNum
-	if len(t.deviceID) > 0 && len(info.DeviceID) > 0 {
-		sameDevice = bytes.Equal(t.deviceID, info.DeviceID)
-	}
-	renumbered := previousNum != 0 && previousNum == t.nodeNum
-	bothIdentified := len(t.deviceID) > 0 && len(info.DeviceID) > 0
-	if !sameDevice && t.nodeNum != 0 && (bothIdentified || !renumbered) {
-		t.identity++
-		t.announce()
-	}
-	if !sameDevice {
-		t.formerNums, t.deviceID = nil, nil
+// handleLocalNode drops what was known of another node. A node tells who it is at
+// the start of each download, but also when it only gets a new number.
+func (t *NodeCapabilitiesTracker) handleLocalNode(node busmsg.LocalNodeInfo) {
+	if node.Identity != t.identity {
+		t.formerNums = nil
 		t.replace(NodeCapabilitiesSource{})
-	} else if info.NodeNum != t.nodeNum && !slices.Contains(t.formerNums, t.nodeNum) {
+	} else if node.NodeNum != t.nodeNum && !slices.Contains(t.formerNums, t.nodeNum) {
 		t.formerNums = append(t.formerNums, t.nodeNum)
 	}
-	t.nodeNum = info.NodeNum
-	if len(info.DeviceID) > 0 {
-		t.deviceID = bytes.Clone(info.DeviceID)
-	}
+	t.nodeNum, t.identity = node.NodeNum, node.Identity
 	t.downloading, t.seenMetadata, t.seenPresets = true, false, false
 }
 

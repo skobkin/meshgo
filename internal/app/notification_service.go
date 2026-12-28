@@ -62,8 +62,8 @@ type NotificationService struct {
 
 // notifiedNotice is a node warning which the limit is counted for.
 type notifiedNotice struct {
-	node uint64
-	key  firmwareNoticeKey
+	identity uint64
+	key      firmwareNoticeKey
 }
 
 type messageMeta struct {
@@ -351,7 +351,7 @@ func (s *NotificationService) handleFirmwareAlert(alert firmwareAlert) {
 			delete(s.notifiedNotices, notice)
 		}
 	}
-	notice := notifiedNotice{node: alert.node, key: alert.key}
+	notice := notifiedNotice{identity: alert.identity, key: alert.key}
 	if _, ok := s.notifiedNotices[notice]; ok {
 		return
 	}

@@ -304,16 +304,16 @@ func TestImportProfileReadFailureIsNotPartial(t *testing.T) {
 	}
 }
 
-// The node changes its number during the import, and without a device_id the
-// tracker forgets it.
+// Another node connects during the import, so the tracker forgets the firmware
+// of the one which the import began with.
 func TestImportProfileDecidesAboutTAKBeforeTheSave(t *testing.T) {
 	service, node := newSettingsNode(t)
 	tracker := NewNodeCapabilitiesTracker()
-	feed(tracker, myInfo(1, ""), metadataFrame("2.7.26"))
+	feed(tracker, localNodeFrame(1, 1), metadataFrame("2.7.26"))
 	service.TrackCapabilities(tracker)
 	node.hook = func(sent sentAdmin) bool {
 		if sent.message.GetBeginEditSettings() {
-			feed(tracker, myInfo(2, ""))
+			feed(tracker, localNodeFrame(2, 2))
 		}
 
 		return false

@@ -14,7 +14,7 @@ func newTrackedSettingsNode(t *testing.T) (*NodeSettingsService, *settingsNode, 
 		PayloadVariant: &generated.Config_Device{Device: &generated.Config_DeviceConfig{}},
 	}
 	tracker := NewNodeCapabilitiesTracker()
-	feed(tracker, myInfo(1, "a"))
+	feed(tracker, localNodeFrame(1, 1))
 	service.TrackCapabilities(tracker)
 
 	return service, node, tracker
@@ -84,7 +84,7 @@ func TestNodeSettingsServiceRecordsOwnerAfterNumberChange(t *testing.T) {
 		if sent.message.GetSetOwner() == nil || sent.to != 1 {
 			return false
 		}
-		feed(tracker, myInfo(2, "a"))
+		feed(tracker, localNodeFrame(2, 1))
 		node.renumber()
 
 		return true
