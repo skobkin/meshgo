@@ -127,9 +127,10 @@ Packagers: build with `-tags no_selfupdate` to remove the self-update code; the 
 <details>
 <summary>Map view</summary>
 
-![map view](docs/screenshot_map.webp)
+The map moves and zooms smoothly. Pin colors show how long ago a node was heard. Click a pin to see the node and message
+it.
 
-![map tile loading status](docs/screenshot_map_loading_indicator.webp)
+![map view](docs/screenshot_map.webp)
 
 </details>
 <details>
