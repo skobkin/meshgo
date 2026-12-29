@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,6 +47,8 @@ type props = map[string]dbus.Variant
 // Service is a running fake BlueZ with one adapter.
 type Service struct {
 	conn *dbus.Conn
+	// closed is set when the test ends, from when on nobody listens.
+	closed atomic.Bool
 
 	mu      sync.Mutex
 	objects map[dbus.ObjectPath]map[string]props
@@ -142,7 +145,6 @@ func Start(t testing.TB) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = conn.Close() })
 
 	service := &Service{
 		conn:    conn,
@@ -153,6 +155,10 @@ func Start(t testing.TB) *Service {
 
 		discovering: make(map[dbus.Sender]bool),
 	}
+	t.Cleanup(func() {
+		service.closed.Store(true)
+		_ = conn.Close()
+	})
 	service.must(conn.Export(managerMethods{service}, "/", objectManager))
 	service.must(conn.Export(agentManagerMethods{service}, "/org/bluez", "org.bluez.AgentManager1"))
 	service.addObject(adapterPath, adapterIface, props{
@@ -250,8 +256,9 @@ func (s *Service) Known(node *Node) bool {
 	return s.objects[node.path] != nil
 }
 
+// must panics on an error, unless the test has ended while a method was running.
 func (s *Service) must(err error) {
-	if err != nil {
+	if err != nil && !s.closed.Load() {
 		panic(fmt.Sprintf("fake BlueZ: %v", err))
 	}
 }

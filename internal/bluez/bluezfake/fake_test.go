@@ -25,3 +25,16 @@ func TestStartBusLeavesNoFiles(t *testing.T) {
 		t.Errorf("files left after the test: %v", left)
 	}
 }
+
+// A client which gives up doesn't wait for the fake, so a method can still run
+// when the test ends.
+func TestServiceOutlivesItsBus(t *testing.T) {
+	node := &Node{Address: "00:00:00:00:00:02"}
+	var service *Service
+	t.Run("bus", func(t *testing.T) {
+		service = Start(t)
+		service.AddNode(node)
+	})
+
+	service.Drop(node)
+}
