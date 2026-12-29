@@ -29,6 +29,8 @@ func TestStartBusLeavesNoFiles(t *testing.T) {
 // A client which gives up doesn't wait for the fake, so a method can still run
 // when the test ends.
 func TestServiceOutlivesItsBus(t *testing.T) {
+	// A skip of the subtest alone would leave no service.
+	RequireDaemon(t)
 	node := &Node{Address: "00:00:00:00:00:02"}
 	var service *Service
 	t.Run("bus", func(t *testing.T) {
