@@ -153,7 +153,7 @@ func showBluetoothNodeDialog(
 
 // start scans until the time is over or the dialog is closed.
 func (d *bluetoothNodeDialog) start() {
-	d.showResult(bluetoothNodeScanningStatus, false, false)
+	d.showResult(bluetoothNodeScanningStatus, widget.MediumImportance, false, false)
 	d.refresh()
 	ctx, cancel := context.WithTimeout(d.ctx, bluetoothNodeScanDuration)
 	d.runAsync(func() {
@@ -182,19 +182,20 @@ func (d *bluetoothNodeDialog) finish(err error) {
 		return
 	}
 	d.refresh()
-	text := ""
+	text, importance := "", widget.MediumImportance
 	switch {
 	case err != nil && !errors.Is(err, context.Canceled):
 		settingsLogger.Warn("Bluetooth scan failed", "error", err)
-		text = sentence(err.Error())
+		text, importance = sentence(err.Error()), widget.WarningImportance
 	case len(d.visible) == 0:
 		text = "No nodes found. Check that the node is on, in range and not connected to another device."
 	}
-	d.showResult(text, true, errors.Is(err, errBluetoothOff))
+	d.showResult(text, importance, true, errors.Is(err, errBluetoothOff))
 }
 
 // showResult also updates the layout, which Fyne doesn't do for changed children.
-func (d *bluetoothNodeDialog) showResult(text string, scanAgain, openSettings bool) {
+func (d *bluetoothNodeDialog) showResult(text string, importance widget.Importance, scanAgain, openSettings bool) {
+	d.status.Importance = importance
 	d.status.SetText(text)
 	setVisible(text != "", d.status)
 	setVisible(scanAgain, d.scanAgain)
