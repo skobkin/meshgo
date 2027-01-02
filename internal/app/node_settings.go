@@ -225,6 +225,8 @@ func (s *NodeSettingsService) exchange(
 		sentTo     uint32
 		// noAnswer runs once a read of the local node is acknowledged.
 		noAnswer <-chan time.Time
+		// refusal is the failure reported for the last copy.
+		refusal *deliveryError
 	)
 	// copyOf returns which of the copies a status is about, or -1.
 	copyOf := func(update domain.MessageStatusUpdate) int {
@@ -234,6 +236,13 @@ func (s *NodeSettingsService) exchange(
 	}
 	delivered := func(update domain.MessageStatusUpdate) bool {
 		return !wantResponse && (update.Status == domain.MessageStatusAcked || update.Status == domain.MessageStatusSent)
+	}
+	// noteRefusal keeps a failure of the copy sent last. An older one fails once
+	// nothing answers to its number.
+	noteRefusal := func(update domain.MessageStatusUpdate) {
+		if update.Status == domain.MessageStatusFailed && copyOf(update) == len(requestIDs)-1 {
+			refusal = &deliveryError{wantResponse: wantResponse, reason: strings.TrimSpace(update.Reason)}
+		}
 	}
 	response := func(raw any) (*busmsg.AdminMessageEvent, bool) {
 		event, ok := raw.(busmsg.AdminMessageEvent)
@@ -251,9 +260,14 @@ func (s *NodeSettingsService) exchange(
 				if !ok {
 					return nil, false
 				}
-				if update, ok := raw.(domain.MessageStatusUpdate); ok && copyOf(update) >= 0 && delivered(update) {
+				update, ok := raw.(domain.MessageStatusUpdate)
+				if !ok || copyOf(update) < 0 {
+					continue
+				}
+				if delivered(update) {
 					return nil, true
 				}
+				noteRefusal(update)
 			case raw, ok := <-adminSub:
 				if !ok {
 					return nil, false
@@ -267,10 +281,14 @@ func (s *NodeSettingsService) exchange(
 		}
 	}
 	// failed ends the exchange, unless the answer is already there: a node may
-	// drop the connection right after it.
+	// drop the connection right after it. So does a refusal, unless the node has
+	// changed its number since.
 	failed := func(err error) (*busmsg.AdminMessageEvent, bool, error) {
 		if event, ok := answered(); ok {
 			return event, true, nil
+		}
+		if refusal != nil && node.num == sentTo {
+			return nil, false, refusal
 		}
 
 		return nil, false, err
@@ -303,7 +321,7 @@ func (s *NodeSettingsService) exchange(
 		if err != nil {
 			return failed(err)
 		}
-		noAnswer = nil
+		noAnswer, refusal = nil, nil
 		requestIDs = append(requestIDs, requestID)
 		node.requests = append(node.requests, requestID)
 		sentTo = node.num
@@ -334,6 +352,7 @@ func (s *NodeSettingsService) exchange(
 			}
 			if update.Status == domain.MessageStatusFailed {
 				// The old number fails once nothing answers to it.
+				noteRefusal(update)
 				if event, done, err := sendIfNeeded(); done || err != nil {
 					return event, err
 				}
@@ -341,7 +360,7 @@ func (s *NodeSettingsService) exchange(
 					continue
 				}
 
-				return nil, deliveryError(wantResponse, update.Reason)
+				return nil, &deliveryError{wantResponse: wantResponse, reason: strings.TrimSpace(update.Reason)}
 			}
 			if delivered(update) {
 				return nil, nil
@@ -390,16 +409,34 @@ var errAdminUnanswered = errors.New("the node acknowledged the request without a
 // adminAnswerGrace is how long a response may still follow an acknowledgement.
 const adminAnswerGrace = time.Second
 
-func deliveryError(wantResponse bool, reason string) error {
+// deliveryError is a message which ends as failed.
+type deliveryError struct {
+	wantResponse bool
+	// reason is the name of a routing error, if one is known.
+	reason string
+}
+
+func (e *deliveryError) Error() string {
 	text := "device reported settings failure"
-	if wantResponse {
+	if e.wantResponse {
 		text = "device rejected admin request"
 	}
-	if reason = strings.TrimSpace(reason); reason != "" {
-		return fmt.Errorf("%s: %s", text, reason)
+	if e.reason != "" {
+		text += ": " + e.reason
 	}
 
-	return errors.New(text)
+	return text
+}
+
+// unacknowledged reports whether the reason is a missing answer, which is no
+// refusal: the message may have arrived.
+func (e *deliveryError) unacknowledged() bool {
+	switch generated.Routing_Error(generated.Routing_Error_value[e.reason]) {
+	case generated.Routing_MAX_RETRANSMIT, generated.Routing_TIMEOUT, generated.Routing_NO_RESPONSE:
+		return true
+	default:
+		return false
+	}
 }
 
 // sendAdmin is a low-level helper that sends one admin message and normalizes the

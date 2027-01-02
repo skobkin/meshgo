@@ -2,13 +2,11 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/skobkin/meshgo/internal/config"
-	"github.com/skobkin/meshgo/internal/radio"
 	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 )
 
@@ -24,10 +22,6 @@ const (
 // NodeProfileImportCompareTimeout is what an import may take on top to look at
 // the settings which it leaves out.
 const NodeProfileImportCompareTimeout = 10 * time.Second
-
-// ErrSaveUnconfirmed tells of a save which was sent, or may have been, and which
-// the node has not confirmed.
-var ErrSaveUnconfirmed = errors.New("the node has not confirmed the save")
 
 // sessionCutsBluetooth reports whether an edit session with MQTT or Serial
 // settings would cut off the connection to the target. Firmware of unknown
@@ -90,15 +84,6 @@ func (s *NodeSettingsService) saveWithoutSession(
 	if err == nil {
 		return nil
 	}
-	written := len(node.requests) > answered
-	// Once a copy is out, a refusal to send another one tells nothing about it.
-	lostAfterwards := written && (errors.Is(err, errLinkLost) || saveCtx.Err() != nil ||
-		errors.Is(err, radio.ErrNotConnected) || errors.Is(err, radio.ErrNodeChanged) ||
-		errors.Is(err, radio.ErrNodeUnknown))
-	if !lostAfterwards && !errors.Is(err, radio.ErrWriteFailed) && !errors.Is(err, radio.ErrWriteInterrupted) {
-		return err
-	}
-	s.logger.Warn("node settings save is not confirmed", "action", action, "written", written, "error", err)
 
-	return fmt.Errorf("%w: %w", ErrSaveUnconfirmed, err)
+	return s.unconfirmedSave(saveCtx, target, action, len(node.requests) > answered, err)
 }

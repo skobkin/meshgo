@@ -222,9 +222,7 @@ func (s *NodeSettingsService) SaveChannelSettings(ctx context.Context, target No
 		}
 	}
 
-	if err := s.sendAdminAndWaitStatus(saveCtx, node, "commit_edit_settings", &generated.AdminMessage{
-		PayloadVariant: &generated.AdminMessage_CommitEditSettings{CommitEditSettings: true},
-	}); err != nil {
+	if err := s.commitEditSettings(saveCtx, target, node); err != nil {
 		s.logger.Warn("commit edit settings failed", "node_id", strings.TrimSpace(target.NodeID), "error", err)
 
 		return fmt.Errorf("commit edit settings: %w", err)

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/skobkin/meshgo/internal/radio"
 	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 	"google.golang.org/protobuf/proto"
 )
@@ -297,13 +298,58 @@ func (s *NodeSettingsService) editSettings(
 		return err
 	}
 
-	if err := s.sendAdminAndWaitStatus(saveCtx, node, "commit_edit_settings", &generated.AdminMessage{
-		PayloadVariant: &generated.AdminMessage_CommitEditSettings{CommitEditSettings: true},
-	}); err != nil {
+	if err := s.commitEditSettings(saveCtx, target, node); err != nil {
 		return fmt.Errorf("commit edit settings: %w", err)
 	}
 
 	return nil
+}
+
+// ErrSaveUnconfirmed tells of a save which was sent, or may have been, and which
+// the node has not confirmed.
+var ErrSaveUnconfirmed = errors.New("the node has not confirmed the save")
+
+// commitEditSettings ends an edit transaction.
+func (s *NodeSettingsService) commitEditSettings(ctx context.Context, target NodeSettingsTarget, node *nodeLink) error {
+	answered := len(node.requests)
+	err := s.sendAdminAndWaitStatus(ctx, node, "commit_edit_settings", &generated.AdminMessage{
+		PayloadVariant: &generated.AdminMessage_CommitEditSettings{CommitEditSettings: true},
+	})
+	if err == nil {
+		return nil
+	}
+
+	return s.unconfirmedSave(ctx, target, "commit_edit_settings", len(node.requests) > answered, err)
+}
+
+// unconfirmedSave marks err as ErrSaveUnconfirmed if the node may have acted on
+// the message which it ends. The node restarts after such a message, so its
+// confirmation can get lost. written tells whether a copy has gone out, and ctx
+// is the one which the message was sent with.
+func (s *NodeSettingsService) unconfirmedSave(
+	ctx context.Context,
+	target NodeSettingsTarget,
+	action string,
+	written bool,
+	err error,
+) error {
+	// Once a copy is out, a refusal to send another one tells nothing about it.
+	lostAfterwards := written && (errors.Is(err, errLinkLost) || ctx.Err() != nil ||
+		errors.Is(err, radio.ErrNotConnected) || errors.Is(err, radio.ErrNodeChanged) ||
+		errors.Is(err, radio.ErrNodeUnknown))
+	unconfirmed := lostAfterwards || errors.Is(err, radio.ErrWriteFailed) || errors.Is(err, radio.ErrWriteInterrupted)
+	// A reported failure says more than the time which may be up by now. Over the
+	// mesh the acknowledgement alone can be lost, so only that is no refusal.
+	var delivery *deliveryError
+	if errors.As(err, &delivery) {
+		unconfirmed = !target.IsLocal && delivery.unacknowledged()
+	}
+	if !unconfirmed {
+		return err
+	}
+	s.logger.Warn("node settings save is not confirmed", "action", action, "written", written, "error", err)
+
+	return fmt.Errorf("%w: %w", ErrSaveUnconfirmed, err)
 }
 
 // closeSaveLink ends the link of a save, and asks for the channels if the save
