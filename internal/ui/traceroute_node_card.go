@@ -56,7 +56,7 @@ func newTracerouteCardView(node tracerouteGraphNode, nodeStore *domain.NodeStore
 		return view
 	}
 	view.resolved = true
-	view.title = nodeDisplayName(stored)
+	view.title = nodeDetailedName(stored)
 	if strings.TrimSpace(stored.ShortName) != "" || strings.TrimSpace(stored.LongName) != "" {
 		view.subtitle = node.id
 	}

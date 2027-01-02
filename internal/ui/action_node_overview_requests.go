@@ -37,7 +37,7 @@ func handleNodeRequestUserInfoAction(dep RuntimeDependencies, node domain.Node) 
 
 				return
 			}
-			showNodeOverviewInfo(dep, fmt.Sprintf("Requested user info from %s.", nodeDisplayName(node)))
+			showNodeOverviewInfo(dep, fmt.Sprintf("Requested user info from %s.", nodeDetailedName(node)))
 		})
 	}()
 }
@@ -63,7 +63,7 @@ func handleNodeRequestTelemetryAction(dep RuntimeDependencies, node domain.Node,
 
 				return
 			}
-			showNodeOverviewInfo(dep, fmt.Sprintf("Requested %s telemetry from %s.", telemetryKindTitle(kind), nodeDisplayName(node)))
+			showNodeOverviewInfo(dep, fmt.Sprintf("Requested %s telemetry from %s.", telemetryKindTitle(kind), nodeDetailedName(node)))
 		})
 	}()
 }

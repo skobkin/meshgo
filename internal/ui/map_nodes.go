@@ -438,7 +438,7 @@ func setShown(object fyne.CanvasObject, shown bool) {
 }
 
 func mapMarkerTooltip(node domain.Node) string {
-	name := nodeDisplayName(node)
+	name := nodeDetailedName(node)
 	if name == "" {
 		name = node.NodeID
 	}

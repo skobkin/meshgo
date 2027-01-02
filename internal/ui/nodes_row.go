@@ -57,7 +57,7 @@ func nodesRowModelFor(node domain.Node, localNodeID string, now time.Time) nodes
 func (m nodesRowModel) name(mode nodesColumnsMode) string {
 	id := m.identity
 	if mode == nodesColumnsNarrow && id.ShortName != "" && id.LongName != "" {
-		return "[" + id.ShortName + "] " + id.LongName
+		return domain.NodeTaggedName(domain.Node{ShortName: id.ShortName, LongName: id.LongName})
 	}
 
 	return id.title()

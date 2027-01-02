@@ -64,3 +64,23 @@ func TestNodeDisplayNameByID(t *testing.T) {
 		t.Fatalf("expected empty for empty node id, got %q", got)
 	}
 }
+
+func TestNodeTaggedName(t *testing.T) {
+	tests := []struct {
+		name string
+		node Node
+		want string
+	}{
+		{name: "short and long", node: Node{NodeID: "!11111111", ShortName: " ABCD ", LongName: " Long "}, want: "[ABCD] Long"},
+		{name: "long only", node: Node{NodeID: "!11111111", LongName: "Long"}, want: "Long"},
+		{name: "short only", node: Node{NodeID: "!11111111", ShortName: "ABCD"}, want: "[ABCD]"},
+		{name: "node id fallback", node: Node{NodeID: " !11111111 ", ShortName: " "}, want: "!11111111"},
+		{name: "empty when all empty", node: Node{}, want: ""},
+	}
+
+	for _, tc := range tests {
+		if got := NodeTaggedName(tc.node); got != tc.want {
+			t.Fatalf("%s: expected %q, got %q", tc.name, tc.want, got)
+		}
+	}
+}

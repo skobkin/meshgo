@@ -11,20 +11,9 @@ import (
 	"github.com/skobkin/meshgo/internal/domain"
 )
 
-func nodeDisplayName(node domain.Node) string {
-	shortName := strings.TrimSpace(node.ShortName)
-	longName := strings.TrimSpace(node.LongName)
-	var base string
-	switch {
-	case shortName != "" && longName != "":
-		base = fmt.Sprintf("[%s] %s", shortName, longName)
-	case longName != "":
-		base = longName
-	case shortName != "":
-		base = fmt.Sprintf("[%s]", shortName)
-	default:
-		base = node.NodeID
-	}
+// nodeDetailedName is the tagged name, with a mark for infrastructure nodes.
+func nodeDetailedName(node domain.Node) string {
+	base := domain.NodeTaggedName(node)
 	if node.IsUnmessageable != nil && *node.IsUnmessageable {
 		return base + " {INFRA}"
 	}
@@ -123,14 +112,7 @@ func nodeIdentity(node domain.Node, localNodeID string) nodeIdentityView {
 
 // title is the long name, else the short name, else the ID.
 func (v nodeIdentityView) title() string {
-	switch {
-	case v.LongName != "":
-		return v.LongName
-	case v.ShortName != "":
-		return v.ShortName
-	default:
-		return v.ID
-	}
+	return domain.NodeDisplayName(domain.Node{NodeID: v.ID, ShortName: v.ShortName, LongName: v.LongName})
 }
 
 // subtitle is the ID below a name, and empty when the title is the ID.

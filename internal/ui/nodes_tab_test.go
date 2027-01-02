@@ -29,7 +29,7 @@ func TestNewNodesTabNilStoreShowsPlaceholder(t *testing.T) {
 	})
 }
 
-func TestNodeDisplayName(t *testing.T) {
+func TestNodeDetailedName(t *testing.T) {
 	tests := []struct {
 		name string
 		node domain.Node
@@ -72,7 +72,7 @@ func TestNodeDisplayName(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		if got := nodeDisplayName(tt.node); got != tt.want {
+		if got := nodeDetailedName(tt.node); got != tt.want {
 			t.Fatalf("%s: got %q want %q", tt.name, got, tt.want)
 		}
 	}

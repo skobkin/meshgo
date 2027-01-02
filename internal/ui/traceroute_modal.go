@@ -238,11 +238,11 @@ func (d *tracerouteDialog) showState() {
 func (d *tracerouteDialog) targetName() string {
 	if d.nodeStore != nil {
 		if node, ok := d.nodeStore.Get(d.target.NodeID); ok {
-			return nodeDisplayName(node)
+			return nodeDetailedName(node)
 		}
 	}
 
-	return nodeDisplayName(d.target)
+	return nodeDetailedName(d.target)
 }
 
 // centerDiagram shows the middle of a diagram that is wider than its area, the

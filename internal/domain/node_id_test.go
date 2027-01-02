@@ -13,6 +13,7 @@ func TestNormalizeNodeID(t *testing.T) {
 		{name: "unknown lower", in: "unknown", want: ""},
 		{name: "unknown upper", in: "UNKNOWN", want: ""},
 		{name: "broadcast placeholder", in: "!ffffffff", want: ""},
+		{name: "broadcast placeholder upper", in: "!FFFFFFFF", want: ""},
 	}
 
 	for _, tc := range tests {

@@ -36,7 +36,7 @@ type NodeActionHandler func(nodeID string, action NodeAction)
 // newNodeContextMenu builds the menu of a node. onMap leaves "Show on map" out
 // where there is a map to show it on already, or none at all.
 func newNodeContextMenu(node domain.Node, localID string, onMap bool, onAction NodeActionHandler) *fyne.Menu {
-	menuTitle := strings.TrimSpace(nodeDisplayName(node))
+	menuTitle := strings.TrimSpace(nodeDetailedName(node))
 	if menuTitle == "" {
 		menuTitle = "Node"
 	}

@@ -5,7 +5,7 @@ import "strings"
 // NormalizeNodeID trims and rejects placeholder/unknown node ids.
 func NormalizeNodeID(raw string) string {
 	v := strings.TrimSpace(raw)
-	if v == "" || strings.EqualFold(v, "unknown") || v == "!ffffffff" {
+	if v == "" || strings.EqualFold(v, "unknown") || strings.EqualFold(v, "!ffffffff") {
 		return ""
 	}
 

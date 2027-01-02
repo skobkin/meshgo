@@ -390,11 +390,11 @@ func (s *NotificationService) notificationPrefs() config.NotificationConfig {
 func (s *NotificationService) senderNameForMessage(msg domain.ChatMessage) string {
 	meta, ok := parseMessageMeta(msg.MetaJSON)
 	if ok {
-		if nodeID := normalizeNotificationNodeID(meta.From); nodeID != "" {
+		if nodeID := domain.NormalizeNodeID(meta.From); nodeID != "" {
 			return domain.NodeDisplayNameByID(s.nodeStore, nodeID)
 		}
 	}
-	if nodeID := normalizeNotificationNodeID(domain.NodeIDFromDMChatKey(msg.ChatKey)); nodeID != "" {
+	if nodeID := domain.NormalizeNodeID(domain.NodeIDFromDMChatKey(msg.ChatKey)); nodeID != "" {
 		return domain.NodeDisplayNameByID(s.nodeStore, nodeID)
 	}
 
@@ -442,15 +442,6 @@ func parseMessageMeta(raw string) (messageMeta, bool) {
 
 func chatTypeForNotification(chatKey string) domain.ChatType {
 	return domain.ChatTypeForKey(chatKey)
-}
-
-func normalizeNotificationNodeID(raw string) string {
-	value := strings.TrimSpace(raw)
-	if value == "" || strings.EqualFold(value, "unknown") || strings.EqualFold(value, "!ffffffff") {
-		return ""
-	}
-
-	return value
 }
 
 func nodeDiscoveredContent(event domain.NodeDiscovered) string {
