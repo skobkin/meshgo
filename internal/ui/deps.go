@@ -96,6 +96,16 @@ type NodeOverviewAction interface {
 	ListIdentityHistory(ctx context.Context, nodeID string, limit int) ([]domain.NodeIdentityHistoryEntry, error)
 }
 
+// WaypointAction reads the waypoints and sends the own ones.
+type WaypointAction interface {
+	List() []domain.Waypoint
+	Get(id uint32) (domain.Waypoint, bool)
+	// Changes has a value after the waypoints have changed, for one reader.
+	Changes() <-chan struct{}
+	Save(ctx context.Context, draft domain.WaypointDraft) (domain.Waypoint, error)
+	Delete(ctx context.Context, id uint32, forEveryone bool) error
+}
+
 // NodeFavoriteAction handles marking remote nodes as favorite on local node DB.
 type NodeFavoriteAction interface {
 	SetFavorite(ctx context.Context, targetNodeID string, favorite bool) error
@@ -163,6 +173,8 @@ type ActionDependencies struct {
 	NodeSettings              NodeSettingsAction
 	NodeOverview              NodeOverviewAction
 	NodeFavorite              NodeFavoriteAction
+	// Waypoints is nil without a waypoint service.
+	Waypoints WaypointAction
 
 	// OnApplicationIconChanged gets the stored icon after each save, on the UI thread.
 	OnApplicationIconChanged func(icon config.ApplicationIcon)

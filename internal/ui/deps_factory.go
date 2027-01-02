@@ -114,6 +114,10 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 		}
 		dep.Actions.NodeSettings = nodeSettings
 	}
+	// A nil service must stay a nil interface.
+	if rt.Connectivity.Waypoints != nil {
+		dep.Actions.Waypoints = rt.Connectivity.Waypoints
+	}
 	if rt.Connectivity.Traceroute != nil {
 		dep.Actions.Traceroute = rt.Connectivity.Traceroute
 	}

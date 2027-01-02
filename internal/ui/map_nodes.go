@@ -60,7 +60,7 @@ func (t *mapTabWidget) newMapNode(nodeID string, node domain.Node) *mapNode {
 	icon := mapPinIcon(node, t.now(), false)
 	pin := mapwidgets.NewMapMarkerWidget(icon, "", t.tooltipManager)
 	pin.SetPressHandler(func(event *desktop.MouseEvent) {
-		t.startPress(pin.Position().Add(event.Position), nodeID)
+		t.startPress(pin.Position().Add(event.Position), nodeSelection(nodeID))
 	}, t.releasePress)
 	pin.SetTapHandler(func() { t.selectNode(nodeID) })
 	pin.SetMenuHandler(func(position fyne.Position) {
@@ -252,6 +252,12 @@ func (t *mapTabWidget) listNodeObjects() bool {
 }
 
 func (t *mapTabWidget) updateEmptyNote() {
+	// Or the note would lie over the badges.
+	if len(t.wp.items) > 0 {
+		t.emptyNote.Hide()
+
+		return
+	}
 	text := mapNoPositionsText
 	if len(t.pins) > 0 {
 		text = mapNoRecentPositionsText
@@ -273,6 +279,9 @@ func (t *mapTabWidget) styleLabels() {
 		if entry.label != nil {
 			entry.label.setColors(t.Theme(), t.markerVariant)
 		}
+	}
+	for _, item := range t.wp.items {
+		item.label.setColors(t.Theme(), t.markerVariant)
 	}
 }
 
@@ -350,6 +359,7 @@ func (t *mapTabWidget) setSelection(item mapSelection) {
 		}
 	}
 	t.listNodeObjects()
+	t.listWaypointObjects()
 	t.updateEmptyNote()
 	t.render()
 }

@@ -25,6 +25,7 @@ type mapItemKind uint8
 const (
 	mapItemNone mapItemKind = iota
 	mapItemNode
+	mapItemWaypoint
 )
 
 // mapSelection names one item of the map; the zero value names none.
@@ -89,6 +90,8 @@ func (t *mapTabWidget) newPopupContent(item mapSelection) mapPopupContent {
 	switch item.kind {
 	case mapItemNode:
 		return newMapNodeCard(t, item.id)
+	case mapItemWaypoint:
+		return newMapWaypointCard(t, waypointID(item))
 	default:
 		// Only a kind without a card gets here, which is a mistake in the code.
 		panic(fmt.Sprintf("no card for map item kind %d", item.kind))
@@ -158,7 +161,7 @@ func (p *mapPopup) TappedSecondary(*fyne.PointEvent) {}
 
 // MouseDown stops a glide, as a press on the map does.
 func (p *mapPopup) MouseDown(event *desktop.MouseEvent) {
-	p.tab.startPress(p.Position().Add(event.Position), "")
+	p.tab.startPress(p.Position().Add(event.Position), mapSelection{})
 }
 
 func (p *mapPopup) MouseUp(*desktop.MouseEvent) { p.tab.releasePress() }
@@ -229,12 +232,19 @@ func mapPopupRoom(pin fyne.Position, pinSize, card, tab fyne.Size) fyne.Position
 // itemMarker is what stands for the item on the map, nil if it isn't there.
 // shown is false if it is there but hidden.
 func (t *mapTabWidget) itemMarker(item mapSelection) (marker fyne.CanvasObject, shown bool) {
-	node := t.pins[item.id]
-	if item.kind != mapItemNode || node == nil {
-		return nil, false
+	switch item.kind {
+	case mapItemNode:
+		if node := t.pins[item.id]; node != nil {
+			return node.pin, !node.hidden
+		}
+	case mapItemWaypoint:
+		if waypoint := t.wp.items[waypointID(item)]; waypoint != nil {
+			return waypoint.badge, true
+		}
+	case mapItemNone:
 	}
 
-	return node.pin, !node.hidden
+	return nil, false
 }
 
 // itemRect is where the item's marker is in the tab. ok is false if the item
@@ -250,11 +260,17 @@ func (t *mapTabWidget) itemRect(item mapSelection) (position fyne.Position, size
 
 // itemLabelRoom is the height of what is written under the item's marker.
 func (t *mapTabWidget) itemLabelRoom(item mapSelection) float32 {
-	if item.kind != mapItemNode {
-		return 0
+	switch item.kind {
+	case mapItemNode:
+		return t.labelRoom(item.id)
+	case mapItemWaypoint:
+		if waypoint := t.wp.items[waypointID(item)]; waypoint != nil {
+			return mapLabelTipGap + waypoint.label.face.Size().Height
+		}
+	case mapItemNone:
 	}
 
-	return t.labelRoom(item.id)
+	return 0
 }
 
 // nodeSelected follows the selection made on the map.
@@ -306,7 +322,12 @@ func (t *mapTabWidget) makeRoom(view mapwidgets.Viewport, item mapSelection) map
 		return view
 	}
 	pinSize := marker.Size()
-	pin := fyne.NewPos(size.Width/2-pinSize.Width/2, size.Height/2-pinSize.Height)
+	// A pin points at the place with its foot, a badge lies on it.
+	foot := pinSize.Height
+	if item.kind == mapItemWaypoint {
+		foot /= 2
+	}
+	pin := fyne.NewPos(size.Width/2-pinSize.Width/2, size.Height/2-foot)
 	card := t.popup.wantedSize(size)
 	if _, fits := mapPopupPlace(pin, pinSize, card, size, t.itemLabelRoom(item)); fits {
 		return view

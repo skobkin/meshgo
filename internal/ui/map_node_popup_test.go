@@ -638,7 +638,7 @@ func TestMapFocusWithoutTheDriversCanvas(t *testing.T) {
 		t.Fatal("the map has no focus")
 	}
 	window.Canvas().Unfocus()
-	mapTab.startPress(fyne.NewPos(10, 10), "")
+	mapTab.startPress(fyne.NewPos(10, 10), mapSelection{})
 	if window.Canvas().Focused() != fyne.Focusable(mapTab.input) {
 		t.Fatal("a press gave the map no focus")
 	}

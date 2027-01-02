@@ -76,6 +76,7 @@ type mapTabWidget struct {
 	// onPinMenu is told of a right click on a pin, at a place on the canvas.
 	onPinMenu func(nodeID string, position fyne.Position)
 
+	wp mapWaypointLayer
 	// popup is the card of the selected item, nil while closed.
 	popup   *mapPopup
 	actions mapNodeActions
@@ -195,6 +196,7 @@ func newMapTabWidget(view mapwidgets.Viewport, tileCacheDir string, localNodeID 
 		layers:         config.Default().UI.MapLayers,
 		localNodeID:    localNodeID,
 		pins:           make(map[string]*mapNode),
+		wp:             newMapWaypointLayer(),
 		markerVariant:  theme.VariantDark,
 		background:     canvas.NewRectangle(color.Transparent),
 		nodeLayer:      nodeLayer,
@@ -332,6 +334,7 @@ func (t *mapTabWidget) CreateRenderer() fyne.WidgetRenderer {
 		// Everything above takes input first; the rest below goes to the map.
 		t.input,
 		t.nodeClip,
+		t.wp.clip,
 		t.emptyNote,
 		t.progress,
 		t.unavailable,
@@ -353,7 +356,7 @@ type mapTabRenderer struct {
 
 func (r *mapTabRenderer) Layout(size fyne.Size) {
 	t := r.tab
-	for _, object := range []fyne.CanvasObject{t.background, t.tiles, t.input, t.nodeClip, t.popupLayer, t.tooltipLayer} {
+	for _, object := range []fyne.CanvasObject{t.background, t.tiles, t.input, t.nodeClip, t.wp.clip, t.popupLayer, t.tooltipLayer} {
 		object.Move(fyne.NewPos(0, 0))
 		object.Resize(size)
 	}

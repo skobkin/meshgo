@@ -143,6 +143,7 @@ func (t *mapTabWidget) render() {
 	view := t.motion.View()
 	t.tiles.SetView(view, t.motion.TargetView())
 	t.placeNodes(view, size)
+	t.placeWaypoints(view, size)
 	t.placePopup()
 	t.scaleBar.update(view.MetersPerPixel(view.Center().Latitude, t.tileSize))
 	t.updateTileStatus()

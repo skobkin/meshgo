@@ -254,6 +254,8 @@ func buildMainView(
 		closeMap = mapWidget.close
 		mapWidget.setMapLayers(dep.Data.Config.UI.MapLayers, dep.Actions.OnMapLayersChanged)
 		mapEscape = mapWidget.takeEscape
+		mapWidget.setWaypoints(dep.Actions.Waypoints,
+			resolveNodeDisplayName(dep.Data.NodeStore), waypointChannelTitle(dep.Data.ChatStore))
 		mapWidget.setNodeActions(mapNodeActions{
 			Canvas:  window.Canvas(),
 			Allowed: func(nodeID string, action NodeAction) bool { return nodeActionAvailable(dep, nodeID, action) },
@@ -281,6 +283,11 @@ func buildMainView(
 			}
 		}
 	}
+	followWaypoints(dep.Actions.Waypoints, func() {
+		if mapWidget, ok := mapTab.(*mapTabWidget); ok {
+			mapWidget.reloadWaypoints()
+		}
+	})
 	// The header is made below. Saving is only possible once it is.
 	var header *windowHeader
 	dep.Actions.OnActivityBlinkChanged = func(cfg config.ActivityBlinkConfig) { header.SetActivityBlink(cfg) }

@@ -25,9 +25,9 @@ const (
 type mapPress struct {
 	active   bool
 	dragging bool
-	// nodeID is of the pin which was pressed, if any.
-	nodeID string
-	// held is set while a drag from a pin is still short enough for a click,
+	// item is that of the pin or badge which was pressed, if any.
+	item mapSelection
+	// held is set while a drag from a marker is still short enough for a click,
 	// and dx and dy are how far it went.
 	held   bool
 	dx, dy float32
@@ -77,7 +77,7 @@ func (i *mapInput) CreateRenderer() fyne.WidgetRenderer {
 func (i *mapInput) MouseDown(event *desktop.MouseEvent) {
 	t := i.tab
 	i.stoppedGlide = t.motion.Sliding()
-	t.startPress(event.Position, "")
+	t.startPress(event.Position, mapSelection{})
 	if event.Button != desktop.MouseButtonPrimary {
 		return
 	}
@@ -107,7 +107,7 @@ func (i *mapInput) Dragged(event *fyne.DragEvent) {
 	if !t.press.dragging {
 		t.press.dx += dx
 		t.press.dy += dy
-		if t.press.nodeID != "" && math.Hypot(float64(t.press.dx), float64(t.press.dy)) < mapClickSlop {
+		if t.press.item != (mapSelection{}) && math.Hypot(float64(t.press.dx), float64(t.press.dy)) < mapClickSlop {
 			t.press.held = true
 
 			return
@@ -133,14 +133,16 @@ func (i *mapInput) DragEnd() {
 	if press.dragging {
 		t.move(t.motion.DragEnd)
 		// Fyne drops the click after 2 px, which a hand easily moves.
-		if press.nodeID == "" && press.travel < mapClickSlop {
+		if press.item == (mapSelection{}) && press.travel < mapClickSlop {
 			i.clickMap()
 		}
 
 		return
 	}
-	if node := t.pins[press.nodeID]; node != nil {
-		node.pin.Tapped(nil)
+	if marker, _ := t.itemMarker(press.item); marker != nil {
+		if tappable, ok := marker.(fyne.Tappable); ok {
+			tappable.Tapped(nil)
+		}
 	}
 }
 
@@ -201,13 +203,13 @@ func (i *mapInput) TypedKey(event *fyne.KeyEvent) {
 }
 
 // startPress stops a glide and gives the map the keys.
-func (t *mapTabWidget) startPress(pos fyne.Position, nodeID string) {
+func (t *mapTabWidget) startPress(pos fyne.Position, item mapSelection) {
 	// A release can get lost, and a second button can go down during a drag.
 	// Motion would stay dragging and never settle on a whole zoom level.
 	if t.press.dragging {
 		t.move(t.motion.DragEnd)
 	}
-	t.press = mapPress{active: true, nodeID: nodeID}
+	t.press = mapPress{active: true, item: item}
 	if c := t.canvas(); c != nil && c.Focused() != fyne.Focusable(t.input) {
 		c.Focus(t.input)
 	}
