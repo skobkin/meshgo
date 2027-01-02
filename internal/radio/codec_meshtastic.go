@@ -393,6 +393,10 @@ func isDownloadFrame(wire *generated.FromRadio) bool {
 }
 
 func decodePacket(packet *generated.MeshPacket, now time.Time, localNode uint32, out *DecodedFrame) {
+	// Before the check below, as a direct reception needs no content.
+	if links := decodeNodeLinks(packet, localNode, now); len(links) > 0 {
+		out.NodeLinks = &domain.NodeLinkReport{Links: links, ReceivedAt: now}
+	}
 	decoded := packet.GetDecoded()
 	if decoded == nil {
 		return

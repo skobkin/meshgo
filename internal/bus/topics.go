@@ -22,6 +22,8 @@ const (
 	// app.WaypointNotice.
 	TopicWaypointAdded  = "waypoint.added"
 	TopicWaypointNotice = "waypoint.notice"
+	// TopicNodeLinks carries domain.NodeLinkReport.
+	TopicNodeLinks = "node.links"
 	// TopicLocalNode carries busmsg.LocalNodeInfo, and TopicClientNotification
 	// busmsg.ClientNotification.
 	TopicLocalNode          = "node.local"

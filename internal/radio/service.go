@@ -735,6 +735,9 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 	if decoded.Waypoint != nil {
 		s.bus.Publish(bus.TopicWaypoint, *decoded.Waypoint)
 	}
+	if decoded.NodeLinks != nil {
+		s.bus.Publish(bus.TopicNodeLinks, *decoded.NodeLinks)
+	}
 	if decoded.AdminMessage != nil {
 		s.bus.Publish(bus.TopicAdminMessage, *decoded.AdminMessage)
 	}
