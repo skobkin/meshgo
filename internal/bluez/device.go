@@ -73,11 +73,15 @@ func (c *Client) startDiscovery(ctx context.Context, adapter Adapter) (stop func
 		return nil, describeError("search for devices", err)
 	}
 
-	return func() {
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
-		defer cancel()
-		_ = c.call(cleanupCtx, adapter.path, adapterInterface+".StopDiscovery").Err
-	}, nil
+	return func() { c.stopDiscovery(ctx, adapter) }, nil
+}
+
+// stopDiscovery also works after ctx has ended. It fails if there is nothing to
+// stop, which does no harm.
+func (c *Client) stopDiscovery(ctx context.Context, adapter Adapter) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
+	_ = c.call(cleanupCtx, adapter.path, adapterInterface+".StopDiscovery").Err
 }
 
 func (d *Device) exists(ctx context.Context) (bool, error) {
