@@ -310,6 +310,16 @@ func TestGATTErrorRequestNotSupported(t *testing.T) {
 	}
 }
 
+// "In Progress" alone tells a user nothing.
+func TestGATTErrorInProgress(t *testing.T) {
+	cause := dbus.Error{Name: errorInProgress, Body: []any{"In Progress"}}
+	err := gattError("read from the node", cause)
+	const want = "read from the node: Bluetooth on this computer is still busy with an earlier request (In Progress)"
+	if !isErrorName(err, errorInProgress) || err.Error() != want {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestDescribeError(t *testing.T) {
 	tests := []struct {
 		err  error

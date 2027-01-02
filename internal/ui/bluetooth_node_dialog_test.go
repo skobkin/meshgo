@@ -227,11 +227,15 @@ func TestBluetoothNodeDialogEndOfScan(t *testing.T) {
 	if d.status.Text != "No nodes found. Check that the node is on, in range and not connected to another device." {
 		t.Fatalf("unexpected status: %q", d.status.Text)
 	}
+	if d.status.Importance != widget.MediumImportance {
+		t.Fatal("finding nothing is shown as a warning")
+	}
 
 	fynetest.Tap(d.scanAgain)
 	<-scan.started
 	scan.end(t, d, errors.New("adapter is broken"))
-	if d.status.Text != "Adapter is broken." {
+	// An error must not look like the ordinary status.
+	if d.status.Text != "Adapter is broken." || d.status.Importance != widget.WarningImportance {
 		t.Fatalf("unexpected status: %q", d.status.Text)
 	}
 
@@ -246,8 +250,15 @@ func TestBluetoothNodeDialogEndOfScan(t *testing.T) {
 		t.Fatalf("unexpected status with Bluetooth turned off: %q", d.status.Text)
 	}
 
+	if d.status.Importance != widget.WarningImportance {
+		t.Fatal("Bluetooth turned off is not shown as a warning")
+	}
+
 	fynetest.Tap(d.scanAgain)
 	<-scan.started
+	if d.status.Importance != widget.MediumImportance {
+		t.Fatal("still a warning while scanning again")
+	}
 	tapInDialog(t, window, "Cancel")
 	<-scan.ctx.Done()
 }

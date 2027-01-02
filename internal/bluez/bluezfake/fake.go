@@ -59,7 +59,9 @@ type Service struct {
 	refusals    int                // how many more discoveries to refuse
 	unanswered  chan *dbus.Error   // StartDiscovery waits for its reply from here
 	starting    map[discovery]bool // which of them still wait for one
-	release     chan struct{}      // closed when the test ends
+	stateReads  map[dbus.ObjectPath]func() *dbus.Error
+	release     chan struct{}                     // closed when the test ends
+	silent      map[dbus.ObjectPath]chan struct{} // closed to fail the held calls
 	agents      map[dbus.Sender]agent
 }
 
@@ -89,6 +91,8 @@ type Node struct {
 	ConnectHangs bool
 	// DisconnectDelay is how long BlueZ waits before it disconnects.
 	DisconnectDelay time.Duration
+	// WriteDelay is how long a write takes.
+	WriteDelay time.Duration
 	// Refuse makes the node refuse to give access to its data.
 	Refuse bool
 	// LostBeforeServices makes the connection time out right after it is made.
@@ -99,6 +103,12 @@ type Node struct {
 	// ReadNotSupported makes reads fail like BlueZ reports ATT Request Not
 	// Supported.
 	ReadNotSupported bool
+	// ReadBusy makes reads fail as they do while BlueZ still runs an earlier one.
+	ReadBusy bool
+	// DropsAfterBusy makes the node disconnect shortly after such an answer, with
+	// DropReason.
+	DropsAfterBusy bool
+	DropReason     string
 	// OnWrite returns the frames the node sends in reply to a write.
 	OnWrite func(payload []byte) [][]byte
 
@@ -173,7 +183,9 @@ func Start(t testing.TB) *Service {
 
 		discovering: make(map[discovery]bool),
 		starting:    make(map[discovery]bool),
+		stateReads:  make(map[dbus.ObjectPath]func() *dbus.Error),
 		release:     make(chan struct{}),
+		silent:      make(map[dbus.ObjectPath]chan struct{}),
 	}
 	t.Cleanup(func() {
 		service.closed.Store(true)
@@ -270,6 +282,74 @@ func (s *Service) Invalidate(node *Node, names ...string) {
 	}
 	s.mu.Unlock()
 	s.must(s.conn.Emit(node.path, propsIface+".PropertiesChanged", deviceIface, props{}, names))
+}
+
+// SetSilently changes a property of the node without a signal.
+func (s *Service) SetSilently(node *Node, name string, value any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if object := s.objects[node.path]; object != nil {
+		object[deviceIface][name] = dbus.MakeVariant(value)
+	}
+}
+
+// RemoveSilently removes the node without any signal.
+func (s *Service) RemoveSilently(node *Node) {
+	s.mu.Lock()
+	delete(s.objects, node.path)
+	s.mu.Unlock()
+	for _, iface := range []string{deviceIface, propsIface} {
+		s.must(s.conn.Export(nil, node.path, iface))
+	}
+}
+
+// OnStateRead calls read before each reply about the properties of the node. It
+// may block, and an error it returns is the reply. Nil removes it.
+func (s *Service) OnStateRead(node *Node, read func() *dbus.Error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stateReads[node.path] = read
+}
+
+// StopAnswering leaves later reads and writes of the node unanswered, as BlueZ
+// does with those which are open when it removes the device.
+func (s *Service) StopAnswering(node *Node) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.silent[node.path] = make(chan struct{})
+}
+
+// FailUnanswered fails the calls which StopAnswering held, and answers later
+// ones again.
+func (s *Service) FailUnanswered(node *Node) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	close(s.silent[node.path])
+	delete(s.silent, node.path)
+}
+
+// Remove removes the node as forgetting it in the system settings does.
+func (s *Service) Remove(node *Node) {
+	s.removeObject(node.path)
+}
+
+// holdAnswer counts a call. If the node doesn't answer anymore, it blocks until
+// the test ends or the held calls are failed, which it returns the error for. Both happen under one lock, so that a counted call is known to
+// be held or not.
+func (s *Service) holdAnswer(method string, node *Node) *dbus.Error {
+	s.mu.Lock()
+	s.calls[method]++
+	failed := s.silent[node.path]
+	s.mu.Unlock()
+	if failed == nil {
+		return nil
+	}
+	select {
+	case <-failed:
+		return bluezError("Failed", "Operation failed with ATT error: 0x0e")
+	case <-s.release:
+		return nil
+	}
 }
 
 // Discovering returns how many discoveries are running.
@@ -547,6 +627,14 @@ type propertyMethods struct {
 
 func (m propertyMethods) GetAll(iface string) (props, *dbus.Error) {
 	m.s.mu.Lock()
+	read := m.s.stateReads[m.path]
+	m.s.mu.Unlock()
+	if read != nil && iface == deviceIface {
+		if err := read(); err != nil {
+			return nil, err
+		}
+	}
+	m.s.mu.Lock()
 	defer m.s.mu.Unlock()
 	properties, ok := m.s.objects[m.path][iface]
 	if !ok {
@@ -698,7 +786,9 @@ func (m charMethods) check() *dbus.Error {
 }
 
 func (m charMethods) ReadValue(_ props) ([]byte, *dbus.Error) {
-	m.s.count("ReadValue " + m.name)
+	if err := m.s.holdAnswer("ReadValue "+m.name, m.node); err != nil {
+		return nil, err
+	}
 	if m.node.DropsOnRead {
 		m.s.disconnect(m.node)
 
@@ -706,6 +796,13 @@ func (m charMethods) ReadValue(_ props) ([]byte, *dbus.Error) {
 	}
 	if err := m.check(); err != nil {
 		return nil, err
+	}
+	if m.node.ReadBusy {
+		if m.node.DropsAfterBusy {
+			time.AfterFunc(100*time.Millisecond, func() { m.s.DropFor(m.node, m.node.DropReason) })
+		}
+
+		return nil, bluezError("InProgress", "In Progress")
 	}
 	if m.node.ReadNotSupported {
 		return nil, bluezError("NotSupported", "Operation is not supported")
@@ -727,7 +824,10 @@ func (m charMethods) ReadValue(_ props) ([]byte, *dbus.Error) {
 }
 
 func (m charMethods) WriteValue(value []byte, options props) *dbus.Error {
-	m.s.count("WriteValue")
+	if err := m.s.holdAnswer("WriteValue", m.node); err != nil {
+		return err
+	}
+	time.Sleep(m.node.WriteDelay)
 	if err := m.check(); err != nil {
 		return err
 	}

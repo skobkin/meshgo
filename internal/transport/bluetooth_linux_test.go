@@ -90,6 +90,110 @@ func TestBluezTransportReportsWhyLinkWasLostWhileReading(t *testing.T) {
 	_ = tr.Close()
 }
 
+// openBluezOperation starts a read or a write which the node leaves unanswered,
+// and returns once BlueZ has it.
+func openBluezOperation(
+	t *testing.T, service *bluezfake.Service, node *bluezfake.Node, name string, start func() error,
+) <-chan error {
+	t.Helper()
+	method := map[string]string{"read": "ReadValue char0002", "write": "WriteValue"}[name]
+	calls := service.Calls(method)
+	service.StopAnswering(node)
+	result := make(chan error, 1)
+	go func() { result <- start() }()
+	waitUntil(t, "the open "+name, func() bool { return service.Calls(method) > calls })
+
+	return result
+}
+
+func waitForResult(t *testing.T, result <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-result:
+		return err
+	case <-time.After(bluetoothTestTimeout):
+		t.Fatal("the operation didn't end")
+
+		return nil
+	}
+}
+
+// BlueZ never answers what was open when it removed the device. The link is used
+// without a transport, which would end it by closing.
+func TestBluezLinkEndsOpenOperationOnRemoval(t *testing.T) {
+	for _, name := range []string{"read", "write"} {
+		t.Run(name, func(t *testing.T) {
+			service := bluezfake.Start(t)
+			node := newBluezNode()
+			service.AddNode(node)
+			link, err := newBluetoothDialer(bluetoothTestAddress, "", nil).Dial(t.Context())
+			if err != nil {
+				t.Fatalf("dial: %v", err)
+			}
+			t.Cleanup(func() { _ = closeBluetoothLink(link) })
+			result := openBluezOperation(t, service, node, name, func() error {
+				if name == "write" {
+					return link.Write(context.Background(), []byte("x"))
+				}
+				_, err := link.Read(context.Background())
+
+				return err
+			})
+
+			service.Remove(node)
+
+			if err := waitForResult(t, result); !errors.Is(err, bluez.ErrDisconnected) {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+}
+
+// BlueZ may fail an open operation right after it reported the loss. The reason
+// of the loss is what helps, whichever arrives first.
+func TestBluezTransportReportsReasonOfLossWithFailedOperation(t *testing.T) {
+	for _, name := range []string{"read", "write"} {
+		for i := range 40 {
+			t.Run(fmt.Sprintf("%s %d", name, i), func(t *testing.T) {
+				service := bluezfake.Start(t)
+				node := newBluezNode()
+				service.AddNode(node)
+				tr := newBluezTransport(defaultBluezLimits)
+				if err := tr.Connect(t.Context()); err != nil {
+					t.Fatalf("connect: %v", err)
+				}
+				t.Cleanup(func() { _ = tr.Close() })
+				waitUntil(t, "the initial drain", func() bool { return service.Calls("ReadValue char0002") > 0 })
+				var result <-chan error
+				if name == "write" {
+					result = openBluezOperation(t, service, node, name, func() error {
+						return tr.WriteFrame(context.Background(), []byte("x"))
+					})
+				} else {
+					calls := service.Calls("ReadValue char0002")
+					service.StopAnswering(node)
+					service.Queue(node, []byte("message"))
+					waitUntil(t, "the open read", func() bool { return service.Calls("ReadValue char0002") > calls })
+				}
+
+				service.DropFor(node, bluezfake.ReasonTimeout)
+				service.FailUnanswered(node)
+
+				expectTimeout := func(err error) {
+					if reason := new(bluez.DisconnectError); !errors.As(err, reason) || reason.Reason != "Timeout" {
+						t.Fatalf("unexpected error: %v", err)
+					}
+				}
+				_, err := readBluetoothFrame(t, tr)
+				expectTimeout(err)
+				if result != nil {
+					expectTimeout(waitForResult(t, result))
+				}
+			})
+		}
+	}
+}
+
 func TestBluezTransportReportsWhyLinkWasLostWhileConnecting(t *testing.T) {
 	service := bluezfake.Start(t)
 	node := newBluezNode()
@@ -187,7 +291,10 @@ func TestBluezTransportPairing(t *testing.T) {
 		{name: "new pairing", pairing: bluezfake.NodePairing{PIN: pin}, prompter: fakePrompter{passkey: passkey}, passkeys: 1},
 		{name: "existing pairing", pairing: bluezfake.NodePairing{PIN: pin, PairedWithPIN: true}, background: true},
 		{name: "no PIN", background: true},
-		{name: "no PIN and no pairing", pairing: bluezfake.NodePairing{RejectsPairing: true}, background: true},
+		{
+			name: "refused pairing", pairing: bluezfake.NodePairing{RejectsPairing: true},
+			background: true, want: bluez.ErrPairingFailed,
+		},
 		{
 			name: "background attempt asks nothing", pairing: bluezfake.NodePairing{PIN: pin},
 			prompter: fakePrompter{passkey: passkey}, background: true, want: ErrPairingNeeded, wantPause: true,
@@ -302,6 +409,29 @@ func TestBluezTransportCloseWaitsForSlowDisconnect(t *testing.T) {
 	}
 }
 
+// BlueZ still delivers a write which is open when we disconnect.
+func TestBluezTransportCloseLetsOpenWriteFinish(t *testing.T) {
+	service := bluezfake.Start(t)
+	node := newBluezNode()
+	node.WriteDelay = 200 * time.Millisecond
+	node.DisconnectDelay = time.Second
+	service.AddNode(node)
+	tr := newBluezTransport(defaultBluezLimits)
+	if err := tr.Connect(t.Context()); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	result := make(chan error, 1)
+	go func() { result <- tr.WriteFrame(context.Background(), []byte("x")) }()
+	waitUntil(t, "the open write", func() bool { return service.Calls("WriteValue") > 0 })
+
+	if err := tr.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if err := waitForResult(t, result); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+}
+
 func TestBluezTransportDoesNotSkipPairingAfterLostConnection(t *testing.T) {
 	service := bluezfake.Start(t)
 	node := newBluezNode()
@@ -314,6 +444,37 @@ func TestBluezTransportDoesNotSkipPairingAfterLostConnection(t *testing.T) {
 	}
 	if service.Calls("Connect") != 0 {
 		t.Fatal("connected without pairing")
+	}
+}
+
+// BlueZ may keep a read which an unpaired node didn't answer, and crash on the
+// next one.
+func TestBluezTransportDoesNotConnectAfterFailedPairing(t *testing.T) {
+	for name, pairing := range map[string]bluezfake.NodePairing{
+		"refused":  {RejectsPairing: true},
+		"canceled": {CancelsPairing: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			service := bluezfake.Start(t)
+			node := newBluezNode()
+			node.NodePairing = pairing
+			service.AddNode(node)
+			tr := newBluezTransport(defaultBluezLimits)
+
+			userAction := new(UserActionError)
+			if err := tr.Connect(t.Context()); !errors.Is(err, bluez.ErrPairingFailed) || errors.As(err, &userAction) {
+				t.Fatalf("unexpected first error: %v", err)
+			}
+			if err := tr.Connect(t.Context()); !errors.Is(err, ErrPairingKeepsFailing) || !errors.As(err, &userAction) {
+				t.Fatalf("unexpected second error: %v", err)
+			}
+			if service.Calls("Connect") != 0 || service.Calls("ReadValue char0003") != 0 {
+				t.Fatal("connected without pairing")
+			}
+			if service.Flag(node, "Connected") {
+				t.Fatal("the node was left connected")
+			}
+		})
 	}
 }
 
@@ -399,6 +560,53 @@ func TestBluezTransportRequestNotSupported(t *testing.T) {
 	}
 	if prompter.forgets != 0 {
 		t.Fatalf("asked to forget %d times", prompter.forgets)
+	}
+}
+
+// A busy BlueZ says nothing about the pairing either, also if the link ends right
+// after its answer.
+func TestBluezTransportBusyAccessCheck(t *testing.T) {
+	tests := []struct {
+		name   string
+		drops  bool
+		reason string
+	}{
+		{name: "link stays"},
+		{name: "link drops", drops: true, reason: bluezfake.ReasonRemote},
+		{name: "link drops without a reason", drops: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			service := bluezfake.Start(t)
+			node := newBluezNode()
+			node.PIN, node.PairedWithPIN, node.ReadBusy = "123456", true, true
+			node.DropsAfterBusy, node.DropReason = tc.drops, tc.reason
+			service.AddNode(node)
+			prompter := &fakePrompter{forgetErr: ErrPairingCanceled}
+			tr := NewBluetoothTransport(bluetoothTestAddress, "", prompter)
+
+			attempt := func(name string) {
+				err := tr.Connect(t.Context())
+				userAction := new(UserActionError)
+				if !errors.Is(err, bluez.ErrBusy) || errors.As(err, &userAction) || errors.Is(err, ErrPairingMayBeBroken) {
+					t.Fatalf("%s: unexpected error %v", name, err)
+				}
+				if tc.drops {
+					// The drop must not reach the next attempt.
+					time.Sleep(200 * time.Millisecond)
+				}
+			}
+			for range maxLostAccessChecks + 1 {
+				attempt("automatic")
+			}
+			for range maxLostAccessChecks + 1 {
+				tr.AllowPairing()
+				attempt("started by the user")
+			}
+			if prompter.forgets != 0 || service.Calls("RemoveDevice") != 0 {
+				t.Fatalf("asked to forget %d times, removed %d times", prompter.forgets, service.Calls("RemoveDevice"))
+			}
+		})
 	}
 }
 

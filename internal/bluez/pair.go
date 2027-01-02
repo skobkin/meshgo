@@ -32,6 +32,9 @@ var (
 	ErrPairingTimeout  = errors.New("pairing timed out")
 )
 
+// ErrPairingFailed means that pairing failed before a PIN was requested.
+var ErrPairingFailed = errors.New("pairing failed before the PIN was requested")
+
 const (
 	errorAlreadyExists   = "org.bluez.Error.AlreadyExists"
 	errorCanceled        = "org.bluez.Error.Canceled"
@@ -46,20 +49,6 @@ const (
 // PasskeyFunc returns the PIN shown by the node. Its context ends when BlueZ
 // doesn't need the PIN anymore.
 type PasskeyFunc func(ctx context.Context) (uint32, error)
-
-// PairingUnavailableError means that pairing failed before a PIN was requested.
-// That is normal for a node that doesn't support pairing because it has no PIN.
-type PairingUnavailableError struct {
-	Err error
-}
-
-func (e *PairingUnavailableError) Error() string {
-	return "pairing without a PIN failed: " + e.Err.Error()
-}
-
-func (e *PairingUnavailableError) Unwrap() error {
-	return e.Err
-}
 
 // Pair pairs with the device. The device must be disconnected: since BlueZ 5.81,
 // pairing over an open connection ignores the capability of our agent. An error
@@ -130,15 +119,23 @@ func pairError(ctx context.Context, err error, agent *agent) error {
 		return fmt.Errorf("%w (%w)", ErrPairingRejected, err)
 	case requested:
 		return ErrPairingTimeout
-	case ctx.Err() != nil, isErrorName(err, errorAttemptFailed, errorFailed):
+	case ctx.Err() != nil, isErrorName(err, errorAttemptFailed, errorAuthTimeout, errorFailed):
 		// BlueZ reports a lost connection as Failed, and a refused pairing by other names.
 		return fmt.Errorf("the node doesn't respond to pairing: check that it is on and in range (%w)", err)
-	case isErrorName(err, errorInProgress):
-		return describeError("pair with the node", err)
 	case errors.Is(err, ErrDeviceNotFound), isGone(err):
 		return ErrDeviceNotFound
+	case isErrorName(err, errorInProgress):
+		// For example the desktop is pairing with the node right now.
+		return fmt.Errorf("pair with the node: %w (%w)", ErrBusy, err)
 	default:
-		return &PairingUnavailableError{Err: err}
+		// AuthenticationCanceled also stands for a link lost during pairing, which its
+		// name doesn't tell apart, so it is a failed pairing like the others.
+		//
+		// A node without a PIN pairs too, so the caller has no reason to connect
+		// without a pairing. That is dangerous: BlueZ 5.88 keeps a freed read
+		// operation if the link of an unpaired node ends while a protected read is
+		// unanswered, and later reads fail or crash it.
+		return fmt.Errorf("%w (%w)", ErrPairingFailed, err)
 	}
 }
 

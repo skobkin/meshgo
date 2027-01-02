@@ -45,7 +45,15 @@ const (
 	// bluetoothErrorPairingNeedsUser: pairing with a PIN failed, so trying again
 	// without the user doesn't help.
 	bluetoothErrorPairingNeedsUser
+	// bluetoothErrorPairingFailedEarly: like bluetoothErrorPairingUnavailable, where
+	// connecting without pairing is not an option. Repeating it in a row means that
+	// the system needs the user.
+	bluetoothErrorPairingFailedEarly
 )
+
+// maxEarlyPairingFailures is how many times in a row pairing may fail before a
+// PIN is requested until the user is asked to help.
+const maxEarlyPairingFailures = 2
 
 // bluetoothBackend is the Bluetooth stack of the platform.
 type bluetoothBackend interface {
@@ -191,6 +199,9 @@ type pairingDialer struct {
 	// skippedFailures counts the attempts in a row which skipped pairing and then
 	// failed on the link.
 	skippedFailures int
+	// earlyFailures counts the attempts in a row in which pairing failed before a
+	// PIN was requested. Attempts which didn't get to pairing don't change it.
+	earlyFailures int
 }
 
 func newPairingDialer(
@@ -344,7 +355,9 @@ func (d *pairingDialer) pairAndOpen(
 		return nil, false, err
 	}
 	wasPaired = state.Paired
-	if !wasPaired {
+	if wasPaired {
+		d.earlyFailures = 0
+	} else {
 		// Losses of a pairing which is gone say nothing about the next one.
 		d.losses = 0
 	}
@@ -439,8 +452,10 @@ func (d *pairingDialer) pair(ctx context.Context, device bluetoothDevice, state 
 	d.logger.Info("pairing")
 	requests := d.requests.Load()
 	node := BluetoothNode{Name: state.Name, Address: d.address}
+	var asked atomic.Bool
 	err := runWithTimeout(ctx, d.limits.pair, func(ctx context.Context) error {
 		return device.pair(ctx, func(ctx context.Context) (uint32, error) {
+			asked.Store(true)
 			known := d.requests.Load()
 			if !d.canAsk() {
 				return 0, &pairingNeededError{requests: known}
@@ -454,6 +469,9 @@ func (d *pairingDialer) pair(ctx context.Context, device bluetoothDevice, state 
 	if notStarted := new(pairingNotStartedError); !errors.As(err, &notStarted) && ctx.Err() == nil {
 		d.pairedFor = requests
 	}
+	if err == nil || asked.Load() {
+		d.earlyFailures = 0
+	}
 	if err == nil {
 		d.logger.Info("paired")
 		// Losses of an old pairing say nothing about this one.
@@ -464,13 +482,22 @@ func (d *pairingDialer) pair(ctx context.Context, device bluetoothDevice, state 
 
 	switch class := d.backend.classify(err); {
 	case class == bluetoothErrorPairingUnavailable:
-		// Normal for a node without a PIN. If it does need a pairing, the access check
+		// Normal on Windows for a node without a PIN. If it does need a pairing, the access check
 		// finds that out.
 		d.logger.Info("pairing is not available, connecting without it", "error", err)
 
 		// The system may keep the connection for a while after a refused pairing and
 		// close it later, so don't build on it.
 		return runWithTimeout(ctx, d.limits.connect, device.disconnect)
+	case class == bluetoothErrorPairingFailedEarly && ctx.Err() == nil:
+		d.earlyFailures++
+		if d.earlyFailures < maxEarlyPairingFailures {
+			return err
+		}
+		d.earlyFailures = 0
+		d.logger.Warn("pairing keeps failing before the PIN is requested", "error", err)
+
+		return &UserActionError{Err: ErrPairingKeepsFailing}
 	case class == bluetoothErrorPairingNeedsUser,
 		errors.Is(err, ErrPairingNeeded), errors.Is(err, ErrPairingCanceled):
 		return &UserActionError{Err: err}

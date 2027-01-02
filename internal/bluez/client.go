@@ -50,6 +50,9 @@ type Client struct {
 	nextID   int
 
 	answerLimit time.Duration
+	// watchInterval and watchLimit are for the checks of Device.Watch.
+	watchInterval time.Duration
+	watchLimit    time.Duration
 }
 
 // Open connects to the system bus. It doesn't check that BlueZ is running.
@@ -65,6 +68,9 @@ func Open(ctx context.Context) (*Client, error) {
 		changed:     make(chan struct{}),
 		handlers:    make(map[int]func(*dbus.Signal)),
 		answerLimit: scanAnswerLimit,
+
+		watchInterval: watchInterval,
+		watchLimit:    watchLimit,
 	}
 	signals := make(chan *dbus.Signal, 16)
 	conn.Signal(signals)

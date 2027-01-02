@@ -22,6 +22,8 @@ var (
 	ErrAccessDenied = errors.New("the node refused access without a valid pairing")
 	// ErrRequestNotSupported says nothing about the pairing.
 	ErrRequestNotSupported = errors.New("the node doesn't support this Bluetooth request")
+	// ErrBusy says nothing about the pairing either.
+	ErrBusy = errors.New("Bluetooth on this computer is still busy with an earlier request") //nolint:staticcheck // Bluetooth is a proper name.
 )
 
 // DisconnectError is ErrDisconnected with the reason reported by BlueZ 5.83 and
