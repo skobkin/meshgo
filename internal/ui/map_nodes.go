@@ -2,7 +2,6 @@ package ui
 
 import (
 	"cmp"
-	"fmt"
 	"hash/fnv"
 	"image/color"
 	"math"
@@ -87,7 +86,7 @@ func (t *mapTabWidget) newMapNode(nodeID string, node domain.Node) *mapNode {
 // The pin's look is left to styleNode.
 func (n *mapNode) update(node domain.Node, coordinate mapwidgets.Coordinate) bool {
 	n.node = node
-	tooltip := mapMarkerTooltip(node)
+	tooltip := nodeNameWithID(node)
 	radius := 0.0
 	if node.PositionPrecisionBits != nil {
 		radius, _ = precisionBitsToRadiusMeters(*node.PositionPrecisionBits)
@@ -435,18 +434,6 @@ func setShown(object fyne.CanvasObject, shown bool) {
 	case !shown && object.Visible():
 		object.Hide()
 	}
-}
-
-func mapMarkerTooltip(node domain.Node) string {
-	name := nodeDetailedName(node)
-	if name == "" {
-		name = node.NodeID
-	}
-	if name == node.NodeID {
-		return name
-	}
-
-	return fmt.Sprintf("%s (%s)", name, node.NodeID)
 }
 
 func precisionBitsToRadiusMeters(bits uint32) (float64, bool) {

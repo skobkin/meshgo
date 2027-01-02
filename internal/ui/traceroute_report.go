@@ -59,10 +59,6 @@ func tracerouteNodeDisplay(nodeID string, nodeStore *domain.NodeStore) string {
 	if !ok {
 		return id
 	}
-	display := strings.TrimSpace(nodeDetailedName(node))
-	if display == "" || display == id {
-		return id
-	}
 
-	return fmt.Sprintf("%s (%s)", display, id)
+	return nodeNameWithID(node)
 }

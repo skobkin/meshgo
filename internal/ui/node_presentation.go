@@ -21,6 +21,17 @@ func nodeDetailedName(node domain.Node) string {
 	return base
 }
 
+// nodeNameWithID is the detailed name followed by the ID. A node without a name
+// is shown by its ID already, so the ID isn't repeated.
+func nodeNameWithID(node domain.Node) string {
+	name := nodeDetailedName(node)
+	if domain.NodeDisplayName(node) == strings.TrimSpace(node.NodeID) {
+		return name
+	}
+
+	return fmt.Sprintf("%s (%s)", name, node.NodeID)
+}
+
 func formatSeenAgo(lastSeen time.Time, now time.Time) string {
 	if lastSeen.IsZero() {
 		return "seen: ?"
