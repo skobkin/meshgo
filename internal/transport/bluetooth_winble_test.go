@@ -391,10 +391,10 @@ func TestWinbleLink(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 	want := []string{
-		bluetoothutil.MeshtasticServiceUUID().String(),
-		bluetoothutil.MeshtasticToRadioUUID().String(),
-		bluetoothutil.MeshtasticFromRadioUUID().String(),
-		bluetoothutil.MeshtasticFromNumUUID().String(),
+		bluetoothutil.MeshtasticServiceUUID,
+		bluetoothutil.MeshtasticToRadioUUID,
+		bluetoothutil.MeshtasticFromRadioUUID,
+		bluetoothutil.MeshtasticFromNumUUID,
 	}
 	if !slices.Equal(node.characterized, want) {
 		t.Fatalf("looked for %v", node.characterized)

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 )
 
 func TestSettingsTabOpenBluetoothSettingsErrorIsShown(t *testing.T) {
+	skipGUIUnderRace(t)
 	cfg := config.Default()
 	cfg.Connection.Transport = config.TransportBluetooth
 
@@ -25,12 +27,15 @@ func TestSettingsTabOpenBluetoothSettingsErrorIsShown(t *testing.T) {
 			Config: cfg,
 		},
 		Platform: PlatformDependencies{
+			BluetoothScanner: bluetoothOffScanner{},
 			OpenBluetoothSettings: func() error {
 				return errors.New("boom")
 			},
 		},
 		UIHooks: UIHooks{
 			CurrentWindow: func() fyne.Window { return window },
+			RunOnUI:       func(fn func()) { fn() },
+			RunAsync:      func(fn func()) { fn() },
 		},
 	}
 
@@ -38,13 +43,33 @@ func TestSettingsTabOpenBluetoothSettingsErrorIsShown(t *testing.T) {
 	window = fynetest.NewTempWindow(t, tab)
 	mustSelectAppTabByText(t, tab, "Connection")
 
-	openSettingsButton := mustFindButtonByText(t, tab, "Open Bluetooth Settings")
-	fynetest.Tap(openSettingsButton)
+	// The node dialog offers the system settings when Bluetooth is turned off.
+	fynetest.Tap(mustFindButtonByText(t, tab, "Choose node..."))
+	overlay := window.Canvas().Overlays().Top()
+	if overlay == nil {
+		t.Fatal("no node dialog")
+	}
+	var openSettings *widget.Button
+	for _, object := range fynetest.LaidOutObjects(overlay) {
+		if button, ok := object.(*widget.Button); ok && button.Text == openBluetoothSettingsText {
+			openSettings = button
+		}
+	}
+	if openSettings == nil {
+		t.Fatal("the node dialog doesn't offer the system settings")
+	}
+	fynetest.Tap(openSettings)
 
 	statusLabel := mustFindLabelByPrefix(t, tab, "Failed to open Bluetooth settings:")
 	if got := strings.TrimSpace(statusLabel.Text); got != "Failed to open Bluetooth settings: boom" {
 		t.Fatalf("unexpected status text: %q", got)
 	}
+}
+
+type bluetoothOffScanner struct{}
+
+func (bluetoothOffScanner) Scan(context.Context, string, func(DiscoveredBluetoothDevice)) error {
+	return errBluetoothOff
 }
 
 func TestSettingsTabBluetoothTestingHiddenByDefault(t *testing.T) {
@@ -968,24 +993,17 @@ func TestSettingsTabBluetoothEnabled(t *testing.T) {
 		if check := mustFindCheckByText(t, tab, "Enable Bluetooth LE testing transport"); check.Visible() == enabled {
 			t.Fatalf("enabled %t: testing checkbox visible %t", enabled, check.Visible())
 		}
-		manualPairing := 0
+		// Pairing in the system settings leads nowhere without Bluetooth support.
 		walkCanvasObjects(tab, func(object fyne.CanvasObject) bool {
-			switch object := object.(type) {
-			case *widget.Button:
-				if object.Text == openBluetoothSettingsText {
-					manualPairing++
-				}
-			case *widget.Label:
-				if object.Text == bluetoothPairingHint {
-					manualPairing++
-				}
+			if button, ok := object.(*widget.Button); ok && button.Text == openBluetoothSettingsText {
+				t.Fatalf("enabled %t: the system settings are offered", enabled)
+			}
+			if label, ok := object.(*widget.Label); ok && strings.Contains(label.Text, "OS Bluetooth settings") {
+				t.Fatalf("enabled %t: found a hint to pair in the system settings", enabled)
 			}
 
 			return false
 		})
-		if (manualPairing == 0) != enabled {
-			t.Fatalf("enabled %t: found %d hints to pair in the system settings", enabled, manualPairing)
-		}
 	}
 }
 

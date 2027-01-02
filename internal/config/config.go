@@ -61,7 +61,7 @@ type ConnectionConfig struct {
 	BluetoothName    string `json:"bluetooth_name,omitempty"`
 	BluetoothAdapter string `json:"bluetooth_adapter"`
 	// BluetoothTestingEnabled shows Bluetooth in the UI on systems where it isn't
-	// ready for everyone. It has no effect on Linux and Windows.
+	// supported. It has no effect on Linux and Windows.
 	BluetoothTestingEnabled bool `json:"bluetooth_testing_enabled"`
 }
 

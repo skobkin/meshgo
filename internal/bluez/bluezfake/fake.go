@@ -44,7 +44,7 @@ var UUIDs = struct{ Service, ToRadio, FromRadio, FromNum string }{
 
 type props = map[string]dbus.Variant
 
-// Service is a running fake BlueZ with one adapter.
+// Service is a running fake BlueZ. It starts with one adapter.
 type Service struct {
 	conn *dbus.Conn
 	// closed is set when the test ends, from when on nobody listens.
@@ -55,14 +55,32 @@ type Service struct {
 	nodes   map[dbus.ObjectPath]*Node
 	calls   map[string]int
 
-	discovering map[dbus.Sender]bool // which clients have started a discovery
+	discovering map[discovery]bool // which clients have started a discovery
+	refusals    int                // how many more discoveries to refuse
+	unanswered  chan *dbus.Error   // StartDiscovery waits for its reply from here
+	starting    map[discovery]bool // which of them still wait for one
+	release     chan struct{}      // closed when the test ends
 	agents      map[dbus.Sender]agent
+}
+
+type discovery struct {
+	client  dbus.Sender
+	adapter dbus.ObjectPath
 }
 
 // Node is a fake Meshtastic node. Set the exported fields before AddNode.
 type Node struct {
 	Address string
 	Name    string
+	// NoName nodes haven't told their name, so BlueZ has only an alias made of the
+	// address.
+	NoName bool
+	// RSSI is the signal strength BlueZ knows at first, none if 0.
+	RSSI int16
+	// UUIDs are the advertised services, Meshtastic if nil.
+	UUIDs []string
+	// Adapter is the ID of the adapter which sees the node, hci0 if empty.
+	Adapter string
 	// Hidden nodes are announced only while discovery is running.
 	Hidden bool
 	// Unreachable nodes are never announced.
@@ -153,19 +171,18 @@ func Start(t testing.TB) *Service {
 		calls:   make(map[string]int),
 		agents:  make(map[dbus.Sender]agent),
 
-		discovering: make(map[dbus.Sender]bool),
+		discovering: make(map[discovery]bool),
+		starting:    make(map[discovery]bool),
+		release:     make(chan struct{}),
 	}
 	t.Cleanup(func() {
 		service.closed.Store(true)
+		close(service.release)
 		_ = conn.Close()
 	})
 	service.must(conn.Export(managerMethods{service}, "/", objectManager))
 	service.must(conn.Export(agentManagerMethods{service}, "/org/bluez", "org.bluez.AgentManager1"))
-	service.addObject(adapterPath, adapterIface, props{
-		"Address": dbus.MakeVariant("00:00:00:00:00:01"),
-		"Alias":   dbus.MakeVariant("fake adapter"),
-		"Powered": dbus.MakeVariant(true),
-	}, adapterMethods{service})
+	service.addAdapter(adapterPath, "00:00:00:00:00:01")
 	reply, err := conn.RequestName(busName, dbus.NameFlagDoNotQueue)
 	if err != nil || reply != dbus.RequestNameReplyPrimaryOwner {
 		t.Fatalf("claim %s: %v %v", busName, reply, err)
@@ -180,13 +197,96 @@ func (s *Service) Stop() {
 	s.must(err)
 }
 
+// AddAdapter adds another adapter which is turned on, for example "hci1".
+func (s *Service) AddAdapter(id string) {
+	s.addAdapter(dbus.ObjectPath("/org/bluez/"+id), "00:00:00:00:00:02")
+}
+
+func (s *Service) addAdapter(path dbus.ObjectPath, address string) {
+	s.addObject(path, adapterIface, props{
+		"Address": dbus.MakeVariant(address),
+		"Alias":   dbus.MakeVariant("fake adapter"),
+		"Powered": dbus.MakeVariant(true),
+	}, adapterMethods{s, path})
+}
+
+// RefuseDiscovery makes the next calls of StartDiscovery fail as they do while
+// BlueZ is busy.
+func (s *Service) RefuseDiscovery(times int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refusals = times
+}
+
+// LeaveDiscoveryUnanswered makes StartDiscovery search without ever replying, as
+// BlueZ does if another client asks for a discovery meanwhile.
+func (s *Service) LeaveDiscoveryUnanswered() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.unanswered = make(chan *dbus.Error, 1)
+}
+
+// AnswerDiscovery replies to the StartDiscovery which was left unanswered. Later
+// ones are answered at once.
+func (s *Service) AnswerDiscovery() {
+	s.answer(nil)
+}
+
+// AbandonDiscovery ends the unanswered call as the bus does when BlueZ exits.
+func (s *Service) AbandonDiscovery() {
+	s.answer(dbus.NewError("org.freedesktop.DBus.Error.NoReply", []any{"the name owner left the bus"}))
+}
+
+func (s *Service) answer(reply *dbus.Error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.starting)
+	s.unanswered <- reply
+	s.unanswered = nil
+}
+
+// ResumeDiscovery reports that the interrupted discovery runs again.
+func (s *Service) ResumeDiscovery() {
+	s.setProperty(adapterPath, adapterIface, "Discovering", true)
+}
+
+// Change changes a property of the node, if BlueZ knows it.
+func (s *Service) Change(node *Node, name string, value any) {
+	s.setProperty(node.path, deviceIface, name, value)
+}
+
+// Invalidate removes properties of the node, as BlueZ does with RSSI when the
+// discovery ends.
+func (s *Service) Invalidate(node *Node, names ...string) {
+	s.mu.Lock()
+	object := s.objects[node.path]
+	if object == nil {
+		s.mu.Unlock()
+
+		return
+	}
+	for _, name := range names {
+		delete(object[deviceIface], name)
+	}
+	s.mu.Unlock()
+	s.must(s.conn.Emit(node.path, propsIface+".PropertiesChanged", deviceIface, props{}, names))
+}
+
+// Discovering returns how many discoveries are running.
+func (s *Service) Discovering() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return len(s.discovering)
+}
+
 // AddNode adds a node. Unless it is hidden or unreachable, BlueZ knows it at once.
 func (s *Service) AddNode(node *Node) {
-	node.path = dbus.ObjectPath(string(adapterPath) + "/dev_" + strings.ReplaceAll(node.Address, ":", "_"))
+	node.path = node.adapterPath() + dbus.ObjectPath("/dev_"+strings.ReplaceAll(node.Address, ":", "_"))
 	node.abort = make(chan struct{})
 	s.mu.Lock()
 	s.nodes[node.path] = node
-	announce := !node.Unreachable && (!node.Hidden || len(s.discovering) > 0)
+	announce := !node.Unreachable && (!node.Hidden || s.isDiscovering(node.adapterPath()))
 	s.mu.Unlock()
 	if announce {
 		s.announce(node)
@@ -270,17 +370,40 @@ func (s *Service) count(method string) {
 }
 
 func (s *Service) announce(node *Node) {
-	s.addObject(node.path, deviceIface, props{
+	uuids := node.UUIDs
+	if uuids == nil {
+		uuids = []string{UUIDs.Service}
+	}
+	device := props{
 		"Address":          dbus.MakeVariant(node.Address),
 		"AddressType":      dbus.MakeVariant("random"),
-		"Name":             dbus.MakeVariant(node.Name),
 		"Alias":            dbus.MakeVariant(node.Name),
-		"UUIDs":            dbus.MakeVariant([]string{UUIDs.Service}),
+		"UUIDs":            dbus.MakeVariant(uuids),
 		"Connected":        dbus.MakeVariant(false),
 		"Paired":           dbus.MakeVariant(node.paired()),
 		"Bonded":           dbus.MakeVariant(node.paired()),
 		"ServicesResolved": dbus.MakeVariant(false),
-	}, deviceMethods{s, node})
+	}
+	if node.NoName {
+		device["Alias"] = dbus.MakeVariant(strings.ReplaceAll(node.Address, ":", "-"))
+	} else {
+		device["Name"] = dbus.MakeVariant(node.Name)
+	}
+	if node.RSSI != 0 {
+		device["RSSI"] = dbus.MakeVariant(node.RSSI)
+	}
+	s.addObject(node.path, deviceIface, device, deviceMethods{s, node})
+}
+
+// isDiscovering needs the lock.
+func (s *Service) isDiscovering(adapter dbus.ObjectPath) bool {
+	for running := range s.discovering {
+		if running.adapter == adapter {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (s *Service) addObject(path dbus.ObjectPath, iface string, properties props, methods any) {
@@ -291,12 +414,14 @@ func (s *Service) addObject(path dbus.ObjectPath, iface string, properties props
 		return
 	}
 	s.objects[path] = map[string]props{iface: properties}
+	// The stored map may change while the signal below is encoded.
+	announced := copyProps(properties)
 	s.mu.Unlock()
 	if methods != nil {
 		s.must(s.conn.Export(methods, path, iface))
 	}
 	s.must(s.conn.Export(propertyMethods{s, path}, path, propsIface))
-	s.must(s.conn.Emit("/", objectManager+".InterfacesAdded", path, map[string]props{iface: properties}))
+	s.must(s.conn.Emit("/", objectManager+".InterfacesAdded", path, map[string]props{iface: announced}))
 }
 
 func (s *Service) removeObject(path dbus.ObjectPath) {
@@ -343,6 +468,14 @@ const (
 	fromRadioChar = "char0002"
 	fromNumChar   = "char0003"
 )
+
+func (n *Node) adapterPath() dbus.ObjectPath {
+	if n.Adapter == "" {
+		return adapterPath
+	}
+
+	return dbus.ObjectPath("/org/bluez/" + n.Adapter)
+}
 
 func (n *Node) service() dbus.ObjectPath { return n.path + "/service0001" }
 
@@ -434,7 +567,10 @@ func (m propertyMethods) Get(iface, name string) (dbus.Variant, *dbus.Error) {
 	return value, nil
 }
 
-type adapterMethods struct{ s *Service }
+type adapterMethods struct {
+	s    *Service
+	path dbus.ObjectPath
+}
 
 func (m adapterMethods) SetDiscoveryFilter(_ props) *dbus.Error {
 	return nil
@@ -443,21 +579,38 @@ func (m adapterMethods) SetDiscoveryFilter(_ props) *dbus.Error {
 func (m adapterMethods) StartDiscovery(sender dbus.Sender) *dbus.Error {
 	m.s.count("StartDiscovery")
 	m.s.mu.Lock()
-	if m.s.discovering[sender] {
+	key := discovery{sender, m.path}
+	if powered, _ := m.s.objects[m.path][adapterIface]["Powered"].Value().(bool); !powered {
+		m.s.mu.Unlock()
+
+		return bluezError("NotReady", "Resource Not Ready")
+	}
+	if m.s.refusals > 0 || m.s.discovering[key] {
+		m.s.refusals = max(m.s.refusals-1, 0)
 		m.s.mu.Unlock()
 
 		return bluezError("InProgress", "Operation already in progress")
 	}
-	m.s.discovering[sender] = true
+	m.s.discovering[key] = true
+	unanswered := m.s.unanswered
+	m.s.starting[key] = unanswered != nil
 	var found []*Node
 	for _, node := range m.s.nodes {
-		if !node.Unreachable {
+		if !node.Unreachable && node.adapterPath() == m.path {
 			found = append(found, node)
 		}
 	}
 	m.s.mu.Unlock()
+	m.s.setProperty(m.path, adapterIface, "Discovering", true)
 	for _, node := range found {
 		m.s.announce(node)
+	}
+	if unanswered != nil {
+		select {
+		case reply := <-unanswered:
+			return reply
+		case <-m.s.release:
+		}
 	}
 
 	return nil
@@ -466,11 +619,23 @@ func (m adapterMethods) StartDiscovery(sender dbus.Sender) *dbus.Error {
 func (m adapterMethods) StopDiscovery(sender dbus.Sender) *dbus.Error {
 	m.s.count("StopDiscovery")
 	m.s.mu.Lock()
-	defer m.s.mu.Unlock()
-	if !m.s.discovering[sender] {
+	key := discovery{sender, m.path}
+	if !m.s.discovering[key] {
+		m.s.mu.Unlock()
+
 		return bluezError("Failed", "No discovery started")
 	}
-	delete(m.s.discovering, sender)
+	if m.s.starting[key] {
+		m.s.mu.Unlock()
+
+		return bluezError("InProgress", "Operation already in progress")
+	}
+	delete(m.s.discovering, key)
+	last := !m.s.isDiscovering(m.path)
+	m.s.mu.Unlock()
+	if last {
+		m.s.setProperty(m.path, adapterIface, "Discovering", false)
+	}
 
 	return nil
 }

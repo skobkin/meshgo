@@ -184,10 +184,10 @@ func (d *bluezDevice) subscribe(ctx context.Context, limits dialerLimits, link *
 		return describeTimeout(link.explain(ctx, err), "the node didn't list its services in time")
 	}
 	chars, err := link.device.Characteristics(ctx,
-		bluetoothutil.MeshtasticServiceUUID().String(),
-		bluetoothutil.MeshtasticToRadioUUID().String(),
-		bluetoothutil.MeshtasticFromRadioUUID().String(),
-		bluetoothutil.MeshtasticFromNumUUID().String(),
+		bluetoothutil.MeshtasticServiceUUID,
+		bluetoothutil.MeshtasticToRadioUUID,
+		bluetoothutil.MeshtasticFromRadioUUID,
+		bluetoothutil.MeshtasticFromNumUUID,
 	)
 	if err != nil {
 		return err

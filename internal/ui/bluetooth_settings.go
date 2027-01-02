@@ -21,7 +21,6 @@ import (
 const (
 	noBluetoothNodeText         = "Not chosen"
 	openBluetoothSettingsText   = "Open Bluetooth Settings"
-	bluetoothPairingHint        = "Pair the node in OS Bluetooth settings before connecting."
 	bluetoothAdapterListTimeout = 5 * time.Second
 )
 
@@ -116,13 +115,6 @@ func newBluetoothSettingsForm(dep RuntimeDependencies, setStatus func(string)) *
 	f.rows = []fyne.CanvasObject{
 		widget.NewLabel("Node"), container.NewVBox(f.nameText, buttons),
 		widget.NewLabel(""), advanced,
-	}
-	if !dep.Platform.BluetoothEnabled {
-		// The user has to pair the node outside of the app.
-		buttons.Add(widget.NewButton(openBluetoothSettingsText, openSettings))
-		hint := widget.NewLabel(bluetoothPairingHint)
-		hint.Wrapping = fyne.TextWrapWord
-		f.rows = append(f.rows, widget.NewLabel(""), hint)
 	}
 	buttons.Add(newExperimentalMark(dep, experimentalWindowsBluetooth))
 

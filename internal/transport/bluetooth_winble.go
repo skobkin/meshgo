@@ -371,10 +371,10 @@ func (d *winbleDevice) subscribe(ctx context.Context, limits dialerLimits, link 
 	d.logger.Debug("waiting for services")
 	chars, err := withTimeout(ctx, limits.services, func(ctx context.Context) ([]winbleCharacteristic, error) {
 		return link.connection.Characteristics(ctx,
-			bluetoothutil.MeshtasticServiceUUID().String(),
-			bluetoothutil.MeshtasticToRadioUUID().String(),
-			bluetoothutil.MeshtasticFromRadioUUID().String(),
-			bluetoothutil.MeshtasticFromNumUUID().String(),
+			bluetoothutil.MeshtasticServiceUUID,
+			bluetoothutil.MeshtasticToRadioUUID,
+			bluetoothutil.MeshtasticFromRadioUUID,
+			bluetoothutil.MeshtasticFromNumUUID,
 		)
 	})
 	if err != nil {

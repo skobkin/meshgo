@@ -194,6 +194,9 @@ func TestValidateBluetoothAddress(t *testing.T) {
 		{name: "valid upper", input: "AA:BB:CC:DD:EE:FF"},
 		{name: "valid lower", input: "aa:bb:cc:dd:ee:ff"},
 		{name: "empty", input: "   ", wantErr: true},
+		{name: "without colons", input: "AABBCCDDEE0F"},
+		{name: "too short", input: "AA:BB:CC:DD:EE", wantErr: true},
+		{name: "too long", input: "AA:BB:CC:DD:EE:FF:00", wantErr: true},
 		{name: "invalid", input: "not-a-mac", wantErr: true},
 	}
 

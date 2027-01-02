@@ -2,14 +2,14 @@ package transport
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"strings"
 	"sync"
 	"time"
-
-	"tinygo.org/x/bluetooth"
 )
 
 const (
@@ -386,12 +386,12 @@ func closeBluetoothLink(link bluetoothLink) error {
 	return link.Close(ctx)
 }
 
-// NormalizeBluetoothAddress adds missing colons, which the parser accepts but the
-// system doesn't. An invalid address is reported by validateBluetoothAddress.
+// NormalizeBluetoothAddress adds missing colons, because the system wants them.
+// An invalid address is reported by validateBluetoothAddress.
 func NormalizeBluetoothAddress(address string) string {
 	address = strings.ToUpper(strings.TrimSpace(address))
-	if mac, err := bluetooth.ParseMAC(address); err == nil {
-		return mac.String()
+	if mac, err := parseBluetoothAddress(address); err == nil {
+		return mac
 	}
 
 	return address
@@ -401,9 +401,20 @@ func validateBluetoothAddress(address string) error {
 	if address == "" {
 		return errors.New("bluetooth address is empty")
 	}
-	if _, err := bluetooth.ParseMAC(strings.ToUpper(address)); err != nil {
+	if _, err := parseBluetoothAddress(address); err != nil {
 		return fmt.Errorf("invalid bluetooth address %q: %w", address, err)
 	}
 
 	return nil
+}
+
+// parseBluetoothAddress accepts an address with or without colons and returns it
+// as the system writes it.
+func parseBluetoothAddress(address string) (string, error) {
+	raw, err := hex.DecodeString(strings.ReplaceAll(address, ":", ""))
+	if err != nil || len(raw) != 6 {
+		return "", errors.New("expected 12 hexadecimal digits")
+	}
+
+	return strings.ToUpper(net.HardwareAddr(raw).String()), nil
 }

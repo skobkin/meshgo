@@ -1,7 +1,7 @@
 //go:build linux
 
 // Package bluez is a small client for BlueZ, the Linux Bluetooth service. It
-// covers what a connection to a Meshtastic node needs. Every operation can be
+// covers what finding a Meshtastic node and connecting to it need. Every operation can be
 // canceled, and closing the client releases everything it holds in BlueZ.
 package bluez
 
@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -26,6 +27,7 @@ const (
 	objectManager       = "org.freedesktop.DBus.ObjectManager"
 
 	signalPropertiesChanged = propertiesInterface + ".PropertiesChanged"
+	signalInterfacesAdded   = objectManager + ".InterfacesAdded"
 	signalInterfacesRemoved = objectManager + ".InterfacesRemoved"
 	signalDisconnected      = deviceInterface + ".Disconnected"
 	signalNameOwnerChanged  = "org.freedesktop.DBus.NameOwnerChanged"
@@ -46,6 +48,8 @@ type Client struct {
 	changed  chan struct{} // closed and replaced on every BlueZ signal
 	handlers map[int]func(*dbus.Signal)
 	nextID   int
+
+	answerLimit time.Duration
 }
 
 // Open connects to the system bus. It doesn't check that BlueZ is running.
@@ -57,9 +61,10 @@ func Open(ctx context.Context) (*Client, error) {
 	}
 
 	client := &Client{
-		conn:     conn,
-		changed:  make(chan struct{}),
-		handlers: make(map[int]func(*dbus.Signal)),
+		conn:        conn,
+		changed:     make(chan struct{}),
+		handlers:    make(map[int]func(*dbus.Signal)),
+		answerLimit: scanAnswerLimit,
 	}
 	signals := make(chan *dbus.Signal, 16)
 	conn.Signal(signals)
