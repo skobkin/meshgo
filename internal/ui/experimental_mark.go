@@ -8,6 +8,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -220,4 +221,13 @@ func (r *experimentalMarkRenderer) Refresh() {
 	if glyph, ok := r.picture.(*nodeGlyphIcon); ok {
 		glyph.sync()
 	}
+}
+
+// newTooltipScroll is a vertical scroll for a page with marks. Scrolling moves a
+// mark away from its open tooltip, so it closes that until the pointer moves.
+func newTooltipScroll(tooltips *widgets.HoverTooltipManager, content fyne.CanvasObject) *container.Scroll {
+	scroll := container.NewVScroll(content)
+	scroll.OnScrolled = func(fyne.Position) { tooltips.Expire() }
+
+	return scroll
 }

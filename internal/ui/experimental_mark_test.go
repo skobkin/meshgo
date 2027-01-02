@@ -375,6 +375,61 @@ func TestExperimentalMarkHideClosesTheTooltip(t *testing.T) {
 	}
 }
 
+// The tooltip lies in a layer of the window, so it doesn't scroll with its mark.
+func TestScrollingASettingsPageClosesTheTooltipOfItsMark(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	for name, build := range map[string]func(RuntimeDependencies) fyne.CanvasObject{
+		"app settings": func(dep RuntimeDependencies) fyne.CanvasObject {
+			return newSettingsSubTabPage(dep.tooltips, newMQTTProxySettings(dep, true, scheduleOnUI).content)
+		},
+		"node settings": func(dep RuntimeDependencies) fyne.CanvasObject {
+			page, _ := newNodeSecuritySettingsPage(dep, nil)
+
+			return page
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fynetest.NewTempApp(t)
+			useExperimentalTimers(t)
+			layer := container.NewWithoutLayout()
+			dep := newNodeSettingsRuntimeDeps(&nodeSettingsActionSpy{})
+			dep.tooltips = widgets.NewHoverTooltipManager(layer)
+			page := build(dep)
+			window := fynetest.NewTempWindow(t, container.NewStack(page, layer))
+			window.Resize(fyne.NewSize(600, 200))
+			var scroll *container.Scroll
+			walkRenderedObjects(page, func(object fyne.CanvasObject) {
+				if found, ok := object.(*container.Scroll); ok && scroll == nil {
+					scroll = found
+				}
+			})
+			if scroll == nil {
+				t.Fatal("the page doesn't scroll")
+			}
+			mark := marksIn(scroll.Content)[0]
+			mark.MouseIn(&desktop.MouseEvent{})
+			if len(layer.Objects) != 1 {
+				t.Fatal("expected the tooltip")
+			}
+
+			scroll.Scrolled(&fyne.ScrollEvent{Scrolled: fyne.NewDelta(0, -20)})
+
+			if scroll.Offset.Y == 0 {
+				t.Fatal("expected the page to scroll")
+			}
+			if len(layer.Objects) != 0 {
+				t.Fatal("the tooltip stayed where the mark was")
+			}
+			mark.MouseMoved(&desktop.MouseEvent{})
+			if len(layer.Objects) != 1 {
+				t.Fatal("expected the tooltip again once the pointer moves on the mark")
+			}
+		})
+	}
+}
+
 func TestExperimentalMarkSize(t *testing.T) {
 	f := newExperimentalMarkFixture(t)
 

@@ -83,5 +83,5 @@ func wrapNodeSettingsPage(content fyne.CanvasObject, controls *nodeSettingsPageC
 
 	controls.guardSave()
 
-	return container.NewBorder(nil, controls.root, nil, nil, container.NewVScroll(content))
+	return container.NewBorder(nil, controls.root, nil, nil, newTooltipScroll(controls.loads.dep.tooltips, content))
 }

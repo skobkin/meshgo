@@ -19,6 +19,7 @@ import (
 	"github.com/skobkin/meshgo/internal/app"
 	"github.com/skobkin/meshgo/internal/config"
 	"github.com/skobkin/meshgo/internal/landiscovery"
+	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
 const (
@@ -794,14 +795,14 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		poweredByRow,
 	))
 
-	generalTab := newSettingsSubTabPage(iconBlock, startupBlock, messagingBlock)
-	connectionTab := newSettingsSubTabPage(connectionBlock)
-	mapTab := newSettingsSubTabPage(mapBlock)
-	mqttTab := newSettingsSubTabPage(mqttProxy.content)
-	historyTab := newSettingsSubTabPage(historyBlock)
-	notificationsTab := newSettingsSubTabPage(notificationsBlock)
-	maintenanceTab := newSettingsSubTabPage(loggingBlock, maintenanceBlock)
-	aboutTab := newSettingsSubTabPage(versionBlock)
+	generalTab := newSettingsSubTabPage(dep.tooltips, iconBlock, startupBlock, messagingBlock)
+	connectionTab := newSettingsSubTabPage(dep.tooltips, connectionBlock)
+	mapTab := newSettingsSubTabPage(dep.tooltips, mapBlock)
+	mqttTab := newSettingsSubTabPage(dep.tooltips, mqttProxy.content)
+	historyTab := newSettingsSubTabPage(dep.tooltips, historyBlock)
+	notificationsTab := newSettingsSubTabPage(dep.tooltips, notificationsBlock)
+	maintenanceTab := newSettingsSubTabPage(dep.tooltips, loggingBlock, maintenanceBlock)
+	aboutTab := newSettingsSubTabPage(dep.tooltips, versionBlock)
 
 	subTabs := container.NewAppTabs(
 		container.NewTabItem("General", generalTab),
@@ -834,10 +835,10 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 	return tab
 }
 
-func newSettingsSubTabPage(content ...fyne.CanvasObject) fyne.CanvasObject {
+func newSettingsSubTabPage(tooltips *widgets.HoverTooltipManager, content ...fyne.CanvasObject) fyne.CanvasObject {
 	page := container.NewVBox(content...)
 
-	return container.NewVScroll(container.NewPadded(page))
+	return newTooltipScroll(tooltips, container.NewPadded(page))
 }
 
 // isAutostartWarning reports an error of a save which has stored the settings.
