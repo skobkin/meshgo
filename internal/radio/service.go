@@ -44,11 +44,23 @@ type SendResult struct {
 
 type sendRequest struct {
 	chatKey string
-	text    string
-	opts    TextSendOptions
-	result  chan SendResult
+	// chatRevision and localNodeID are what the sender meant, as in
+	// TextSendOptions.
+	chatRevision uint64
+	localNodeID  string
+	payload      outboxPayload
+	result       chan SendResult
 	// link is the connection which was there when the message was queued.
 	link linkTicket
+}
+
+// outboxPayload is what one kind of message does on its way out.
+type outboxPayload struct {
+	// encode is called once the channel and the node have been checked.
+	encode func() (EncodedText, error)
+	// publish tells about a frame which was written. revision is the chat revision
+	// which the chat key belongs to.
+	publish func(sent EncodedText, revision uint64) SendResult
 }
 
 type ackTrackState struct {
@@ -218,7 +230,14 @@ func (s *Service) SendText(chatKey, text string, opts TextSendOptions) <-chan Se
 		return resCh
 	}
 
-	s.outbox <- sendRequest{chatKey: chatKey, text: text, opts: opts, result: resCh, link: s.ticket()}
+	s.outbox <- sendRequest{
+		chatKey:      chatKey,
+		chatRevision: opts.ChatRevision,
+		localNodeID:  opts.LocalNodeID,
+		payload:      s.textPayload(chatKey, text, opts),
+		result:       resCh,
+		link:         s.ticket(),
+	}
 
 	return resCh
 }
@@ -789,12 +808,12 @@ func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
 		}
 		// Held until the message is published.
 		defer s.channels.lock.unlock()
-		if err := s.checkChannel(req.opts.ChatRevision); err != nil {
+		if err := s.checkChannel(req.chatRevision); err != nil {
 			return SendResult{Err: err}
 		}
-		revision = req.opts.ChatRevision
+		revision = req.chatRevision
 	}
-	if req.opts.LocalNodeID != "" {
+	if req.localNodeID != "" {
 		lockCtx, cancel := context.WithTimeout(ctx, sendTimeout)
 		locked := s.node.lock.lock(lockCtx)
 		cancel()
@@ -803,11 +822,11 @@ func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
 		}
 		// Held until the message is written.
 		defer s.node.lock.unlock()
-		if err := s.node.check(req.opts.LocalNodeID); err != nil {
+		if err := s.node.check(req.localNodeID); err != nil {
 			return SendResult{Err: err}
 		}
 	}
-	encoded, err := s.codec.EncodeText(req.chatKey, req.text, req.opts)
+	encoded, err := req.payload.encode()
 	if err != nil {
 		return SendResult{Err: fmt.Errorf("encode outgoing message: %w", err)}
 	}
@@ -824,30 +843,45 @@ func (s *Service) handleSend(ctx context.Context, req sendRequest) SendResult {
 		return SendResult{Err: fmt.Errorf("send outgoing frame: %w", err)}
 	}
 
-	now := time.Now()
-	initialStatus := domain.MessageStatusPending
-	replaces := strings.TrimSpace(req.opts.ReplacesDeviceMessageID)
-	// Nothing more is expected of the attempt which this one takes over from.
-	s.clearAckTracked(replaces)
-	msg := domain.ChatMessage{
-		DeviceMessageID:        encoded.DeviceMessageID,
-		ReplyToDeviceMessageID: strings.TrimSpace(req.opts.ReplyToDeviceMessageID),
-		Emoji:                  req.opts.Emoji,
-		ChatKey:                req.chatKey,
-		ChatRevision:           revision,
-		Direction:              domain.MessageDirectionOut,
-		Body:                   req.text,
-		Status:                 initialStatus,
-		At:                     now,
-		MetaJSON:               outgoingMessageMetaJSON(s.LocalNodeID()),
+	return req.payload.publish(encoded, revision)
+}
 
-		ReplacesDeviceMessageID: replaces,
+// textPayload is a text message or a reaction.
+func (s *Service) textPayload(chatKey, text string, opts TextSendOptions) outboxPayload {
+	return outboxPayload{
+		encode: func() (EncodedText, error) {
+			return s.codec.EncodeText(chatKey, text, opts)
+		},
+		publish: func(encoded EncodedText, revision uint64) SendResult {
+			now := time.Now()
+			replaces := strings.TrimSpace(opts.ReplacesDeviceMessageID)
+			// Nothing more is expected of the attempt which this one takes over from.
+			s.clearAckTracked(replaces)
+			msg := domain.ChatMessage{
+				DeviceMessageID:        encoded.DeviceMessageID,
+				ReplyToDeviceMessageID: strings.TrimSpace(opts.ReplyToDeviceMessageID),
+				Emoji:                  opts.Emoji,
+				ChatKey:                chatKey,
+				ChatRevision:           revision,
+				Direction:              domain.MessageDirectionOut,
+				Body:                   text,
+				Status:                 domain.MessageStatusPending,
+				At:                     now,
+				MetaJSON:               outgoingMessageMetaJSON(s.LocalNodeID()),
+
+				ReplacesDeviceMessageID: replaces,
+			}
+
+			s.publishFrameOut(encoded.Payload)
+			s.bus.Publish(bus.TopicTextMessage, msg)
+
+			return SendResult{Message: msg}
+		},
 	}
+}
 
-	s.bus.Publish(bus.TopicRawFrameOut, busmsg.RawFrame{Hex: strings.ToUpper(hex.EncodeToString(encoded.Payload)), Len: len(encoded.Payload)})
-	s.bus.Publish(bus.TopicTextMessage, msg)
-
-	return SendResult{Message: msg}
+func (s *Service) publishFrameOut(payload []byte) {
+	s.bus.Publish(bus.TopicRawFrameOut, busmsg.RawFrame{Hex: strings.ToUpper(hex.EncodeToString(payload)), Len: len(payload)})
 }
 
 // requestConfig asks the node for its data and logs a failure.
