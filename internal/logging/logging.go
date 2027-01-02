@@ -30,26 +30,30 @@ func (m *Manager) Configure(cfg config.LoggingConfig, filePath string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.file != nil {
-		_ = m.file.Close()
-		m.file = nil
-	}
-
 	level, err := parseLevel(cfg.Level)
 	if err != nil {
 		return err
 	}
 
+	cleanPath := filepath.Clean(filePath)
+	// Loggers made before write to the open file, so it is kept if it is still the
+	// one to use. One which was deleted or moved meanwhile isn't.
+	if m.file != nil && (!cfg.LogToFile || !isFileAt(m.file, cleanPath)) {
+		_ = m.file.Close()
+		m.file = nil
+	}
+
 	writer := io.Writer(os.Stdout)
 	if cfg.LogToFile {
-		cleanPath := filepath.Clean(filePath)
-		// #nosec G304 -- path is resolved by app runtime and points to user config dir.
-		file, err := os.OpenFile(cleanPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-		if err != nil {
-			return fmt.Errorf("open log file: %w", err)
+		if m.file == nil {
+			// #nosec G304 -- path is resolved by app runtime and points to user config dir.
+			file, err := os.OpenFile(cleanPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+			if err != nil {
+				return fmt.Errorf("open log file: %w", err)
+			}
+			m.file = file
 		}
-		m.file = file
-		writer = newFanoutWriter(os.Stdout, file)
+		writer = newFanoutWriter(os.Stdout, m.file)
 	}
 
 	h := slog.NewTextHandler(writer, &slog.HandlerOptions{Level: level})
@@ -80,6 +84,17 @@ func (m *Manager) Close() error {
 	}
 
 	return nil
+}
+
+// isFileAt tells whether the path still leads to the open file.
+func isFileAt(file *os.File, path string) bool {
+	opened, err := file.Stat()
+	if err != nil {
+		return false
+	}
+	current, err := os.Stat(path)
+
+	return err == nil && os.SameFile(opened, current)
 }
 
 func parseLevel(raw string) (slog.Leveler, error) {

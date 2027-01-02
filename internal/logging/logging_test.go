@@ -116,6 +116,81 @@ func TestManagerConfigure_EarlyLoggersFollowTheLevel(t *testing.T) {
 	}
 }
 
+// Saving any setting configures the logging again, while the services keep the
+// loggers they were started with.
+func TestManagerConfigure_AgainKeepsTheFileOfEarlierLoggers(t *testing.T) {
+	origDefault, origLevel := slog.Default(), slog.SetLogLoggerLevel(slog.LevelInfo)
+	t.Cleanup(func() {
+		slog.SetDefault(origDefault)
+		slog.SetLogLoggerLevel(origLevel)
+	})
+	logPath := filepath.Join(t.TempDir(), "app.log")
+	m := NewManager()
+	t.Cleanup(func() { _ = m.Close() })
+	configure := func(cfg config.LoggingConfig) {
+		t.Helper()
+		if err := m.Configure(cfg, logPath); err != nil {
+			t.Fatalf("configure manager: %v", err)
+		}
+	}
+
+	configure(config.LoggingConfig{Level: "debug", LogToFile: true})
+	service := m.Logger("service")
+	configure(config.LoggingConfig{Level: "debug", LogToFile: true})
+	service.Debug("after the same settings")
+	configure(config.LoggingConfig{Level: "info", LogToFile: true})
+	service.Info("after another level")
+	slog.Info("from the new logger")
+	configure(config.LoggingConfig{Level: "info"})
+	service.Info("after the file was turned off")
+
+	// #nosec G304 -- logPath is created from t.TempDir() in this test.
+	raw, err := os.ReadFile(filepath.Clean(logPath))
+	if err != nil {
+		t.Fatalf("read log file: %v", err)
+	}
+	for _, text := range []string{"after the same settings", "after another level", "from the new logger"} {
+		if !bytes.Contains(raw, []byte(text)) {
+			t.Errorf("no %q in %q", text, raw)
+		}
+	}
+	if bytes.Contains(raw, []byte("after the file was turned off")) {
+		t.Errorf("the file is still written: %q", raw)
+	}
+}
+
+func TestManagerConfigure_AgainRecreatesADeletedFile(t *testing.T) {
+	origDefault, origLevel := slog.Default(), slog.SetLogLoggerLevel(slog.LevelInfo)
+	t.Cleanup(func() {
+		slog.SetDefault(origDefault)
+		slog.SetLogLoggerLevel(origLevel)
+	})
+	logPath := filepath.Join(t.TempDir(), "app.log")
+	m := NewManager()
+	t.Cleanup(func() { _ = m.Close() })
+	cfg := config.LoggingConfig{Level: "info", LogToFile: true}
+	if err := m.Configure(cfg, logPath); err != nil {
+		t.Fatalf("configure manager: %v", err)
+	}
+	if err := os.Remove(logPath); err != nil {
+		t.Skipf("the system keeps an open file: %v", err)
+	}
+
+	if err := m.Configure(cfg, logPath); err != nil {
+		t.Fatalf("configure manager again: %v", err)
+	}
+	slog.Info("after the deletion")
+
+	// #nosec G304 -- logPath is created from t.TempDir() in this test.
+	raw, err := os.ReadFile(filepath.Clean(logPath))
+	if err != nil {
+		t.Fatalf("read log file: %v", err)
+	}
+	if !bytes.Contains(raw, []byte("after the deletion")) {
+		t.Errorf("the new file misses the message: %q", raw)
+	}
+}
+
 type errorWriter struct {
 	err error
 }
