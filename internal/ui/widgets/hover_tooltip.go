@@ -177,12 +177,18 @@ func (m *HoverTooltipManager) move(owner, bubble fyne.CanvasObject, position too
 // an owner at the window's edge would otherwise keep its tooltip for as long as
 // the pointer is outside.
 func (m *HoverTooltipManager) HideWhenIdle(owner fyne.CanvasObject) {
+	m.HideAfter(owner, TooltipIdleTime)
+}
+
+// HideAfter is HideWhenIdle with another time, for a text which takes longer to
+// read.
+func (m *HoverTooltipManager) HideAfter(owner fyne.CanvasObject, wait time.Duration) {
 	if m == nil || owner == nil || owner != m.owner {
 		return
 	}
 	m.stopIdle()
 	run := m.idleRun
-	m.idle = StartIdleTimer(TooltipIdleTime, func() {
+	m.idle = StartIdleTimer(wait, func() {
 		if run == m.idleRun {
 			m.Expire()
 		}

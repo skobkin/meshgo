@@ -14,6 +14,7 @@ import (
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 	app_generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
 	"github.com/skobkin/meshgo/internal/transport"
+	"github.com/skobkin/meshgo/internal/ui/widgets"
 )
 
 // MessageSender sends user text messages through the active radio service.
@@ -171,6 +172,8 @@ type ActionDependencies struct {
 
 // PlatformDependencies contains OS-specific helpers used by UI actions.
 type PlatformDependencies struct {
+	// OS decides which experimental marks are shown; empty means this system.
+	OS string
 	// BluetoothEnabled offers Bluetooth to every user. Elsewhere it is hidden behind
 	// a setting for testing.
 	BluetoothEnabled bool
@@ -207,6 +210,8 @@ type RuntimeDependencies struct {
 	appIcon *appIconHolder
 	// showOnMap is set by the UI for itself too.
 	showOnMap func(nodeID string)
+	// tooltips is set by the UI for itself too.
+	tooltips *widgets.HoverTooltipManager
 
 	Data     DataDependencies
 	Actions  ActionDependencies

@@ -92,7 +92,8 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 		widget.NewFormItem("JSON output enabled", jsonEnabledField.content),
 		widget.NewFormItem("TLS enabled", tlsEnabledBox),
 		widget.NewFormItem("Root topic", rootEntry),
-		widget.NewFormItem("Proxy to client enabled", proxyToClientEnabledBox),
+		widget.NewFormItem("Proxy to client enabled",
+			container.NewHBox(proxyToClientEnabledBox, newExperimentalMark(dep, experimentalMQTTProxy))),
 	)
 	mapReportingForm := widget.NewForm(
 		widget.NewFormItem("Map reporting", container.NewGridWithColumns(2, container.NewVBox(mapReportingEnabledBox), consentField.content)),

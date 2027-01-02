@@ -27,7 +27,8 @@ type mqttProxySettings struct {
 
 // newMQTTProxySettings makes the card. It follows the proxy's status by means of
 // schedule, which must run its argument on the UI thread.
-func newMQTTProxySettings(data DataDependencies, allowed bool, schedule func(func())) *mqttProxySettings {
+func newMQTTProxySettings(dep RuntimeDependencies, allowed bool, schedule func(func())) *mqttProxySettings {
+	data := dep.Data
 	form := &mqttProxySettings{
 		allow:  widget.NewCheck("Allow proxying MQTT for the node", nil),
 		blink:  widget.NewCheck(activityBlinkText, nil),
@@ -37,7 +38,9 @@ func newMQTTProxySettings(data DataDependencies, allowed bool, schedule func(fun
 	form.status.Wrapping = fyne.TextWrapWord
 	help := widget.NewLabel(mqttProxyHelp)
 	help.Wrapping = fyne.TextWrapWord
-	content := container.NewVBox(form.allow, help, form.blink)
+	content := container.NewVBox(
+		container.NewHBox(form.allow, newExperimentalMark(dep, experimentalMQTTProxy)), help, form.blink,
+	)
 	if data.CurrentMQTTProxyStatus != nil {
 		content.Add(widget.NewForm(widget.NewFormItem("Status", form.status)))
 		showStatus := func() { form.status.SetText(describeMQTTProxyStatus(data.CurrentMQTTProxyStatus())) }

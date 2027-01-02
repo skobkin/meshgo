@@ -10,6 +10,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/skobkin/meshgo/internal/app"
@@ -60,12 +61,19 @@ func newNodeSecuritySettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 	})
 	adminKeysItem := widget.NewFormItem("Admin keys (base64, one key per line)", adminKeysEntry)
 
+	// Beside the top of the field, which grows with its note. The space keeps the
+	// mark clear of the page's scroll bar, which would take the hover.
+	authenticityRow := container.NewBorder(nil, nil, nil, container.NewHBox(
+		container.NewVBox(newExperimentalMark(dep, experimentalPacketAuthenticity)),
+		horizontalSpacer(theme.Size(theme.SizeNameScrollBar)),
+	), authenticity.field.content)
+
 	form := widget.NewForm(
 		widget.NewFormItem("Node ID", nodeIDLabel),
 		widget.NewFormItem("Public key (read-only)", publicKeyField),
 		widget.NewFormItem("Private key (read-only)", privateKeyField),
 		adminKeysItem,
-		widget.NewFormItem("Packet authenticity", authenticity.field.content),
+		widget.NewFormItem("Packet authenticity", authenticityRow),
 		widget.NewFormItem("Managed mode", managedBox),
 		widget.NewFormItem("Serial console over Stream API", serialEnabledBox),
 		widget.NewFormItem("Debug log over API", debugLogAPIBox),

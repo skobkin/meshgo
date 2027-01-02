@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -300,14 +299,18 @@ func TestSettingsTabFindsNodeInNetwork(t *testing.T) {
 		t.Fatalf("unexpected host %q", got)
 	}
 
+	drawn := func() bool {
+		found := false
+		walkRenderedObjects(tab, func(object fyne.CanvasObject) { found = found || object == find })
+
+		return found
+	}
+	if !drawn() {
+		t.Fatal("expected the button to be drawn")
+	}
 	mustFindTransportSelect(t, tab).SetSelected(transportOptionSerial)
 	// The button's row is hidden as a whole.
-	walkCanvasObjects(tab, func(object fyne.CanvasObject) bool {
-		row, ok := object.(*fyne.Container)
-		if ok && slices.Contains(row.Objects, fyne.CanvasObject(find)) && row.Visible() {
-			t.Error("the button is shown for another transport")
-		}
-
-		return false
-	})
+	if drawn() {
+		t.Error("the button is shown for another transport")
+	}
 }

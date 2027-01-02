@@ -233,7 +233,7 @@ func newNodeImportExportPage(dep RuntimeDependencies) fyne.CanvasObject {
 	}
 
 	return container.NewVBox(
-		widget.NewLabel("Node settings profile"),
+		container.NewHBox(widget.NewLabel("Node settings profile"), newExperimentalMark(dep, experimentalProfiles)),
 		status,
 		keepExistingChannels,
 		channelHelp,

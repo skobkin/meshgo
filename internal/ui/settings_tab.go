@@ -140,7 +140,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 	mapShowPrecisionCirclesOnlyOnHover.SetChecked(current.UI.MapDisplay.ShowPrecisionCirclesOnlyOnHover)
 	mapLinkProviderSelect := widget.NewSelect(mapLinkProviderLabels(), nil)
 	mapLinkProviderSelect.SetSelected(mapLinkProviderLabel(current.UI.MapDisplay.MapLinkProvider))
-	mqttProxy := newMQTTProxySettings(dep.Data, current.MQTT.AllowProxy, scheduleOnUI)
+	mqttProxy := newMQTTProxySettings(dep, current.MQTT.AllowProxy, scheduleOnUI)
 	mqttProxy.blink.SetChecked(current.UI.ActivityBlink.MQTT)
 	connectionBlink := widget.NewCheck(activityBlinkText, nil)
 	connectionBlink.SetChecked(current.UI.ActivityBlink.Connection)
@@ -218,7 +218,8 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 			status.SetText(chosenNodeText(dep))
 		})
 	})
-	hostRow := container.NewBorder(nil, nil, nil, findNodeButton, hostEntry)
+	hostRow := container.NewBorder(nil, nil, nil,
+		container.NewHBox(findNodeButton, newExperimentalMark(dep, experimentalLANSearch)), hostEntry)
 
 	refreshPorts := func() {
 		selectedPort := strings.TrimSpace(serialPortSelect.Selected)

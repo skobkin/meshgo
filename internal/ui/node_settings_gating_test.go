@@ -80,10 +80,24 @@ func (f *capabilitiesFixture) show(
 	return page
 }
 
+// gatedContent returns the content of a gated form item. A mark of an
+// experimental feature is put right of it.
+func gatedContent(t *testing.T, page fyne.CanvasObject, label string) (*fyne.Container, bool) {
+	t.Helper()
+	content, ok := mustFindFormItem(t, page, label).Widget.(*fyne.Container)
+	if ok && len(content.Objects) == 2 {
+		if side, isSide := content.Objects[1].(*fyne.Container); isSide && len(marksIn(side)) == 1 {
+			content, ok = content.Objects[0].(*fyne.Container)
+		}
+	}
+
+	return content, ok
+}
+
 // gatedField returns the widget of a form item and the note under it.
 func gatedField[W fyne.CanvasObject](t *testing.T, page fyne.CanvasObject, label string) (W, string) {
 	t.Helper()
-	content, ok := mustFindFormItem(t, page, label).Widget.(*fyne.Container)
+	content, ok := gatedContent(t, page, label)
 	if !ok || len(content.Objects) != 2 {
 		t.Fatalf("%q is not a gated field", label)
 	}
@@ -110,7 +124,7 @@ func assertGated(t *testing.T, page fyne.CanvasObject, label string, wantNote st
 		t.Fatalf("%q can't be disabled", label)
 	}
 	// Low importance is the disabled colour, which can't be read.
-	if content := mustFindFormItem(t, page, label).Widget.(*fyne.Container); content.Objects[1].(*widget.Label).Importance != widget.MediumImportance {
+	if content, _ := gatedContent(t, page, label); content.Objects[1].(*widget.Label).Importance != widget.MediumImportance {
 		t.Fatalf("%q: the note isn't of normal importance", label)
 	}
 	if note != wantNote || disableable.Disabled() != (wantNote != "") {

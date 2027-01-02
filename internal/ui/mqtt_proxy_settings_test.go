@@ -156,9 +156,9 @@ func TestMQTTProxySettingsFollowTheStatus(t *testing.T) {
 	t.Cleanup(messageBus.Close)
 	status := busmsg.MQTTProxyStatus{State: busmsg.MQTTProxyNoNode}
 	updates := make(chan func(), 1)
-	form := newMQTTProxySettings(DataDependencies{
+	form := newMQTTProxySettings(RuntimeDependencies{Data: DataDependencies{
 		Bus: messageBus, CurrentMQTTProxyStatus: func() busmsg.MQTTProxyStatus { return status },
-	}, true, func(update func()) { updates <- update })
+	}}, true, func(update func()) { updates <- update })
 	if form.status.Text != "Not connected to a node" {
 		t.Fatalf("at first: %q", form.status.Text)
 	}

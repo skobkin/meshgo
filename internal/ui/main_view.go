@@ -283,6 +283,10 @@ func buildMainView(
 	// The header is made below. Saving is only possible once it is.
 	var header *windowHeader
 	dep.Actions.OnActivityBlinkChanged = func(cfg config.ActivityBlinkConfig) { header.SetActivityBlink(cfg) }
+	// The node and app settings take it over from dep.
+	tooltipLayer := container.NewWithoutLayout()
+	tooltips := widgets.NewHoverTooltipManager(tooltipLayer)
+	dep.tooltips = tooltips
 	nodeSettingsTab := newNodeTabWithOnShow(dep)
 	settingsTab := newSettingsTab(dep, connectionPause.withButton(settingsConnStatus))
 
@@ -331,8 +335,6 @@ func buildMainView(
 		window.Canvas().Unfocus()
 	}
 
-	tooltipLayer := container.NewWithoutLayout()
-	tooltips := widgets.NewHoverTooltipManager(tooltipLayer)
 	sidebar.SetTooltips(tooltips)
 	header = newWindowHeader(window, tooltips, windowHeaderActions{
 		OpenLocalNode: func(nodeID string, onClose func()) {

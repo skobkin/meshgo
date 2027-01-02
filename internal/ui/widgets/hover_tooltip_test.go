@@ -1,7 +1,9 @@
 package widgets
 
 import (
+	"slices"
 	"testing"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -408,5 +410,33 @@ func TestNewTooltipBubble_HasTheFaceOfTheDesign(t *testing.T) {
 	border, _ := WindowColor(app.Settings().Theme(), ChatColorTooltipBorder)
 	if background.FillColor != fill || background.StrokeColor != border || background.StrokeWidth != 1 {
 		t.Fatalf("unexpected face: %+v", background)
+	}
+}
+
+func TestHoverTooltipManagerHideAfter(t *testing.T) {
+	app := fynetest.NewApp()
+	t.Cleanup(app.Quit)
+	previous := StartIdleTimer
+	t.Cleanup(func() { StartIdleTimer = previous })
+	var waits []time.Duration
+	StartIdleTimer = func(wait time.Duration, _ func()) func() {
+		waits = append(waits, wait)
+
+		return func() {}
+	}
+
+	layer := container.NewWithoutLayout()
+	manager := NewHoverTooltipManager(layer)
+	owner := widget.NewLabel("owner")
+	win := app.NewWindow("tooltip")
+	win.SetContent(container.NewStack(container.NewHBox(owner), layer))
+	win.Resize(fyne.NewSize(320, 200))
+	manager.Show(owner, widget.NewLabel("tip"))
+
+	manager.HideAfter(owner, time.Minute)
+	manager.HideWhenIdle(owner)
+
+	if !slices.Equal(waits, []time.Duration{time.Minute, 5 * time.Second}) {
+		t.Fatalf("unexpected waits: %v", waits)
 	}
 }

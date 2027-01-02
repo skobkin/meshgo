@@ -124,6 +124,7 @@ func newBluetoothSettingsForm(dep RuntimeDependencies, setStatus func(string)) *
 		hint.Wrapping = fyne.TextWrapWord
 		f.rows = append(f.rows, widget.NewLabel(""), hint)
 	}
+	buttons.Add(newExperimentalMark(dep, experimentalWindowsBluetooth))
 
 	return f
 }
