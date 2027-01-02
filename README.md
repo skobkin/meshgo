@@ -69,8 +69,26 @@ self-signed one. The public server `mqtt.meshtastic.org` is always used with TLS
 
 Downlink from a busy public topic can overload a node and its mesh.
 
-With **Packet activity** on in the map's layers, a dashed line shows which gateway a packet came through. Only MeshGo as
-the proxy learns this: the node doesn't keep it.
+## Map layers
+
+The **Layers** button on the map switches three things, and MeshGo remembers what you picked.
+
+**Connections** are lines between nodes which heard each other over the radio: **Off**, the **Selected node** (if none
+is selected, the one under the pointer) or **All** (the newest 500). The color and width show the weaker of the known
+signals, as the legend explains. A line stays for 72 hours after it was last heard of.
+
+- MeshGo learns them from what your node hears directly, from traceroutes and from neighbor reports.
+- Neighbor reports of other nodes arrive only if the **Neighbor Info** module of your own node is on, in **Node** >
+  **Module configuration**.
+- Hops over MQTT or the local network are left out where MeshGo can tell. It can't always: an earlier hop over the local
+  network, or a traceroute request which crossed MQTT and was answered purely by radio, can add a line which isn't a
+  radio link.
+
+**Waypoints** shows the places which were shared in the mesh. Right-click the map to add one and send it to a channel.
+Click a waypoint to change or delete it. One which its author has locked can only be removed from your own map.
+
+**Packet activity** blinks a node when a packet from it arrives and shows an envelope for a message. A dashed line shows
+which gateway a packet came through. Only MeshGo as the [MQTT proxy](#mqtt-proxy) learns this: the node doesn't keep it.
 
 ## Application icon
 
