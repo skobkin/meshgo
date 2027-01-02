@@ -112,6 +112,8 @@ type mapLayersPanel struct {
 	// connections are in the order of mapConnectionChoices.
 	connections         []*chatButton
 	waypoints, activity *chatButton
+	// add is nil where waypoints can't be sent.
+	add *chatButton
 }
 
 var (
@@ -156,6 +158,16 @@ func newMapLayersPanel(tab *mapTabWidget, closePanel func()) *mapLayersPanel {
 		tab.changeMapLayers(func(l *config.MapLayersConfig) { l.Activity = !l.Activity })
 	})
 
+	if tab.wp.ui != nil {
+		p.add = button("Add waypoint at center", func() {
+			closePanel()
+			tab.addWaypointAtCenter()
+		})
+		p.add.SetLook(chatButtonLook{
+			Text: "Add waypoint at center", Glyph: resources.GlyphPlus, Leading: true,
+			Size: fyne.NewSize(0, mapButtonSize), Color: widgets.WindowColorText,
+		})
+	}
 	title := newThemedText("Connections", widgets.WindowColorMuted)
 	title.SizeOffset = -1
 	rows := container.New(layout.NewCustomPaddedVBoxLayout(mapLayersGap),
@@ -164,6 +176,9 @@ func newMapLayersPanel(tab *mapTabWidget, closePanel func()) *mapLayersPanel {
 		p.waypoints,
 		p.activity,
 	)
+	if p.add != nil {
+		rows.Add(p.add)
+	}
 	p.content = container.New(layout.NewCustomPaddedLayout(
 		mapLayersFocusRoom, mapLayersFocusRoom, mapLayersFocusRoom, mapLayersFocusRoom), rows)
 	p.sync()
@@ -209,7 +224,12 @@ func (p *mapLayersPanel) sync() {
 }
 
 func (p *mapLayersPanel) buttons() []*chatButton {
-	return append([]*chatButton{p.waypoints, p.activity}, p.connections...)
+	buttons := append([]*chatButton{p.waypoints, p.activity}, p.connections...)
+	if p.add != nil {
+		buttons = append(buttons, p.add)
+	}
+
+	return buttons
 }
 
 func (p *mapLayersPanel) CreateRenderer() fyne.WidgetRenderer {

@@ -14,8 +14,11 @@ type channelSendGate struct {
 	connected     bool
 	channelsReady bool
 
-	// onChange is called when Reason may answer differently.
-	onChange func()
+	// onChange is called when Reason may answer differently, and so are the
+	// watchers.
+	onChange   func()
+	watchers   map[int]func()
+	watcherSeq int
 }
 
 func newChannelSendGate(dep RuntimeDependencies, conn busmsg.ConnectionStatus) *channelSendGate {
@@ -74,7 +77,28 @@ func (g *channelSendGate) update(change func()) {
 	previous := g.channelReason()
 	change()
 	// A download reports every node, which changes nothing here.
-	if g.channelReason() != previous && g.onChange != nil {
+	if g.channelReason() == previous {
+		return
+	}
+	if g.onChange != nil {
 		g.onChange()
 	}
+	for _, watcher := range g.watchers {
+		watcher()
+	}
+}
+
+// watch calls changed, besides onChange, until the returned function is called.
+func (g *channelSendGate) watch(changed func()) (stop func()) {
+	if g == nil {
+		return func() {}
+	}
+	if g.watchers == nil {
+		g.watchers = make(map[int]func())
+	}
+	g.watcherSeq++
+	id := g.watcherSeq
+	g.watchers[id] = changed
+
+	return func() { delete(g.watchers, id) }
 }

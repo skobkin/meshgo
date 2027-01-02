@@ -22,6 +22,15 @@ const (
 func openChatReactionPicker(
 	fyneCanvas fyne.Canvas, at chatAnchor, takeFocus bool, selected func(emoji string), closed func(),
 ) (closePicker func()) {
+	return openChatEmojiPicker(fyneCanvas, at, takeFocus, defaultReactionEmojis, "React with ", selected, closed)
+}
+
+// openChatEmojiPicker is the reaction picker with other emojis. verb starts the
+// accessible name of each.
+func openChatEmojiPicker(
+	fyneCanvas fyne.Canvas, at chatAnchor, takeFocus bool, emojis []string, verb string,
+	selected func(emoji string), closed func(),
+) (closePicker func()) {
 	var done, choosing bool
 	finish := func() {
 		done = true
@@ -31,7 +40,7 @@ func openChatReactionPicker(
 	}
 
 	return openChatPopup(fyneCanvas, at, takeFocus, func(controls chatPopupControls) (fyne.CanvasObject, fyne.Focusable) {
-		grid := newChatReactionPickerGrid(fyneCanvas, controls.Close, func(emoji string) {
+		grid := newChatReactionPickerGrid(fyneCanvas, emojis, verb, controls.Close, func(emoji string) {
 			if done {
 				return
 			}
@@ -63,10 +72,12 @@ type chatReactionPickerGrid struct {
 	pictures []*canvas.Image
 }
 
-func newChatReactionPickerGrid(fyneCanvas fyne.Canvas, closePicker func(), choose func(string)) *chatReactionPickerGrid {
+func newChatReactionPickerGrid(
+	fyneCanvas fyne.Canvas, emojis []string, verb string, closePicker func(), choose func(string),
+) *chatReactionPickerGrid {
 	g := &chatReactionPickerGrid{canvas: fyneCanvas}
 	size := fyne.CurrentApp().Settings().Theme().Size(theme.SizeNameText) + chatReactionPickerEmojiSize
-	for i, emoji := range defaultReactionEmojis {
+	for i, emoji := range emojis {
 		look := chatButtonLook{TextSize: size, Size: fyne.NewSquareSize(size + chatReactionPickerGap)}
 		picture := &canvas.Image{FillMode: canvas.ImageFillContain}
 		if resource := chatEmojiResource(emoji); resource != nil {
@@ -75,7 +86,7 @@ func newChatReactionPickerGrid(fyneCanvas fyne.Canvas, closePicker func(), choos
 			look.Text = chatEmojiText(emoji)
 			picture.Hide()
 		}
-		cell := newChatButton("React with "+emoji, look, func(fyne.Focusable) { choose(emoji) })
+		cell := newChatButton(verb+emoji, look, func(fyne.Focusable) { choose(emoji) })
 		cell.onEscape = closePicker
 		cell.onKey = func(event *fyne.KeyEvent) { g.move(i, event.Name) }
 		g.cells = append(g.cells, cell)

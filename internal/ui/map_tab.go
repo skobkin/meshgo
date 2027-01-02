@@ -252,6 +252,7 @@ func (t *mapTabWidget) close() {
 	t.hideLayers()
 	t.closePopup()
 	t.stopAgeing()
+	t.stopWaypointNote()
 	t.stopRunningFrames()
 	t.store.Close()
 }
@@ -272,6 +273,7 @@ func (t *mapTabWidget) Show() {
 	t.setNodes(t.nodes)
 	t.startAgeing()
 	t.render()
+	t.startWaypointNote()
 }
 
 // Hide closes the popup and the panel, and stops the loading of tiles, any movement and the
@@ -281,6 +283,7 @@ func (t *mapTabWidget) Hide() {
 	t.hideLayers()
 	t.closePopup()
 	t.stopAgeing()
+	t.stopWaypointNote()
 	t.source.suspend()
 	t.halt()
 }
@@ -338,6 +341,7 @@ func (t *mapTabWidget) CreateRenderer() fyne.WidgetRenderer {
 		t.emptyNote,
 		t.progress,
 		t.unavailable,
+		t.wp.note,
 		t.scaleBar,
 		t.attribution,
 		t.controls.box,

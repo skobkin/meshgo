@@ -40,6 +40,8 @@ var (
 	experimentalLANSearch = experimentalFeature{status: "The network search is an experimental implementation."}
 	// Untested with a real node and with files from the Android app.
 	experimentalProfiles = experimentalFeature{status: "Profile import and export is an experimental implementation."}
+	// Untested with a real node and with the Android app.
+	experimentalWaypoints = experimentalFeature{status: "Waypoints are an experimental implementation."}
 	// Untested with signed messages over real radio.
 	experimentalPacketAuthenticity = experimentalFeature{status: "Packet authenticity is an experimental implementation."}
 )

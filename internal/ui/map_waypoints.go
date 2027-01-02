@@ -24,8 +24,6 @@ const (
 	mapWaypointSelectedSize float32 = 38
 	// mapWaypointLabelRunes cuts a long name under a badge.
 	mapWaypointLabelRunes = 20
-	// mapWaypointZoom is the closest which showing a waypoint zooms out to.
-	mapWaypointZoom = 14
 )
 
 // The badge is neutral, as the colors over the map tell of nodes and of the
@@ -48,6 +46,11 @@ type mapWaypointLayer struct {
 	box   *fyne.Container
 	clip  *container.Clip
 	items map[uint32]*mapWaypoint
+	// ui opens the dialogs; nil where waypoints can't be changed.
+	ui   *waypointUI
+	note *mapChip
+	// noteStop stops the timer which hides the note.
+	noteStop func()
 }
 
 type mapWaypoint struct {
@@ -62,7 +65,10 @@ type mapWaypoint struct {
 func newMapWaypointLayer() mapWaypointLayer {
 	box := container.NewWithoutLayout()
 
-	return mapWaypointLayer{box: box, clip: container.NewClip(box), items: make(map[uint32]*mapWaypoint)}
+	note := newMapChip("")
+	note.Hide()
+
+	return mapWaypointLayer{box: box, clip: container.NewClip(box), items: make(map[uint32]*mapWaypoint), note: note}
 }
 
 func waypointSelection(id uint32) mapSelection {
@@ -124,6 +130,9 @@ func (t *mapTabWidget) reloadWaypoints() {
 	t.updateEmptyNote()
 	t.render()
 	t.refreshPopup()
+	if t.wp.ui != nil {
+		t.wp.ui.changed()
+	}
 }
 
 func (t *mapTabWidget) updateWaypoint(item *mapWaypoint, waypoint domain.Waypoint) {
@@ -186,6 +195,7 @@ func (t *mapTabWidget) listWaypointObjects() {
 }
 
 func (t *mapTabWidget) placeWaypoints(view mapwidgets.Viewport, size fyne.Size) {
+	t.placeWaypointNote(size)
 	names := t.motion.TargetView().Zoom >= mapLabelZoom-1e-6
 	selected := waypointID(t.selected)
 	for id, item := range t.wp.items {

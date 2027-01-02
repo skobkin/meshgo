@@ -254,8 +254,12 @@ func buildMainView(
 		closeMap = mapWidget.close
 		mapWidget.setMapLayers(dep.Data.Config.UI.MapLayers, dep.Actions.OnMapLayersChanged)
 		mapEscape = mapWidget.takeEscape
-		mapWidget.setWaypoints(dep.Actions.Waypoints,
-			resolveNodeDisplayName(dep.Data.NodeStore), waypointChannelTitle(dep.Data.ChatStore))
+		nodeName := resolveNodeDisplayName(dep.Data.NodeStore)
+		mapWidget.setWaypoints(dep.Actions.Waypoints, nodeName, waypointChannelTitle(dep.Data.ChatStore))
+		if dep.Actions.Waypoints != nil {
+			mapWidget.wp.ui = newWaypointUI(dep, window, sendGate, localNodeID, nodeName)
+			followWaypointNotices(dep.Data.Bus, mapWidget.showWaypointNotice)
+		}
 		mapWidget.setNodeActions(mapNodeActions{
 			Canvas:  window.Canvas(),
 			Allowed: func(nodeID string, action NodeAction) bool { return nodeActionAvailable(dep, nodeID, action) },

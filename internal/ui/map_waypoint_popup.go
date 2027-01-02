@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 
 	"github.com/skobkin/meshgo/internal/domain"
+	"github.com/skobkin/meshgo/internal/ui/widgets"
 	mapwidgets "github.com/skobkin/meshgo/internal/ui/widgets/map"
 )
 
@@ -25,6 +26,7 @@ type mapWaypointModel struct {
 	name, author, description  string
 	channel, expires, distance string
 	lock                       string
+	editable, actions          bool
 }
 
 // mapWaypointCard is the content of the popup about a waypoint.
@@ -41,6 +43,7 @@ type mapWaypointCard struct {
 	rows              []*mapPopupRow
 	channel, expires  *mapPopupRow
 	distance, lockRow *mapPopupRow
+	edit, remove      *chatButton
 }
 
 var _ mapPopupContent = (*mapWaypointCard)(nil)
@@ -84,6 +87,27 @@ func newMapWaypointCard(tab *mapTabWidget, id uint32) *mapWaypointCard {
 	for _, r := range p.rows {
 		content = append(content, r.object)
 	}
+	look := func(label string) chatButtonLook {
+		return chatButtonLook{
+			Text: label, Size: fyne.NewSize(84, mapPopupButtonHeight),
+			Color: widgets.WindowColorText, Fill: widgets.WindowColorHeader, Border: widgets.WindowColorDivider,
+		}
+	}
+	p.edit = tab.newPopupButton("Edit", look("Edit"), func() {
+		if tab.wp.ui != nil {
+			stored, ok := tab.wp.source.Get(p.id)
+			if ok {
+				showWaypointDialog(tab.wp.ui, p.id, stored.Latitude, stored.Longitude)
+			}
+		}
+	})
+	p.remove = tab.newPopupButton("Delete", look("Delete"), func() {
+		if tab.wp.ui != nil {
+			showWaypointDeleteDialog(tab.wp.ui, p.id)
+		}
+	})
+	content = append(content, container.New(layout.NewCustomPaddedLayout(section, 0, 0, 0),
+		container.NewHBox(p.edit, p.remove)))
 	p.card = newNodeCard(
 		container.New(layout.NewCustomPaddedVBoxLayout(mapPopupRowGap), content...),
 		mapPopupPadding, mapPopupPadding)
@@ -93,7 +117,9 @@ func newMapWaypointCard(tab *mapTabWidget, id uint32) *mapWaypointCard {
 
 func (p *mapWaypointCard) body() *nodeCard { return p.card }
 
-func (p *mapWaypointCard) buttons() []*chatButton { return nil }
+func (p *mapWaypointCard) buttons() []*chatButton {
+	return []*chatButton{p.edit, p.remove}
+}
 
 // refresh reads the waypoint again.
 func (p *mapWaypointCard) refresh() (changed, found bool) {
@@ -130,7 +156,8 @@ func (t *mapTabWidget) waypointModel(w domain.Waypoint) mapWaypointModel {
 		icon: w.Icon, name: waypointName(w), author: "From " + name(w.From),
 		description: waypointDescription(w.Description),
 		expires:     "Never",
-		distance:    t.distanceFromOwn(mapwidgets.Coordinate{Latitude: w.Latitude, Longitude: w.Longitude}),
+		editable:    w.EditableBy(local), actions: t.wp.ui != nil,
+		distance: t.distanceFromOwn(mapwidgets.Coordinate{Latitude: w.Latitude, Longitude: w.Longitude}),
 	}
 	if t.wp.channelTitle != nil {
 		model.channel = t.wp.channelTitle(w.ChatKey)
@@ -176,6 +203,8 @@ func (p *mapWaypointCard) apply(model mapWaypointModel) {
 	set(p.expires, model.expires)
 	set(p.distance, model.distance)
 	set(p.lockRow, model.lock)
+	setObjectShown(p.edit, model.actions && model.editable)
+	setObjectShown(p.remove, model.actions)
 	// Neither texts nor hidden rows lay the content out again by themselves.
 	p.card.content.Refresh()
 }

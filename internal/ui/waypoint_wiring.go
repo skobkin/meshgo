@@ -1,6 +1,12 @@
 package ui
 
-import "github.com/skobkin/meshgo/internal/domain"
+import (
+	"sync/atomic"
+
+	meshapp "github.com/skobkin/meshgo/internal/app"
+	"github.com/skobkin/meshgo/internal/bus"
+	"github.com/skobkin/meshgo/internal/domain"
+)
 
 // followWaypoints calls onChange on the UI thread after the waypoints have
 // changed. The UI lives as long as the app, so it is never stopped.
@@ -13,6 +19,19 @@ func followWaypoints(source WaypointAction, onChange func()) {
 			scheduleOnUI(onChange)
 		}
 	}()
+}
+
+// followWaypointNotices calls show on the UI thread for each notice.
+func followWaypointNotices(messageBus bus.MessageBus, show func(meshapp.WaypointNotice)) {
+	if messageBus == nil {
+		return
+	}
+	var stopped atomic.Bool
+	drainTopic(messageBus, bus.TopicWaypointNotice, &stopped, func(raw any) {
+		if notice, ok := raw.(meshapp.WaypointNotice); ok {
+			scheduleOnUI(func() { show(notice) })
+		}
+	})
 }
 
 // waypointChannelTitle names the channel of a waypoint, as the chat list does.
