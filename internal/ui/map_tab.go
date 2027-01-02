@@ -93,6 +93,8 @@ type mapTabWidget struct {
 	closeLayers func()
 	layersSize  fyne.Size
 
+	activity *mapActivity
+
 	autoCentered      bool
 	userMoved         bool
 	viewDirty         bool
@@ -160,6 +162,7 @@ func newMapTab(
 	tab.applyThemeVariant(initialVariant)
 	tab.applyMapDisplayConfig(initialDisplay)
 	tab.readNodes = store.SnapshotSorted
+	tab.activity.stopListening = listenMapEvents(messageBus, scheduleOnUI, tab.showEvents)
 	// The tab lives as long as the app, so the listener is never stopped.
 	listenNodeStoreChanges(messageBus, func() {
 		tab.showNodes(store.SnapshotSorted())
@@ -229,6 +232,7 @@ func newMapTabWidget(view mapwidgets.Viewport, tileCacheDir string, localNodeID 
 			t.actions.Menu(nodeID, position)
 		}
 	}
+	t.activity = newMapActivity()
 	t.ExtendBaseWidget(t)
 
 	return t
@@ -253,6 +257,8 @@ func (t *mapTabWidget) close() {
 	t.closePopup()
 	t.stopAgeing()
 	t.stopWaypointNote()
+	t.activity.stopListening()
+	t.clearActivity()
 	t.stopRunningFrames()
 	t.store.Close()
 }
@@ -286,6 +292,7 @@ func (t *mapTabWidget) Hide() {
 	t.stopWaypointNote()
 	t.source.suspend()
 	t.halt()
+	t.clearActivity()
 }
 
 func (t *mapTabWidget) applyThemeVariant(variant fyne.ThemeVariant) {
@@ -336,8 +343,10 @@ func (t *mapTabWidget) CreateRenderer() fyne.WidgetRenderer {
 		t.tiles,
 		// Everything above takes input first; the rest below goes to the map.
 		t.input,
+		t.activity.underClip,
 		t.nodeClip,
 		t.wp.clip,
+		t.activity.overClip,
 		t.emptyNote,
 		t.progress,
 		t.unavailable,
@@ -360,7 +369,10 @@ type mapTabRenderer struct {
 
 func (r *mapTabRenderer) Layout(size fyne.Size) {
 	t := r.tab
-	for _, object := range []fyne.CanvasObject{t.background, t.tiles, t.input, t.nodeClip, t.wp.clip, t.popupLayer, t.tooltipLayer} {
+	for _, object := range []fyne.CanvasObject{
+		t.background, t.tiles, t.input,
+		t.activity.underClip, t.nodeClip, t.wp.clip, t.activity.overClip, t.popupLayer, t.tooltipLayer,
+	} {
 		object.Move(fyne.NewPos(0, 0))
 		object.Resize(size)
 	}

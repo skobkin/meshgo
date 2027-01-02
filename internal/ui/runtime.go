@@ -14,6 +14,8 @@ type uiRuntime struct {
 	window fyne.Window
 	// header is told when the window is hidden, or is nil.
 	header *windowHeader
+	// setMapWindowVisible is the same for the map, or is nil.
+	setMapWindowVisible func(bool)
 
 	stopNotifications   func()
 	stopUIListeners     func()
@@ -67,19 +69,24 @@ func (r *uiRuntime) show() {
 		return
 	}
 	r.window.Show()
-	if r.header != nil {
-		r.header.SetWindowVisible(true)
-	}
+	r.tellVisibility(true)
 }
 
 func (r *uiRuntime) hide() {
 	if r.window == nil {
 		return
 	}
-	if r.header != nil {
-		r.header.SetWindowVisible(false)
-	}
+	r.tellVisibility(false)
 	r.window.Hide()
+}
+
+func (r *uiRuntime) tellVisibility(visible bool) {
+	if r.header != nil {
+		r.header.SetWindowVisible(visible)
+	}
+	if r.setMapWindowVisible != nil {
+		r.setMapWindowVisible(visible)
+	}
 }
 
 func (r *uiRuntime) Quit() {

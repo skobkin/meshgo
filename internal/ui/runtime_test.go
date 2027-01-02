@@ -102,6 +102,22 @@ func TestUIRuntimeBindCloseInterceptHidesWindow(t *testing.T) {
 	}
 }
 
+func TestUIRuntimeTellsTheMapOfTheWindow(t *testing.T) {
+	base := fynetest.NewApp()
+	t.Cleanup(base.Quit)
+	window := &windowSpy{Window: base.NewWindow("runtime")}
+	runtime := newUIRuntime(base, window, nil, nil, nil, nil)
+	var told []bool
+	runtime.setMapWindowVisible = func(visible bool) { told = append(told, visible) }
+
+	runtime.show()
+	runtime.hide()
+
+	if !slices.Equal(told, []bool{true, false}) {
+		t.Fatalf("told %v", told)
+	}
+}
+
 func TestUIRuntimeRunShowsWindowAndStopsAfterRunReturns(t *testing.T) {
 	base := fynetest.NewApp()
 	t.Cleanup(base.Quit)

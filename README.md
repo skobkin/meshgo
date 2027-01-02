@@ -69,6 +69,9 @@ self-signed one. The public server `mqtt.meshtastic.org` is always used with TLS
 
 Downlink from a busy public topic can overload a node and its mesh.
 
+With **Packet activity** on in the map's layers, a dashed line shows which gateway a packet came through. Only MeshGo as
+the proxy learns this: the node doesn't keep it.
+
 ## Application icon
 
 Choose the icon in **App** > **General**. On Windows, notifications keep the previous icon until MeshGo restarts.

@@ -38,7 +38,8 @@ func (t *mapTabWidget) step() {
 		t.motion.Step(t.now())
 		t.afterMotion(t.motion.View() != before)
 	}
-	if !t.motion.Active() && !t.tilesPending.Load() {
+	t.fadeRings()
+	if !t.motion.Active() && !t.tilesPending.Load() && !t.ringsFading() {
 		t.stopRunningFrames()
 	}
 }
@@ -144,6 +145,7 @@ func (t *mapTabWidget) render() {
 	t.tiles.SetView(view, t.motion.TargetView())
 	t.placeNodes(view, size)
 	t.placeWaypoints(view, size)
+	t.placeActivity(view, size)
 	t.placePopup()
 	t.scaleBar.update(view.MetersPerPixel(view.Center().Latitude, t.tileSize))
 	t.updateTileStatus()

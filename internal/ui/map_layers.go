@@ -33,8 +33,12 @@ func (t *mapTabWidget) setMapLayers(layers config.MapLayersConfig, save func(con
 
 // applyMapLayers draws the layers which are switched on.
 func (t *mapTabWidget) applyMapLayers(layers config.MapLayersConfig) {
+	// Each layer which is drawn adds its part here.
 	t.layers = layers
 	t.reloadWaypoints()
+	if !layers.Activity {
+		t.clearActivity()
+	}
 }
 
 // changeMapLayers is a switch of the panel.

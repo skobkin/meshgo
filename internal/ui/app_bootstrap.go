@@ -120,6 +120,7 @@ func runWithApp(dep RuntimeDependencies, fyApp fyne.App) (restart bool, err erro
 	runtime.guard = update.guard
 	runtime.cancelStartup = cancelStartup
 	runtime.header = view.header
+	runtime.setMapWindowVisible = view.setMapWindowVisible
 
 	setTrayIcon := configureSystemTray(fyApp, window, savedIcon, initialVariant, runtime.Quit)
 	theming.SetTrayIconSetter(setTrayIcon)

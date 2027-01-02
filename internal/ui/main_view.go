@@ -28,6 +28,7 @@ type mainView struct {
 	sidebar             sidebarLayout
 	applyMapTheme       func(fyne.ThemeVariant)
 	closeMap            func()
+	setMapWindowVisible func(bool)
 	applySettingsTheme  func(fyne.ThemeVariant)
 	updateIndicator     *updateIndicator
 	connStatusPresenter *connectionStatusPresenter
@@ -268,10 +269,12 @@ func buildMainView(
 	)
 	applyMapTheme := func(fyne.ThemeVariant) {}
 	closeMap := func() {}
+	setMapWindowVisible := func(bool) {}
 	if mapWidget, ok := mapTab.(*mapTabWidget); ok {
 		applyMapTheme = mapWidget.applyThemeVariant
 		dep.Actions.OnMapDisplayConfigChanged = mapWidget.applyMapDisplayConfig
 		closeMap = mapWidget.close
+		setMapWindowVisible = mapWidget.setWindowVisible
 		mapWidget.setMapLayers(dep.Data.Config.UI.MapLayers, dep.Actions.OnMapLayersChanged)
 		mapEscape = mapWidget.takeEscape
 		nodeName := resolveNodeDisplayName(dep.Data.NodeStore)
@@ -401,6 +404,7 @@ func buildMainView(
 		sidebar:             sidebar,
 		applyMapTheme:       applyMapTheme,
 		closeMap:            closeMap,
+		setMapWindowVisible: setMapWindowVisible,
 		applySettingsTheme:  settingsTab.applyThemeVariant,
 		updateIndicator:     updateIndicator,
 		connStatusPresenter: connStatusPresenter,
