@@ -34,9 +34,11 @@ type channelSlotsNode struct {
 	channels [app.NodeChannelMaxSlots]*generated.Channel
 	lastID   uint32
 	// loseCommit has the next commit fail after everything was written, and
-	// onLostCommit changes the channels before that is reported.
+	// onLostCommit runs before that is reported.
 	loseCommit   bool
 	onLostCommit func()
+	// cutCommit has the next commit take the link with it.
+	cutCommit bool
 	// holdSave, if set, holds a save until it is closed.
 	holdSave chan struct{}
 	// saveErr, if set, fails a save before anything is read or written.
@@ -99,6 +101,15 @@ func (n *channelSlotsNode) SendAdmin(to, _ uint32, _ bool, payload *generated.Ad
 		}
 		n.channels[stored.GetIndex()] = stored
 	case *generated.AdminMessage_CommitEditSettings:
+		if n.cutCommit {
+			n.cutCommit = false
+			n.messages.Publish(bus.TopicConnStatus, busmsg.ConnectionStatus{State: busmsg.ConnectionStateReconnecting})
+			if n.onLostCommit != nil {
+				n.onLostCommit()
+			}
+
+			return id, nil
+		}
 		if n.loseCommit {
 			n.loseCommit, status = false, domain.MessageStatusFailed
 			if n.onLostCommit != nil {

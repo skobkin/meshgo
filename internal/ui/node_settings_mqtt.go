@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -495,17 +494,9 @@ func newNodeMQTTSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 				if saveGate != nil {
 					saveGate.Release(pageID)
 				}
-				// The form stays unsaved, as nobody knows what the node has now.
-				if errors.Is(err, app.ErrSaveUnconfirmed) {
-					controls.SetStatus(withSaveWarnings(nodeSettingsUnconfirmedStatus, report), 0, 3)
-					mu.Unlock()
-					updateButtons()
-
-					return
-				}
 				if err != nil {
 					nodeSettingsTabLogger.Warn("saving node MQTT settings failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
-					controls.SetStatus(withSaveWarnings("Save failed: "+err.Error(), report), 0, 3)
+					controls.SetStatus(withSaveWarnings(nodeSettingsSaveFailureStatus(target, err), report), 0, 3)
 					mu.Unlock()
 					updateButtons()
 

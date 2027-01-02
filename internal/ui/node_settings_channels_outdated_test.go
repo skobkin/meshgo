@@ -586,3 +586,125 @@ func TestNodeChannelsPageKnowsTheWritesOfSeveralFailedSaves(t *testing.T) {
 		t.Fatalf("node %q, want %q", got, want)
 	}
 }
+
+// The node restarts on the commit, so the page is offline when the save ends.
+func TestNodeChannelsPageAfterAnUnconfirmedSave(t *testing.T) {
+	p := openChannelSlotsPage(t, map[int]string{0: "A"})
+	p.add("D")
+	p.node.cutCommit = true
+	p.node.onLostCommit = func() { p.offline.Store(true) }
+	p.save(nodeSettingsUnconfirmedStatus)
+	if p.errorDialogs != 0 {
+		t.Fatalf("%d error dialogs", p.errorDialogs)
+	}
+
+	p.offline.Store(false)
+	p.newDownload()
+	p.open()
+	p.waitForText("Reloaded channel settings from device.")
+	p.assertNothingUnsaved()
+}
+
+// The load which follows the unconfirmed save fails, and the draft is edited
+// before a later one shows what the node has. The next save must not take the
+// page's own write for a change made elsewhere.
+func TestNodeChannelsPageSavesAgainAfterAnUnconfirmedSave(t *testing.T) {
+	p := openChannelSlotsPage(t, map[int]string{0: "A"})
+	p.add("D")
+	p.node.cutCommit = true
+	noAnswer := errors.New("no answer")
+	p.node.loadErr.Store(&noAnswer)
+	release := holdChannelLoads(p)
+	p.save(nodeSettingsUnconfirmedStatus)
+	p.waitForLoads(2)
+	release()
+	// The failure of the load.
+	p.f.ui.runNext(t)
+	p.node.loadErr.Store(nil)
+
+	fynetest.Tap(p.rowButton(theme.MoveUpIcon(), 1))
+	p.newDownload()
+	p.open()
+	p.waitForLoads(3)
+	p.f.ui.waitFor(t, func() bool { return !p.disabled("Save") })
+	p.save("Saved channel settings.")
+	if got, want := p.node.layout(), "D0 A1"; got != want {
+		t.Fatalf("node %q, want %q", got, want)
+	}
+}
+
+// Both saves end with the same text, and the load which follows the second one
+// must not take it for the first one's.
+func TestNodeChannelsPageKeepsTheNoticeOfASecondUnconfirmedSave(t *testing.T) {
+	p := openChannelSlotsPage(t, map[int]string{0: "A"})
+	p.add("D")
+	p.node.cutCommit = true
+	p.node.onLostCommit = func() { p.offline.Store(true) }
+	p.save(nodeSettingsUnconfirmedStatus)
+	p.offline.Store(false)
+	p.newDownload()
+	p.open()
+	p.waitForText("Reloaded channel settings from device.")
+
+	p.add("E")
+	p.node.cutCommit, p.node.onLostCommit = true, nil
+	release := holdChannelLoads(p)
+	p.save(nodeSettingsUnconfirmedStatus)
+	p.waitForLoads(3)
+	release()
+	// The result of the load.
+	p.f.ui.runNext(t)
+	p.assertNothingUnsaved()
+	if !showsText(p.page, nodeSettingsUnconfirmedStatus) {
+		t.Fatal("the notice is gone")
+	}
+}
+
+// The node restarts under the load which follows the save.
+func TestNodeChannelsPageReplacesTheNoticeAfterAFailedLoad(t *testing.T) {
+	p := openChannelSlotsPage(t, map[int]string{0: "A"})
+	p.add("D")
+	p.node.cutCommit = true
+	noAnswer := errors.New("no answer")
+	p.node.loadErr.Store(&noAnswer)
+	release := holdChannelLoads(p)
+	p.save(nodeSettingsUnconfirmedStatus)
+	p.waitForLoads(2)
+	release()
+	// The failure of the load.
+	p.f.ui.runNext(t)
+	p.node.loadErr.Store(nil)
+
+	p.newDownload()
+	p.open()
+	p.waitForText("Reloaded channel settings from device.")
+}
+
+// A load which fails while the page shows another status must not have the
+// next one leave that status in place.
+func TestNodeChannelsPageReplacesARefusalAfterAFailedLoad(t *testing.T) {
+	p := openChannelSlotsPage(t, map[int]string{0: "A"})
+	p.add("D")
+	p.node.cutCommit = true
+	noAnswer := errors.New("no answer")
+	p.node.loadErr.Store(&noAnswer)
+	release := holdChannelLoads(p)
+	p.save(nodeSettingsUnconfirmedStatus)
+	p.waitForLoads(2)
+	release()
+	// The failure of the load.
+	p.f.ui.runNext(t)
+
+	p.node.setChannel(2, "X")
+	release = holdChannelLoads(p)
+	p.save(nodeChannelsChangedStatus)
+	p.waitForLoads(3)
+	release()
+	p.f.ui.runNext(t)
+	p.node.loadErr.Store(nil)
+
+	p.node.removeChannel(2)
+	p.newDownload()
+	p.open()
+	p.waitForText("Reloaded channel settings from device.")
+}

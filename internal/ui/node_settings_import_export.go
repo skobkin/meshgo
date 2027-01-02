@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -216,7 +217,7 @@ func newNodeImportExportPage(dep RuntimeDependencies) fyne.CanvasObject {
 								fyne.Do(func() {
 									setBusy(false)
 									status.SetText(result)
-									if importErr != nil {
+									if importErr != nil && !errors.Is(importErr, app.ErrSaveUnconfirmed) {
 										showErrorModal(dep, importErr)
 									}
 								})
@@ -288,6 +289,21 @@ func showExportCoordinatesDialog(window fyne.Window, onAnswer func(proceed, incl
 	question.Show()
 }
 
+// importProfileFailureStatus is nodeSettingsSaveFailureStatus for an import,
+// which has no Reload button of its own.
+func importProfileFailureStatus(target app.NodeSettingsTarget, fileName string, err error) string {
+	switch {
+	case !errors.Is(err, app.ErrSaveUnconfirmed):
+		return fmt.Sprintf("Import failed: %v.", err)
+	case target.IsLocal:
+		return fmt.Sprintf("No confirmation from the node for the import of %s. If it restarts, check its "+
+			"settings once it is connected again. If it doesn't come back, restart it by hand.", fileName)
+	default:
+		return fmt.Sprintf("No confirmation from the remote node for the import of %s, so it may or may not "+
+			"have been saved. Check its settings once it answers.", fileName)
+	}
+}
+
 // importProfileStatus imports a profile and returns the status, which also
 // tells about a failure.
 func importProfileStatus(
@@ -304,7 +320,7 @@ func importProfileStatus(
 	status := fmt.Sprintf("Imported profile from %s.", fileName)
 	skipped := report.Skipped()
 	if err != nil {
-		status = fmt.Sprintf("Import failed: %v.", err)
+		status = importProfileFailureStatus(target, fileName, err)
 		// Their pages must not be advised now: a save there would go into the
 		// edit session which is left open.
 		skipped = slices.DeleteFunc(skipped, func(item app.NodeProfileSkip) bool {

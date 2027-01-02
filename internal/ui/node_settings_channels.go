@@ -330,7 +330,12 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 			return
 		}
 		if !isConnected() {
-			setReloadAsked("Reload from device is unavailable while disconnected.", 0, 2)
+			if load.failedSave != nil {
+				// The status of the save says more, until a load has succeeded.
+				reloadAsked = load.failedSave.status
+			} else {
+				setReloadAsked("Reload from device is unavailable while disconnected.", 0, 2)
+			}
 			updateButtons()
 
 			return
@@ -394,6 +399,10 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 					nodeSettingsTabLogger.Warn("reloading node channels settings from device failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
 					if load.status {
 						setReloadAsked("Reload failed: "+err.Error(), 0, 2)
+					}
+					if load.failedSave != nil && controls.statusLabel.Text == load.failedSave.status {
+						// The next load which succeeds outdates the save's status.
+						reloadAsked = load.failedSave.status
 					}
 					updateButtons()
 					// The next occasion tries again, but not at once, unless
@@ -588,6 +597,8 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 		}
 		saving = true
 		mu.Unlock()
+		// An earlier save may have ended with the same text as this one will.
+		reloadAsked = ""
 		controls.SetStatus("Saving channel settings…", 1, 3)
 		updateButtonsForNodeChannels(
 			dep,
@@ -629,9 +640,11 @@ func newNodeChannelsSettingsPage(dep RuntimeDependencies, saveGate *nodeSettings
 				}
 				if err != nil {
 					mu.Unlock()
-					status := withSaveWarnings("Save failed: "+err.Error(), report)
+					status := withSaveWarnings(nodeSettingsSaveFailureStatus(target, err), report)
 					controls.SetStatus(status, 0, 3)
-					showErrorModal(dep, fmt.Errorf("channel upload failed: %w", err))
+					if !errors.Is(err, app.ErrSaveUnconfirmed) {
+						showErrorModal(dep, fmt.Errorf("channel upload failed: %w", err))
+					}
 					written := [][]app.NodeChannelSettings{app.PlaceNodeChannels(payload.Channels, payload.MaxSlots)}
 					if failedSave != nil {
 						written = append(written, failedSave.written...)

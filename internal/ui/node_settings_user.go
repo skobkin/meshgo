@@ -319,7 +319,7 @@ func newNodeUserSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSave
 				if err != nil {
 					nodeSettingsTabLogger.Warn("saving node user settings failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
 					keepResult = true
-					controls.SetStatus(withSaveWarnings("Save failed: "+err.Error(), report), 0, 3)
+					controls.SetStatus(withSaveWarnings(nodeSettingsSaveFailureStatus(target, err), report), 0, 3)
 				} else {
 					nodeSettingsTabLogger.Info("saved node user settings", "page_id", pageID, "node_id", target.NodeID)
 					baseline = settings

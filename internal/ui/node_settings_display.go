@@ -381,7 +381,7 @@ func newNodeDisplaySettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsS
 				}
 				if err != nil {
 					nodeSettingsTabLogger.Warn("saving node display settings failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
-					controls.SetStatus(withSaveWarnings("Save failed: "+err.Error(), report), 0, 3)
+					controls.SetStatus(withSaveWarnings(nodeSettingsSaveFailureStatus(target, err), report), 0, 3)
 					mu.Unlock()
 					updateButtons()
 

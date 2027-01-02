@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -24,6 +25,24 @@ const (
 // nodeSettingsUnconfirmedStatus is for a save which app.ErrSaveUnconfirmed ends.
 const nodeSettingsUnconfirmedStatus = "No confirmation from the node. If it restarts, press Reload once it is " +
 	"connected again to check the settings. If it doesn't come back, restart it by hand."
+
+// nodeSettingsRemoteUnconfirmedStatus is the same for a node reached over the
+// mesh, which the user can't watch or restart.
+const nodeSettingsRemoteUnconfirmedStatus = "No confirmation from the remote node, so the settings may or may not " +
+	"have been saved. Press Reload to check them once it answers."
+
+// nodeSettingsSaveFailureStatus tells what err, which has ended a save, means
+// for it.
+func nodeSettingsSaveFailureStatus(target app.NodeSettingsTarget, err error) string {
+	switch {
+	case !errors.Is(err, app.ErrSaveUnconfirmed):
+		return "Save failed: " + err.Error()
+	case target.IsLocal:
+		return nodeSettingsUnconfirmedStatus
+	default:
+		return nodeSettingsRemoteUnconfirmedStatus
+	}
+}
 
 var nodeSettingsTabLogger = slog.With("component", "ui.node_settings_tab")
 

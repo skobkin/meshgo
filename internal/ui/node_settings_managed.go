@@ -384,17 +384,14 @@ func newManagedNodeSettingsPage[T any](
 				if saveGate != nil {
 					saveGate.Release(pageID)
 				}
-				// The form stays unsaved, as nobody knows what the node has now.
-				if errors.Is(err, app.ErrSaveUnconfirmed) {
-					controls.SetStatus(withSaveWarnings(nodeSettingsUnconfirmedStatus, report), 0, 1)
-					updateButtons()
-
-					return
-				}
+				// The form stays unsaved after a failure. An unconfirmed save is
+				// none to raise a dialog about.
 				if err != nil {
-					controls.SetStatus(withSaveWarnings(fmt.Sprintf("Save failed: %v", err), report), 0, 1)
+					controls.SetStatus(withSaveWarnings(nodeSettingsSaveFailureStatus(target, err), report), 0, 1)
 					updateButtons()
-					showErrorModal(dep, err)
+					if !errors.Is(err, app.ErrSaveUnconfirmed) {
+						showErrorModal(dep, err)
+					}
 
 					return
 				}

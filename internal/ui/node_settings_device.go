@@ -348,7 +348,7 @@ func newNodeDeviceSettingsPage(dep RuntimeDependencies, saveGate *nodeSettingsSa
 				}
 				if err != nil {
 					nodeSettingsTabLogger.Warn("saving node device settings failed", "page_id", pageID, "node_id", target.NodeID, "error", err)
-					controls.SetStatus(withSaveWarnings("Save failed: "+err.Error(), report), 0, 3)
+					controls.SetStatus(withSaveWarnings(nodeSettingsSaveFailureStatus(target, err), report), 0, 3)
 					mu.Unlock()
 					updateButtons()
 
