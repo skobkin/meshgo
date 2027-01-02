@@ -378,13 +378,12 @@ func TestAppConfigValidate(t *testing.T) {
 			},
 		},
 		{
-			name: "invalid ip without host",
+			name: "valid ip without host",
 			cfg: AppConfig{
 				Connection: ConnectionConfig{
 					Transport: TransportIP,
 				},
 			},
-			wantErr: true,
 		},
 		{
 			name: "valid serial",
@@ -397,14 +396,13 @@ func TestAppConfigValidate(t *testing.T) {
 			},
 		},
 		{
-			name: "invalid serial without port",
+			name: "valid serial without port",
 			cfg: AppConfig{
 				Connection: ConnectionConfig{
 					Transport:  TransportSerial,
 					SerialBaud: 115200,
 				},
 			},
-			wantErr: true,
 		},
 		{
 			name: "invalid serial with non-positive baud",
@@ -427,13 +425,12 @@ func TestAppConfigValidate(t *testing.T) {
 			},
 		},
 		{
-			name: "invalid bluetooth without address",
+			name: "valid bluetooth without address",
 			cfg: AppConfig{
 				Connection: ConnectionConfig{
 					Transport: TransportBluetooth,
 				},
 			},
-			wantErr: true,
 		},
 		{
 			name: "unknown transport",
@@ -588,5 +585,34 @@ func TestSaveKeepsActivityBlink(t *testing.T) {
 		if loaded.UI.ActivityBlink != want {
 			t.Fatalf("got %+v, want %+v", loaded.UI.ActivityBlink, want)
 		}
+	}
+}
+
+func TestConnectionConfigMissingTarget(t *testing.T) {
+	tests := map[string]struct {
+		cfg     ConnectionConfig
+		missing bool
+	}{
+		"ip":                        {cfg: ConnectionConfig{Transport: TransportIP, Host: "192.0.2.1"}},
+		"ip without host":           {cfg: ConnectionConfig{Transport: TransportIP, Host: " ", SerialPort: "COM3"}, missing: true},
+		"serial":                    {cfg: ConnectionConfig{Transport: TransportSerial, SerialPort: "COM3"}},
+		"serial without port":       {cfg: ConnectionConfig{Transport: TransportSerial, Host: "192.0.2.1"}, missing: true},
+		"bluetooth":                 {cfg: ConnectionConfig{Transport: TransportBluetooth, BluetoothAddress: "AA:BB:CC:DD:EE:FF"}},
+		"bluetooth without address": {cfg: ConnectionConfig{Transport: TransportBluetooth, BluetoothName: "Demo"}, missing: true},
+		// Validate refuses it.
+		"unknown transport": {cfg: ConnectionConfig{Transport: "usb"}},
+	}
+	for name, tt := range tests {
+		if err := tt.cfg.MissingTarget(); (err != nil) != tt.missing {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
+// The settings show it as it is.
+func TestConnectionConfigMissingTarget_BluetoothSaysWhatToDo(t *testing.T) {
+	err := ConnectionConfig{Transport: TransportBluetooth}.MissingTarget()
+	if err == nil || err.Error() != "choose a Bluetooth node first" {
+		t.Fatalf("got %v", err)
 	}
 }

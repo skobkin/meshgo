@@ -555,13 +555,14 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 	}
 
 	var saveButton, revertButton, clearDBButton *widget.Button
-	// setSaving locks what must not run next to a save.
-	setSaving := func(saving bool) {
-		if saving {
+	// setBusy locks what must not run next to a save or a database clear, and
+	// shows the progress text. An empty one unlocks.
+	setBusy := func(progress string) {
+		if progress != "" {
 			saveButton.Disable()
 			revertButton.Disable()
 			clearDBButton.Disable()
-			status.SetText("Saving…")
+			status.SetText(progress)
 
 			return
 		}
@@ -603,44 +604,22 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 			return
 		}
 
-		if transport == config.TransportBluetooth && cfg.Connection.BluetoothAddress == "" {
-			status.SetText("Save failed: choose a Bluetooth node first")
-
-			return
-		}
-
-		saveConfig := func(clearDatabase bool) {
-			settingsLogger.Info("applying settings", "clear_database", clearDatabase, "transport", cfg.Connection.Transport)
-			if clearDatabase && dep.Actions.OnClearDB == nil {
-				settingsLogger.Warn("settings save failed: database clear action unavailable")
-				status.SetText("Save failed: database clear is not available")
-
-				return
-			}
-			setSaving(true)
+		saveConfig := func() {
+			settingsLogger.Info("applying settings", "transport", cfg.Connection.Transport)
+			setBusy("Saving…")
 			// Closing the previous connection can take seconds.
 			runAsync(func() {
-				if clearDatabase {
-					if err := dep.Actions.OnClearDB(); err != nil {
-						settingsLogger.Warn("settings save failed: database clear failed", "error", err)
-						runOnUI(func() {
-							setSaving(false)
-							status.SetText("Save failed: database clear failed: " + err.Error())
-						})
-
-						return
-					}
-					settingsLogger.Info("database cleared before transport switch")
-				}
 				err := dep.Actions.OnSave(cfg)
 				runOnUI(func() {
-					setSaving(false)
+					setBusy("")
 					showSaveResult(cfg, err)
 				})
 			})
 		}
 
-		if transport != current.Connection.Transport {
+		// The runtime refuses such a switch, so there is nothing to confirm.
+		refused := cfg.Connection.MissingTarget() != nil && current.Connection.MissingTarget() == nil
+		if transport != current.Connection.Transport && !refused {
 			settingsLogger.Info(
 				"transport change requires confirmation",
 				"from", current.Connection.Transport,
@@ -668,7 +647,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 						return
 					}
 					settingsLogger.Info("transport switch confirmed by user")
-					saveConfig(true)
+					saveConfig()
 				},
 				window,
 			)
@@ -676,7 +655,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 			return
 		}
 
-		saveConfig(false)
+		saveConfig()
 	})
 	saveButton.Importance = widget.HighImportance
 
@@ -694,14 +673,22 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 
 			return
 		}
-		if err := dep.Actions.OnClearDB(); err != nil {
-			settingsLogger.Warn("database clear failed", "error", err)
-			status.SetText("Database clear failed: " + err.Error())
+		setBusy("Clearing database…")
+		// It waits for the writes which are queued.
+		runAsync(func() {
+			err := dep.Actions.OnClearDB()
+			runOnUI(func() {
+				setBusy("")
+				if err != nil {
+					settingsLogger.Warn("database clear failed", "error", err)
+					status.SetText("Database clear failed: " + err.Error())
 
-			return
-		}
-		settingsLogger.Info("database cleared from settings UI")
-		status.SetText("Database cleared")
+					return
+				}
+				settingsLogger.Info("database cleared from settings UI")
+				status.SetText("Database cleared")
+			})
+		})
 	})
 	if dep.Actions.OnClearDB == nil {
 		clearDBButton.Disable()

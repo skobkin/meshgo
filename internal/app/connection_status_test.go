@@ -63,3 +63,16 @@ func TestConnectionStatusFromConfig(t *testing.T) {
 		t.Fatalf("expected serial target, got %q", status.Target)
 	}
 }
+
+func TestConnectionStatusFromConfig_WithoutAddress(t *testing.T) {
+	status := ConnectionStatusFromConfig(config.Default().Connection)
+
+	want := busmsg.ConnectionStatus{
+		State:         busmsg.ConnectionStateDisconnected,
+		TransportName: "ip",
+		Paused:        busmsg.ConnectionPauseNotConfigured,
+	}
+	if status != want {
+		t.Fatalf("got %+v", status)
+	}
+}

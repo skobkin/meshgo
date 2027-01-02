@@ -27,6 +27,9 @@ import (
 // Runtime wires app services, persistence, transport, and UI-facing stores together.
 type Runtime struct {
 	mu sync.RWMutex
+	// saveMu keeps the check, the clearing and the write of one save together.
+	// It isn't mu, which a queued write may wait for.
+	saveMu sync.Mutex
 
 	Ctx    context.Context
 	cancel context.CancelFunc
@@ -334,12 +337,37 @@ func (r *Runtime) SaveAndApplyConfig(cfg config.AppConfig) (err error) {
 		return err
 	}
 
-	r.mu.Lock()
+	r.saveMu.Lock()
+	defer r.saveMu.Unlock()
+
+	r.mu.RLock()
 	prevConnection := r.Core.Config.Connection
+	r.mu.RUnlock()
+	// Without an address yet, everything else can still be saved.
+	if missing := cfg.Connection.MissingTarget(); missing != nil && prevConnection.MissingTarget() == nil {
+		return missing
+	}
+	// The data of one node doesn't belong to the next. It is cleared before the
+	// config is written, so that a failure changes nothing.
+	transportChanged := cfg.Connection.Transport != prevConnection.Transport
+	if transportChanged {
+		if err := r.clearDatabaseTables(); err != nil {
+			return err
+		}
+	}
+
+	r.mu.Lock()
+	// Read only now, as they are remembered while the database is cleared.
 	cfg.UI.LastSelectedChat = r.Core.Config.UI.LastSelectedChat
 	cfg.UI.MapViewport = r.Core.Config.UI.MapViewport
 	if err := config.Save(r.Core.Paths.ConfigFile, cfg); err != nil {
 		r.mu.Unlock()
+		if transportChanged {
+			// The connection stays, and so has to load what was cleared.
+			r.reloadAfterClear()
+
+			return fmt.Errorf("the local history was cleared, but the settings were not saved: %w", err)
+		}
 
 		return err
 	}
@@ -366,7 +394,7 @@ func (r *Runtime) SaveAndApplyConfig(cfg config.AppConfig) (err error) {
 	} else if !connectionChanged {
 		slog.Debug("transport apply skipped: connection config unchanged")
 	}
-	if cfg.Connection.Transport != prevConnection.Transport {
+	if transportChanged {
 		r.resetInMemoryStores()
 		slog.Info(
 			"cleared in-memory stores after transport switch",
@@ -575,6 +603,17 @@ func (r *Runtime) clearLastSelectedChat(chatKey string) error {
 }
 
 func (r *Runtime) ClearDatabase() error {
+	if err := r.clearDatabaseTables(); err != nil {
+		return err
+	}
+	r.reloadAfterClear()
+
+	return nil
+}
+
+// clearDatabaseTables goes through the writer queue, so that writes queued before
+// can't land after it. Don't call it with mu held, which those writes may need.
+func (r *Runtime) clearDatabaseTables() error {
 	if r.Persistence.DB == nil {
 		return fmt.Errorf("database is not initialized")
 	}
@@ -582,19 +621,31 @@ func (r *Runtime) ClearDatabase() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	if err := persistence.ClearDatabase(ctx, r.Persistence.DB); err != nil {
+	clearTables := func(ctx context.Context) error {
+		return persistence.ClearDatabase(ctx, r.Persistence.DB)
+	}
+	var err error
+	if queue := r.Persistence.WriterQueue; queue != nil {
+		err = queue.EnqueueAndWait(ctx, "clear_database", clearTables)
+	} else {
+		err = clearTables(ctx)
+	}
+	if err != nil {
 		return fmt.Errorf("clear database: %w", err)
 	}
-
 	slog.Info("database tables cleared")
+
+	return nil
+}
+
+// reloadAfterClear empties the stores and asks the connected node for everything
+// again: channel chats and nodes come only with a download.
+func (r *Runtime) reloadAfterClear() {
 	r.resetInMemoryStores()
 	slog.Info("in-memory stores cleared", "trigger", "database_clear")
-	// Channel chats and nodes come only with a download.
 	if r.Connectivity.Radio != nil {
 		r.Connectivity.Radio.RequestFullConfig()
 	}
-
-	return nil
 }
 
 func (r *Runtime) resetInMemoryStores() {

@@ -750,3 +750,23 @@ func (s *collectingNotificationSender) assertCount(t *testing.T, expected int) {
 		t.Fatalf("expected %d notifications, got %d", expected, len(current))
 	}
 }
+
+func TestNotificationServiceKeepsQuietWithoutAnAddress(t *testing.T) {
+	cfg := config.Default()
+	cfg.UI.Notifications.NotifyWhenFocused = true
+	sender := newCollectingNotificationSender()
+	service := NewNotificationService(
+		newTestMessageBus(t), domain.NewChatStore(), domain.NewNodeStore(),
+		func() config.AppConfig { return cfg }, func() bool { return false }, sender, slog.New(slog.DiscardHandler),
+	)
+
+	service.handleConnectionStatus(busmsg.ConnectionStatus{
+		State: busmsg.ConnectionStateConnecting, TransportName: "ip",
+	})
+	service.handleConnectionStatus(busmsg.ConnectionStatus{
+		State: busmsg.ConnectionStateDisconnected, TransportName: "ip",
+		Paused: busmsg.ConnectionPauseNotConfigured, Err: "no node address is set",
+	})
+
+	sender.assertCount(t, 0)
+}

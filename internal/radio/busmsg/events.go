@@ -35,6 +35,9 @@ const (
 	ConnectionPauseFailed   ConnectionPause = "failed"
 	ConnectionPauseCanceled ConnectionPause = "canceled" // by the user
 	ConnectionPauseManual   ConnectionPause = "manual"   // disconnected by the user
+	// ConnectionPauseNotConfigured means that there is no node to connect to. It
+	// is no failure, and saving an address ends it.
+	ConnectionPauseNotConfigured ConnectionPause = "not_configured"
 )
 
 // ConnectionStatus is a bus event snapshot of current transport status.

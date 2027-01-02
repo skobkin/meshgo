@@ -338,22 +338,28 @@ func TestBluetoothAdapterSelect(t *testing.T) {
 	}
 }
 
-func TestSettingsTabBluetoothNeedsNode(t *testing.T) {
+// The runtime decides whether a node is needed, so that the rest can be saved on
+// a fresh install.
+func TestSettingsTabSavesBluetoothWithoutANode(t *testing.T) {
 	cfg := config.Default()
+	cfg.Connection.Transport = config.TransportBluetooth
 	cfg.Connection.BluetoothTestingEnabled = true
 	dep := bluetoothFormDependencies(nil)
 	dep.Data.Config = cfg
+	dep.UIHooks = synchronousUIHooks()
+	saves := 0
 	dep.Actions.OnSave = func(config.AppConfig) error {
-		t.Error("saved without a node")
+		saves++
 
 		return nil
 	}
 	tab := newSettingsTab(dep, widget.NewLabel(""))
 	_ = fynetest.NewTempWindow(t, tab)
-	mustSelectAppTabByText(t, tab, "Connection")
-	mustFindTransportSelect(t, tab).SetSelected(transportOptionBluetooth)
 	fynetest.Tap(mustFindButtonByText(t, tab, "Save"))
-	mustFindLabelByPrefix(t, tab, "Save failed: choose a Bluetooth node first")
+	mustFindLabelByPrefix(t, tab, "Saved")
+	if saves != 1 {
+		t.Fatalf("got %d saves", saves)
+	}
 }
 
 func TestBluetoothSettingsFormWithoutAdapterList(t *testing.T) {

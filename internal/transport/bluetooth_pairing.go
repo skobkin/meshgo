@@ -20,6 +20,9 @@ func (e *UserActionError) Unwrap() error {
 	return e.Err
 }
 
+// ErrNotConfigured means that there is no address to connect to.
+var ErrNotConfigured = errors.New("no node address is set")
+
 // Errors that describe why pairing needs the user.
 var (
 	ErrPairingNeeded   = errors.New("the node needs to be paired: connect again and enter the PIN it shows")

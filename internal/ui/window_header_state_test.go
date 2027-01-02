@@ -114,6 +114,16 @@ func TestDescribeWindowHeader(t *testing.T) {
 			}, "Not configured", "Not set up"),
 		},
 		{
+			name: "paused without an address",
+			in: windowHeaderInput{Conn: busmsg.ConnectionStatus{
+				State: busmsg.ConnectionStateDisconnected, Paused: busmsg.ConnectionPauseNotConfigured,
+				Err: "no node address is set",
+			}, CanRetry: true},
+			want: centered(windowHeaderState{
+				glyph: resources.UIIconNotConfigured, tone: widgets.WindowColorMuted, text: "Not configured",
+			}, "Not configured", "Not set up"),
+		},
+		{
 			name: "reconnecting without a target",
 			in: windowHeaderInput{Conn: busmsg.ConnectionStatus{
 				State: busmsg.ConnectionStateReconnecting, Err: "ip host is empty",

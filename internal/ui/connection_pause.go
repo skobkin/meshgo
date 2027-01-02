@@ -82,7 +82,9 @@ func (n *connectionPauseNotice) withButton(status fyne.CanvasObject) fyne.Canvas
 // Update shows the notice for a new pause and removes it when connecting goes on.
 // A pause caused by the user needs no explanation.
 func (n *connectionPauseNotice) Update(status busmsg.ConnectionStatus) {
-	offered := status.Paused != busmsg.ConnectionPauseNone || status.OfferRetry
+	// Without an address, connecting again can't help.
+	paused := status.Paused != busmsg.ConnectionPauseNone && status.Paused != busmsg.ConnectionPauseNotConfigured
+	offered := paused || status.OfferRetry
 	setVisible(offered && n.onRetry != nil, n.button)
 	if n.row != nil {
 		// Fyne doesn't update the layout when a child is shown or hidden.

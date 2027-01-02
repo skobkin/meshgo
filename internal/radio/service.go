@@ -310,13 +310,19 @@ func (s *Service) runRound(ctx, round context.Context, state *retryState) bool {
 			return false
 		}
 		if userAction := new(transport.UserActionError); errors.As(err, &userAction) {
-			if errors.Is(err, transport.ErrPairingNeeded) && s.retryWasAsked() {
-				s.logger.Info("pairing is needed and was asked for, connecting again", "error", err)
+			// An address can be saved while the attempt without one is ending.
+			askedFor := errors.Is(err, transport.ErrPairingNeeded) || errors.Is(err, transport.ErrNotConfigured)
+			if askedFor && s.retryWasAsked() {
+				s.logger.Info("connecting again as asked for", "error", err)
 				state.backoff = initialRetryDelay
 
 				return s.endStopped(round)
 			}
-			s.logger.Warn("transport connect needs the user, pausing", "error", err)
+			if errors.Is(err, transport.ErrNotConfigured) {
+				s.logger.Info("no node is set up, waiting for its address", "transport", status.TransportName)
+			} else {
+				s.logger.Warn("transport connect needs the user, pausing", "error", err)
+			}
 			s.publishPaused(err)
 			if s.waitForUser(round) {
 				state.backoff = initialRetryDelay
@@ -1052,8 +1058,11 @@ func sameStatus(a, b busmsg.ConnectionStatus) bool {
 func (s *Service) publishPaused(err error) {
 	status := s.connStatus(busmsg.ConnectionStateDisconnected, err)
 	status.Paused = busmsg.ConnectionPauseFailed
-	if errors.Is(err, transport.ErrPairingCanceled) {
+	switch {
+	case errors.Is(err, transport.ErrPairingCanceled):
 		status.Paused = busmsg.ConnectionPauseCanceled
+	case errors.Is(err, transport.ErrNotConfigured):
+		status.Paused = busmsg.ConnectionPauseNotConfigured
 	}
 	s.publishStatus(status)
 }

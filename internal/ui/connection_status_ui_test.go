@@ -25,6 +25,18 @@ func TestFormatConnStatus_WithTargetAndLocalNodeName(t *testing.T) {
 	}
 }
 
+func TestFormatConnStatus_WithoutAnAddress(t *testing.T) {
+	got := formatConnStatus(busmsg.ConnectionStatus{
+		State:         busmsg.ConnectionStateDisconnected,
+		TransportName: "serial",
+		Paused:        busmsg.ConnectionPauseNotConfigured,
+		Err:           "no node address is set",
+	}, "")
+	if want := "Serial not configured"; got != want {
+		t.Fatalf("expected %q, got %q", want, got)
+	}
+}
+
 func TestTransportDisplayName(t *testing.T) {
 	tests := []struct {
 		name string

@@ -316,22 +316,34 @@ func intPtr(v int) *int {
 	return &value
 }
 
-func (c AppConfig) Validate() error {
-	switch c.Connection.Transport {
+// MissingTarget tells whether the selected transport has no address to connect
+// to. It is not part of Validate: settings can be saved before a node is chosen.
+func (c ConnectionConfig) MissingTarget() error {
+	switch c.Transport {
 	case TransportIP:
-		if strings.TrimSpace(c.Connection.Host) == "" {
+		if strings.TrimSpace(c.Host) == "" {
 			return errors.New("ip host is required")
 		}
 	case TransportSerial:
-		if strings.TrimSpace(c.Connection.SerialPort) == "" {
+		if strings.TrimSpace(c.SerialPort) == "" {
 			return errors.New("serial port is required")
 		}
+	case TransportBluetooth:
+		if strings.TrimSpace(c.BluetoothAddress) == "" {
+			return errors.New("choose a Bluetooth node first")
+		}
+	}
+
+	return nil
+}
+
+// Validate checks the values which are set.
+func (c AppConfig) Validate() error {
+	switch c.Connection.Transport {
+	case TransportIP, TransportBluetooth:
+	case TransportSerial:
 		if c.Connection.SerialBaud <= 0 {
 			return errors.New("serial baud must be positive")
-		}
-	case TransportBluetooth:
-		if strings.TrimSpace(c.Connection.BluetoothAddress) == "" {
-			return errors.New("bluetooth address is required")
 		}
 	default:
 		return fmt.Errorf("unknown transport: %s", c.Connection.Transport)

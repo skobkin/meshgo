@@ -112,6 +112,13 @@ func describeWindowHeader(in windowHeaderInput) windowHeaderState {
 	}
 
 	switch {
+	case nothingConfigured(conn):
+		show(resources.UIIconNotConfigured, widgets.WindowColorMuted, "Not configured")
+		center("Not configured", "Not set up")
+		if conn.Paused == busmsg.ConnectionPauseNotConfigured {
+			// Why it is paused is no failure to show.
+			state.fullError = ""
+		}
 	case conn.Paused != busmsg.ConnectionPauseNone:
 		switch conn.Paused {
 		case busmsg.ConnectionPauseCanceled:
@@ -125,9 +132,6 @@ func describeWindowHeader(in windowHeaderInput) windowHeaderState {
 			state.errorLine = flattenLine(conn.Err)
 		}
 		state.retry = in.CanRetry
-	case nothingConfigured(conn):
-		show(resources.UIIconNotConfigured, widgets.WindowColorMuted, "Not configured")
-		center("Not configured", "Not set up")
 	case conn.State == busmsg.ConnectionStateConnecting, conn.State == busmsg.ConnectionStateReconnecting:
 		state.disconnect = true
 		// A Reconnecting status without a failure is about another target, which

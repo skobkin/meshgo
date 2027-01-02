@@ -246,8 +246,10 @@ func (s *NotificationService) handleConnectionStatus(status busmsg.ConnectionSta
 		}
 	case busmsg.ConnectionStateDisconnected:
 		s.forgetConnection()
-		// The user knows what they have just done.
-		if previous != status.State && status.Paused != busmsg.ConnectionPauseManual {
+		// The user knows what they have just done, and a node which isn't set up
+		// isn't lost.
+		quiet := status.Paused == busmsg.ConnectionPauseManual || status.Paused == busmsg.ConnectionPauseNotConfigured
+		if previous != status.State && !quiet {
 			s.notifyConnection(status, string(status.State), status.Err)
 		}
 	default:

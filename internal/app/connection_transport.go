@@ -172,6 +172,10 @@ func NewTransportForConnection(cfg config.ConnectionConfig) (transport.Transport
 }
 
 func newTransportForConnection(cfg config.ConnectionConfig, prompts *BluetoothPrompts) (transport.Transport, error) {
+	if lacksTarget(cfg) {
+		return unconfiguredTransport{name: string(cfg.Transport)}, nil
+	}
+
 	switch cfg.Transport {
 	case config.TransportIP:
 		return transport.NewIPTransport(cfg.Host, DefaultIPPort), nil
@@ -182,4 +186,30 @@ func newTransportForConnection(cfg config.ConnectionConfig, prompts *BluetoothPr
 	default:
 		return nil, fmt.Errorf("unknown transport: %q", cfg.Transport)
 	}
+}
+
+func lacksTarget(cfg config.ConnectionConfig) bool {
+	return cfg.MissingTarget() != nil
+}
+
+// unconfiguredTransport stands for a connection without an address, so that
+// connecting pauses until the user enters one.
+type unconfiguredTransport struct {
+	name string
+}
+
+func (t unconfiguredTransport) Name() string { return t.name }
+
+func (t unconfiguredTransport) Connect(context.Context) error {
+	return &transport.UserActionError{Err: transport.ErrNotConfigured}
+}
+
+func (t unconfiguredTransport) Close() error { return nil }
+
+func (t unconfiguredTransport) ReadFrame(context.Context) ([]byte, error) {
+	return nil, transport.ErrNotConfigured
+}
+
+func (t unconfiguredTransport) WriteFrame(context.Context, []byte) error {
+	return transport.ErrNotConfigured
 }

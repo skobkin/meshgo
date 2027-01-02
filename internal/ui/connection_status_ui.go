@@ -109,6 +109,9 @@ func currentDownloadStatus(dep RuntimeDependencies) busmsg.DownloadStatus {
 }
 
 func formatConnStatus(status busmsg.ConnectionStatus, localShortName string) string {
+	if status.Paused == busmsg.ConnectionPauseNotConfigured {
+		return strings.TrimSpace(transportDisplayName(status.TransportName) + " not configured")
+	}
 	text := string(status.State)
 	if transportName := transportDisplayName(status.TransportName); transportName != "" {
 		text = transportName + " " + text
@@ -140,9 +143,12 @@ func transportDisplayName(name string) string {
 	}
 }
 
-// nothingConfigured reports an attempt which has nowhere to connect to. The
-// service makes such attempts all the same while no connection is set up.
+// nothingConfigured reports a connection which has nowhere to go: the pause for
+// it, or the attempt which leads to that pause.
 func nothingConfigured(status busmsg.ConnectionStatus) bool {
+	if status.Paused == busmsg.ConnectionPauseNotConfigured {
+		return true
+	}
 	switch status.State {
 	case busmsg.ConnectionStateConnecting, busmsg.ConnectionStateReconnecting:
 		return strings.TrimSpace(status.Target) == ""

@@ -128,19 +128,20 @@ func TestSettingsTabSaveFailureRestoresButtons(t *testing.T) {
 	}
 }
 
-func TestSettingsTabTransportSwitchClearsDatabaseInBackground(t *testing.T) {
+// The runtime clears the database once it knows that it can save, so the tab
+// only confirms.
+func TestSettingsTabTransportSwitchOnlyConfirms(t *testing.T) {
 	if raceDetectorEnabled {
 		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
 	}
 
 	for _, tc := range []struct {
-		name     string
-		clearErr error
-		status   string
-		saves    int
+		name    string
+		saveErr error
+		status  string
 	}{
-		{name: "cleared", status: "Saved", saves: 1},
-		{name: "clear failed", clearErr: errors.New("boom"), status: "Save failed: database clear failed: boom"},
+		{name: "saved", status: "Saved"},
+		{name: "refused", saveErr: errors.New("boom"), status: "Save failed: boom"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			hooks, finish := heldUIHooks()
@@ -153,12 +154,12 @@ func TestSettingsTabTransportSwitchClearsDatabaseInBackground(t *testing.T) {
 					OnClearDB: func() error {
 						clears++
 
-						return tc.clearErr
+						return nil
 					},
 					OnSave: func(config.AppConfig) error {
 						saves++
 
-						return nil
+						return tc.saveErr
 					},
 				},
 				UIHooks: hooks,
@@ -179,8 +180,8 @@ func TestSettingsTabTransportSwitchClearsDatabaseInBackground(t *testing.T) {
 				t.Fatalf("no confirmation of the transport switch")
 			}
 			fynetest.Tap(confirm)
-			if clears != 0 {
-				t.Fatalf("database was cleared on the UI thread")
+			if saves != 0 {
+				t.Fatalf("saved on the UI thread")
 			}
 			assertButtonsDisabled(t, buttons, true)
 			finish()
@@ -189,11 +190,90 @@ func TestSettingsTabTransportSwitchClearsDatabaseInBackground(t *testing.T) {
 				t.Fatalf("unexpected status %q", got)
 			}
 			assertButtonsDisabled(t, buttons, false)
-			if clears != 1 || saves != tc.saves {
+			if clears != 0 || saves != 1 {
 				t.Fatalf("got %d clears and %d saves", clears, saves)
 			}
 		})
 	}
+}
+
+// Clearing waits for the writes which are queued, which must not freeze the UI.
+func TestSettingsTabClearDatabaseRunsInBackground(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+
+	for _, tc := range []struct {
+		name     string
+		clearErr error
+		status   string
+	}{
+		{name: "cleared", status: "Database cleared"},
+		{name: "failed", clearErr: errors.New("boom"), status: "Database clear failed: boom"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hooks, finish := heldUIHooks()
+			clears := 0
+			tab := newSettingsTab(RuntimeDependencies{
+				Data: DataDependencies{Config: config.Default()},
+				Actions: ActionDependencies{
+					OnSave: func(config.AppConfig) error { return nil },
+					OnClearDB: func() error {
+						clears++
+
+						return tc.clearErr
+					},
+				},
+				UIHooks: hooks,
+			}, widget.NewLabel(""))
+			_ = fynetest.NewTempWindow(t, tab)
+			buttons := mustFindSettingsButtons(t, tab)
+
+			fynetest.Tap(buttons[2])
+			if clears != 0 {
+				t.Fatalf("cleared on the UI thread")
+			}
+			assertButtonsDisabled(t, buttons, true)
+			mustFindLabelByPrefix(t, tab, "Clearing database…")
+			finish()
+
+			mustFindLabelByPrefix(t, tab, tc.status)
+			assertButtonsDisabled(t, buttons, false)
+			if clears != 1 {
+				t.Fatalf("got %d clears", clears)
+			}
+		})
+	}
+}
+
+// A switch which is going to be refused must not ask to clear anything.
+func TestSettingsTabTransportSwitchWithoutANodeAsksNothing(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+
+	hooks := synchronousUIHooks()
+	var window fyne.Window
+	hooks.CurrentWindow = func() fyne.Window { return window }
+	cfg := config.Default()
+	cfg.Connection.Host = "192.168.1.10"
+	tab := newSettingsTab(RuntimeDependencies{
+		Data: DataDependencies{Config: cfg},
+		Actions: ActionDependencies{
+			OnSave: func(next config.AppConfig) error { return next.Connection.MissingTarget() },
+		},
+		UIHooks: hooks,
+	}, widget.NewLabel(""))
+	window = fynetest.NewTempWindow(t, tab)
+	mustSelectAppTabByText(t, tab, "Connection")
+
+	mustFindTransportSelect(t, tab).SetSelected(transportOptionSerial)
+	fynetest.Tap(mustFindButtonByText(t, tab, "Save"))
+
+	if window.Canvas().Overlays().Top() != nil {
+		t.Fatal("asked to confirm")
+	}
+	mustFindLabelByPrefix(t, tab, "Save failed: serial port is required")
 }
 
 func TestSettingsTabEditDuringSaveIsNotShownAsSaved(t *testing.T) {

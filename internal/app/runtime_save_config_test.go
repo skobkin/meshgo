@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/skobkin/meshgo/internal/radio"
 	"github.com/skobkin/meshgo/internal/radio/busmsg"
 	generated "github.com/skobkin/meshgo/internal/radio/meshtasticpb"
+	"github.com/skobkin/meshgo/internal/transport"
 )
 
 func TestRuntimeSaveAndApplyConfig_TransportSwitchResetsInMemoryStores(t *testing.T) {
@@ -471,7 +473,14 @@ func newRuntimeForSaveConfigTests(t *testing.T) *Runtime {
 		_ = logMgr.Close()
 	})
 
+	db, err := persistence.Open(t.Context(), filepath.Join(t.TempDir(), "app.db"))
+	if err != nil {
+		t.Fatalf("open test db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
 	rt := &Runtime{
+		Persistence: RuntimePersistence{DB: db},
 		Core: RuntimeCore{
 			Paths: Paths{
 				ConfigFile: filepath.Join(t.TempDir(), "config.json"),
@@ -534,5 +543,231 @@ func TestRuntimeSaveAndApplyConfig_UnusableLogFileStillAppliesTheConnection(t *t
 	}
 	if rt.Connectivity.ConnectionTransport.current() == before {
 		t.Fatal("the connection was not applied")
+	}
+}
+
+func seedChatRow(t *testing.T, rt *Runtime) {
+	t.Helper()
+	chat := domain.Chat{Key: domain.ChatKeyForChannel(0), Title: "General", Type: domain.ChatTypeChannel}
+	if err := persistence.NewChatRepo(rt.Persistence.DB).Upsert(t.Context(), chat); err != nil {
+		t.Fatalf("seed chat: %v", err)
+	}
+}
+
+func chatRows(t *testing.T, rt *Runtime) int {
+	t.Helper()
+	var count int
+	if err := rt.Persistence.DB.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM chats`).Scan(&count); err != nil {
+		t.Fatalf("count chats: %v", err)
+	}
+
+	return count
+}
+
+func freshRuntime(t *testing.T) *Runtime {
+	t.Helper()
+	rt := newRuntimeForSaveConfigTests(t)
+	rt.Core.Config = config.Default()
+	connTr, err := NewConnectionTransport(rt.Core.Config.Connection)
+	if err != nil {
+		t.Fatalf("new connection transport: %v", err)
+	}
+	rt.Connectivity.ConnectionTransport = connTr
+
+	return rt
+}
+
+// Settings of the app itself must not wait for a node to be chosen.
+func TestRuntimeSaveAndApplyConfig_FreshInstallSavesWithoutAnAddress(t *testing.T) {
+	for _, transportType := range []config.TransportType{
+		config.TransportIP, config.TransportSerial, config.TransportBluetooth,
+	} {
+		rt := freshRuntime(t)
+		next := rt.CurrentConfig()
+		next.Connection.Transport = transportType
+		next.UI.Notifications.NotifyWhenFocused = true
+		if err := rt.SaveAndApplyConfig(next); err != nil {
+			t.Fatalf("%s: save and apply config: %v", transportType, err)
+		}
+		saved, err := config.Load(rt.Core.Paths.ConfigFile)
+		if err != nil {
+			t.Fatalf("%s: load config: %v", transportType, err)
+		}
+		if saved.Connection.Transport != transportType || !saved.UI.Notifications.NotifyWhenFocused {
+			t.Fatalf("%s: saved %+v", transportType, saved)
+		}
+		var userAction *transport.UserActionError
+		err = rt.Connectivity.ConnectionTransport.Connect(t.Context())
+		if !errors.As(err, &userAction) || !errors.Is(err, transport.ErrNotConfigured) {
+			t.Fatalf("%s: connect: %v", transportType, err)
+		}
+		if got := rt.Connectivity.ConnectionTransport.Name(); got != string(transportType) {
+			t.Fatalf("%s: transport name %q", transportType, got)
+		}
+	}
+}
+
+// What is remembered meanwhile is saved without an address too.
+func TestRuntimeRememberMapViewport_WithoutAnAddress(t *testing.T) {
+	rt := freshRuntime(t)
+	rt.RememberMapViewport(5, 1, 2)
+
+	saved, err := config.Load(rt.Core.Paths.ConfigFile)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if !saved.UI.MapViewport.Set {
+		t.Fatal("the viewport was not saved")
+	}
+}
+
+func TestRuntimeSaveAndApplyConfig_RefusesToLoseTheAddress(t *testing.T) {
+	tests := map[string]func(*config.ConnectionConfig){
+		"cleared host":     func(c *config.ConnectionConfig) { c.Host = " " },
+		"serial, no port":  func(c *config.ConnectionConfig) { c.Transport = config.TransportSerial },
+		"bluetooth, empty": func(c *config.ConnectionConfig) { c.Transport = config.TransportBluetooth },
+	}
+	for name, change := range tests {
+		t.Run(name, func(t *testing.T) {
+			rt := newRuntimeForSaveConfigTests(t)
+			seedChatRow(t, rt)
+			before := rt.Connectivity.ConnectionTransport.current()
+			next := rt.CurrentConfig()
+			change(&next.Connection)
+
+			if err := rt.SaveAndApplyConfig(next); err == nil {
+				t.Fatal("a connection without an address was saved")
+			}
+			if chatRows(t, rt) != 1 || len(rt.Domain.ChatStore.ChatListSorted()) != 1 {
+				t.Fatal("the history was cleared")
+			}
+			if rt.CurrentConfig().Connection.Host != "192.168.1.10" ||
+				rt.Connectivity.ConnectionTransport.current() != before {
+				t.Fatal("the connection has changed")
+			}
+		})
+	}
+}
+
+func TestRuntimeSaveAndApplyConfig_TransportSwitchClearsTheDatabase(t *testing.T) {
+	rt := newRuntimeForSaveConfigTests(t)
+	queue := persistence.NewWriterQueue(slog.New(slog.DiscardHandler), 8)
+	queue.Start(t.Context())
+	rt.Persistence.WriterQueue = queue
+	rt.Core.Config.UI.LastSelectedChat = domain.ChatKeyForChannel(0)
+	// A write which is still waiting must not land after the clearing. It takes
+	// the config lock, as a channel sync does, and what it remembers is kept.
+	release := make(chan struct{})
+	queue.Enqueue("earlier_write", func(context.Context) error {
+		<-release
+		rt.RememberMapViewport(5, 1, 2)
+		seedChatRow(t, rt)
+
+		return nil
+	})
+	next := rt.CurrentConfig()
+	next.Connection.Transport = config.TransportSerial
+	next.Connection.SerialPort = "/dev/ttyUSB0"
+	done := make(chan error, 1)
+	go func() { done <- rt.SaveAndApplyConfig(next) }()
+	select {
+	case err := <-done:
+		t.Fatalf("did not wait for the queued write: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("save and apply config: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the save and the queued write wait for each other")
+	}
+
+	if got := chatRows(t, rt); got != 0 {
+		t.Fatalf("got %d chats in the database", got)
+	}
+	got := rt.CurrentConfig().UI
+	if !got.MapViewport.Set || got.LastSelectedChat != domain.ChatKeyForChannel(0) {
+		t.Fatalf("remembered values were lost: %+v", got)
+	}
+}
+
+func TestRuntimeSaveAndApplyConfig_FailedClearChangesNothing(t *testing.T) {
+	rt := newRuntimeForSaveConfigTests(t)
+	if err := rt.Persistence.DB.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+	before := rt.Connectivity.ConnectionTransport.current()
+	next := rt.CurrentConfig()
+	next.Connection.Transport = config.TransportSerial
+	next.Connection.SerialPort = "/dev/ttyUSB0"
+
+	if err := rt.SaveAndApplyConfig(next); err == nil {
+		t.Fatal("expected the clearing to fail")
+	}
+	if rt.CurrentConfig().Connection.Transport != config.TransportIP ||
+		rt.Connectivity.ConnectionTransport.current() != before ||
+		len(rt.Domain.ChatStore.ChatListSorted()) != 1 {
+		t.Fatal("something has changed")
+	}
+	if _, err := os.Stat(rt.Core.Paths.ConfigFile); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the config was written: %v", err)
+	}
+}
+
+// A write which was queued before the clearing must not bring data back.
+func TestRuntimeClearDatabase_WaitsForQueuedWrites(t *testing.T) {
+	rt := newRuntimeForSaveConfigTests(t)
+	queue := persistence.NewWriterQueue(slog.New(slog.DiscardHandler), 8)
+	queue.Start(t.Context())
+	rt.Persistence.WriterQueue = queue
+	release := make(chan struct{})
+	queue.Enqueue("earlier_write", func(context.Context) error {
+		<-release
+		seedChatRow(t, rt)
+
+		return nil
+	})
+
+	done := make(chan error, 1)
+	go func() { done <- rt.ClearDatabase() }()
+	select {
+	case err := <-done:
+		t.Fatalf("did not wait for the queued write: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("clear database: %v", err)
+	}
+
+	if got := chatRows(t, rt); got != 0 {
+		t.Fatalf("got %d chats in the database", got)
+	}
+}
+
+func TestRuntimeSaveAndApplyConfig_FailedWriteAfterClearTellsOfTheLoss(t *testing.T) {
+	rt := newRuntimeForSaveConfigTests(t)
+	seedChatRow(t, rt)
+	// The config can't replace a directory.
+	rt.Core.Paths.ConfigFile = t.TempDir()
+	before := rt.Connectivity.ConnectionTransport.current()
+	next := rt.CurrentConfig()
+	next.Connection.Transport = config.TransportSerial
+	next.Connection.SerialPort = "/dev/ttyUSB0"
+
+	err := rt.SaveAndApplyConfig(next)
+
+	if err == nil || !strings.Contains(err.Error(), "local history was cleared") {
+		t.Fatalf("got %v", err)
+	}
+	if chatRows(t, rt) != 0 || len(rt.Domain.ChatStore.ChatListSorted()) != 0 {
+		t.Fatal("the stores don't match the cleared database")
+	}
+	if rt.CurrentConfig().Connection.Transport != config.TransportIP ||
+		rt.Connectivity.ConnectionTransport.current() != before {
+		t.Fatal("the connection has changed")
 	}
 }

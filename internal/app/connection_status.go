@@ -47,7 +47,10 @@ func ConnectionStatusFromConfig(cfg config.ConnectionConfig) busmsg.ConnectionSt
 		TransportName: TransportNameFromType(cfg.Transport),
 		Target:        ConnectionTarget(cfg),
 	}
-	if status.Target != "" {
+	switch {
+	case cfg.MissingTarget() != nil:
+		status.Paused = busmsg.ConnectionPauseNotConfigured
+	case status.Target != "":
 		status.State = busmsg.ConnectionStateConnecting
 	}
 

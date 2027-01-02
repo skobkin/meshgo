@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -80,7 +81,7 @@ func run() error {
 		cfg.Connection.BluetoothAdapter = strings.TrimSpace(*bluetoothAdapter)
 	}
 
-	if err := cfg.Validate(); err != nil {
+	if err := errors.Join(cfg.Validate(), cfg.Connection.MissingTarget()); err != nil {
 		return fmt.Errorf("invalid connection config: %w", err)
 	}
 

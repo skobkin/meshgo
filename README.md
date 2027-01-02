@@ -29,9 +29,6 @@ Please report problems with a debug log. In **App** > **Maintenance** set **Log 
 **Log to file**, press **Save** and repeat what failed. The log is `app.log` in the `meshgo` folder of
 the system's configuration directory. To report, open the **Source** link in **App** > **About**.
 
-**Save** needs the address of a node. If the search finds none, enter it by hand first: in **IP Host**, or for Bluetooth in
-**Advanced** > **Address**.
-
 The log can hold personal data, such as the Bluetooth address of your node, so check it before you post it.
 
 ## Wi-Fi

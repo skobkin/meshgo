@@ -199,6 +199,24 @@ func TestConnectionPauseNoticeWhileManuallyDisconnected(t *testing.T) {
 	}
 }
 
+// Without an address there is nothing to connect to, which is not a failure.
+func TestConnectionPauseNoticeWithoutAnAddress(t *testing.T) {
+	if raceDetectorEnabled {
+		t.Skip("Fyne GUI interaction tests are not stable under the race detector")
+	}
+	_, _, window, _ := newHeaderWindow(t)
+	notice := newConnectionPauseNotice(RuntimeDependencies{
+		Actions: ActionDependencies{OnRetryConnection: func() {}},
+		UIHooks: UIHooks{CurrentWindow: func() fyne.Window { return window }},
+	})
+	status := headerConn(busmsg.ConnectionStateDisconnected, "")
+	status.Paused = busmsg.ConnectionPauseNotConfigured
+	notice.Update(status)
+	if notice.button.Visible() || window.Canvas().Overlays().Top() != nil {
+		t.Fatal("expected neither a button nor a dialog")
+	}
+}
+
 // Saving doesn't end a manual disconnect, so the settings must not promise that.
 func TestSettingsTabTextsWhileManuallyDisconnected(t *testing.T) {
 	if raceDetectorEnabled {
@@ -221,6 +239,7 @@ func TestSettingsTabTextsWhileManuallyDisconnected(t *testing.T) {
 			_, _, window, _ := newHeaderWindow(t)
 			current := config.Default()
 			current.Connection.Host = "192.0.2.10"
+			current.Connection.SerialPort = "/dev/ttyUSB0"
 			dep := RuntimeDependencies{
 				Data: DataDependencies{
 					Config: current,

@@ -259,6 +259,78 @@ func TestServicePausesUntilTheUserActs(t *testing.T) {
 	}
 }
 
+func TestServiceWaitsForAnAddress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		messageBus := bus.New(slog.New(slog.DiscardHandler))
+		defer messageBus.Close()
+		statuses := messageBus.Subscribe(bus.TopicConnStatus)
+		unconfigured := &transport.UserActionError{Err: transport.ErrNotConfigured}
+		tr := &scriptedTransport{results: []error{unconfigured}}
+		svc := NewService(slog.New(slog.DiscardHandler), messageBus, tr, nil)
+		go svc.runTransport(ctx)
+
+		time.Sleep(time.Hour)
+		if calls := tr.calls.Load(); calls != 1 {
+			t.Fatalf("connected %d times, want one attempt", calls)
+		}
+		var last busmsg.ConnectionStatus
+		for len(statuses) > 0 {
+			last, _ = (<-statuses).(busmsg.ConnectionStatus)
+		}
+		if last.Paused != busmsg.ConnectionPauseNotConfigured || last.State != busmsg.ConnectionStateDisconnected {
+			t.Fatalf("unexpected status: %+v", last)
+		}
+
+		svc.RetryNow()
+		synctest.Wait()
+		if calls := tr.calls.Load(); calls != 2 {
+			t.Fatalf("connected %d times after an address was saved, want 2", calls)
+		}
+		cancel()
+		synctest.Wait()
+	})
+}
+
+// savedMeanwhileTransport has no address on the first attempt, during which one
+// is saved.
+type savedMeanwhileTransport struct {
+	transport.Transport
+	svc   *Service
+	calls atomic.Int64
+}
+
+func (s *savedMeanwhileTransport) Name() string { return "ip" }
+
+func (s *savedMeanwhileTransport) Connect(ctx context.Context) error {
+	if s.calls.Add(1) > 1 {
+		<-ctx.Done()
+
+		return ctx.Err()
+	}
+	s.svc.RetryNow()
+
+	return &transport.UserActionError{Err: transport.ErrNotConfigured}
+}
+
+func TestServiceConnectsAfterAnAddressSavedDuringTheAttempt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		messageBus := bus.New(slog.New(slog.DiscardHandler))
+		defer messageBus.Close()
+		tr := &savedMeanwhileTransport{}
+		tr.svc = NewService(slog.New(slog.DiscardHandler), messageBus, tr, nil)
+		go tr.svc.runTransport(ctx)
+
+		synctest.Wait()
+		if calls := tr.calls.Load(); calls != 2 {
+			t.Fatalf("connected %d times, want 2", calls)
+		}
+		cancel()
+		synctest.Wait()
+	})
+}
+
 func TestServiceConnectsAtOnceAfterTransportIsReplaced(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
