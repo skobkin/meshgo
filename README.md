@@ -20,6 +20,20 @@ also use `libwayland-cursor`, `libwayland-egl` and `libxkbcommon`. Desktop distr
 > Releases are hosted on my private [Forgejo](https://en.wikipedia.org/wiki/Forgejo) instance,
 > Github is used only to mirror the source code for better availability.
 
+## Experimental features
+
+A 🛠️ next to a setting or a button marks a feature which is experimental: it may not work as expected. Hover the mark,
+or reach it with Tab, to read about it.
+
+Please report problems with a debug log. In **App** > **Maintenance** set **Log Level** to **debug**, turn on
+**Log to file**, press **Save**, restart MeshGo and repeat what failed. The log is `app.log` in the `meshgo` folder of
+the system's configuration directory. To report, open the **Source** link in **App** > **About**.
+
+**Save** needs the address of a node. If the search finds none, enter it by hand first: in **IP Host**, or for Bluetooth in
+**Advanced** > **Address**.
+
+The log can hold personal data, such as the Bluetooth address of your node, so check it before you post it.
+
 ## Wi-Fi
 
 In **App** > **Connection** set **Transport** to **IP** and press **Find...** next to **IP Host** to search the local network for nodes.
@@ -28,8 +42,8 @@ A firewall on the computer can hide the nodes' replies, which come to a random U
 
 ## Bluetooth
 
-Bluetooth works on Linux and Windows. Linux needs BlueZ, which desktop distributions normally include. Windows support
-is new and has been tested little so far. macOS is not supported yet.
+MeshGo supports Bluetooth on Linux and Windows. Linux needs BlueZ, which desktop distributions normally include.
+Bluetooth on Windows hasn't been tested with real hardware yet. macOS is not supported yet.
 Bluetooth on Windows needs Windows 10 version 1709 (build 16299) or later.
 
 1. Turn on Bluetooth on the node and in the system. Disconnect the node from the phone, as it accepts one connection.

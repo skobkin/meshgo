@@ -22,6 +22,10 @@
 - `go run ./cmd/debug --host <node-ip> --no-subscribe`: run one-shot initial config/debug flow.
 - `go run ./cmd/debug --host <node-ip> --listen-for 30s`: subscribe for a bounded session.
 
+## Experimental Features
+- A feature without enough testing in practice is marked with `newExperimentalMark`, next to the control which starts or turns it on. Declare it in the `var` block of `internal/ui/experimental_mark.go`.
+- Once it is proven, delete its variable, remove the marks the compiler then reports, and update the tests and `README.md`.
+
 ## Adding an App Icon
 - Put `app-{dark,light}.svg`, `tray-{dark,light}.svg` and `launcher.svg` into `internal/resources/ui/app_icons/<id>/`.
 - Run `sh internal/resources/outline-icons.sh internal/resources/ui/app_icons/<id>` (needs Inkscape): Fyne doesn't scale `stroke-width` with the viewBox, so strokes must be converted to filled outlines.
