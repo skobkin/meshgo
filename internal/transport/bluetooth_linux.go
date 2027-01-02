@@ -228,13 +228,38 @@ func (l *bluezLink) notify() {
 }
 
 func (l *bluezLink) Write(ctx context.Context, payload []byte) error {
-	return l.explain(ctx, l.toRadio.Write(ctx, payload))
+	linked, cancel := l.whileConnected(ctx)
+	defer cancel()
+
+	return l.explain(ctx, l.toRadio.Write(linked, payload))
 }
 
 func (l *bluezLink) Read(ctx context.Context) ([]byte, error) {
-	payload, err := l.fromRadio.Read(ctx)
+	linked, cancel := l.whileConnected(ctx)
+	defer cancel()
+	payload, err := l.fromRadio.Read(linked)
 
 	return payload, l.explain(ctx, err)
+}
+
+// whileConnected returns a context for one operation which also ends with the
+// connection, because BlueZ may never answer what is open on a lost one. Give
+// explain the context of the caller, or it takes the loss for a cancellation.
+//
+// Closing on purpose cancels the context of the connection without another cause.
+// BlueZ still answers then, and may yet deliver a write.
+func (l *bluezLink) whileConnected(ctx context.Context) (context.Context, func()) {
+	linked, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(l.connection, func() {
+		if !errors.Is(context.Cause(l.connection), context.Canceled) {
+			cancel()
+		}
+	})
+
+	return linked, func() {
+		stop()
+		cancel()
+	}
 }
 
 // explain replaces an error caused by a lost connection with the reason of the

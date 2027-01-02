@@ -60,7 +60,8 @@ type Service struct {
 	unanswered  chan *dbus.Error   // StartDiscovery waits for its reply from here
 	starting    map[discovery]bool // which of them still wait for one
 	stateReads  map[dbus.ObjectPath]func() *dbus.Error
-	release     chan struct{} // closed when the test ends
+	release     chan struct{}                     // closed when the test ends
+	silent      map[dbus.ObjectPath]chan struct{} // closed to fail the held calls
 	agents      map[dbus.Sender]agent
 }
 
@@ -90,6 +91,8 @@ type Node struct {
 	ConnectHangs bool
 	// DisconnectDelay is how long BlueZ waits before it disconnects.
 	DisconnectDelay time.Duration
+	// WriteDelay is how long a write takes.
+	WriteDelay time.Duration
 	// Refuse makes the node refuse to give access to its data.
 	Refuse bool
 	// LostBeforeServices makes the connection time out right after it is made.
@@ -182,6 +185,7 @@ func Start(t testing.TB) *Service {
 		starting:    make(map[discovery]bool),
 		stateReads:  make(map[dbus.ObjectPath]func() *dbus.Error),
 		release:     make(chan struct{}),
+		silent:      make(map[dbus.ObjectPath]chan struct{}),
 	}
 	t.Cleanup(func() {
 		service.closed.Store(true)
@@ -305,6 +309,47 @@ func (s *Service) OnStateRead(node *Node, read func() *dbus.Error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stateReads[node.path] = read
+}
+
+// StopAnswering leaves later reads and writes of the node unanswered, as BlueZ
+// does with those which are open when it removes the device.
+func (s *Service) StopAnswering(node *Node) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.silent[node.path] = make(chan struct{})
+}
+
+// FailUnanswered fails the calls which StopAnswering held, and answers later
+// ones again.
+func (s *Service) FailUnanswered(node *Node) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	close(s.silent[node.path])
+	delete(s.silent, node.path)
+}
+
+// Remove removes the node as forgetting it in the system settings does.
+func (s *Service) Remove(node *Node) {
+	s.removeObject(node.path)
+}
+
+// holdAnswer counts a call. If the node doesn't answer anymore, it blocks until
+// the test ends or the held calls are failed, which it returns the error for. Both happen under one lock, so that a counted call is known to
+// be held or not.
+func (s *Service) holdAnswer(method string, node *Node) *dbus.Error {
+	s.mu.Lock()
+	s.calls[method]++
+	failed := s.silent[node.path]
+	s.mu.Unlock()
+	if failed == nil {
+		return nil
+	}
+	select {
+	case <-failed:
+		return bluezError("Failed", "Operation failed with ATT error: 0x0e")
+	case <-s.release:
+		return nil
+	}
 }
 
 // Discovering returns how many discoveries are running.
@@ -741,7 +786,9 @@ func (m charMethods) check() *dbus.Error {
 }
 
 func (m charMethods) ReadValue(_ props) ([]byte, *dbus.Error) {
-	m.s.count("ReadValue " + m.name)
+	if err := m.s.holdAnswer("ReadValue "+m.name, m.node); err != nil {
+		return nil, err
+	}
 	if m.node.DropsOnRead {
 		m.s.disconnect(m.node)
 
@@ -777,7 +824,10 @@ func (m charMethods) ReadValue(_ props) ([]byte, *dbus.Error) {
 }
 
 func (m charMethods) WriteValue(value []byte, options props) *dbus.Error {
-	m.s.count("WriteValue")
+	if err := m.s.holdAnswer("WriteValue", m.node); err != nil {
+		return err
+	}
+	time.Sleep(m.node.WriteDelay)
 	if err := m.check(); err != nil {
 		return err
 	}

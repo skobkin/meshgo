@@ -90,6 +90,110 @@ func TestBluezTransportReportsWhyLinkWasLostWhileReading(t *testing.T) {
 	_ = tr.Close()
 }
 
+// openBluezOperation starts a read or a write which the node leaves unanswered,
+// and returns once BlueZ has it.
+func openBluezOperation(
+	t *testing.T, service *bluezfake.Service, node *bluezfake.Node, name string, start func() error,
+) <-chan error {
+	t.Helper()
+	method := map[string]string{"read": "ReadValue char0002", "write": "WriteValue"}[name]
+	calls := service.Calls(method)
+	service.StopAnswering(node)
+	result := make(chan error, 1)
+	go func() { result <- start() }()
+	waitUntil(t, "the open "+name, func() bool { return service.Calls(method) > calls })
+
+	return result
+}
+
+func waitForResult(t *testing.T, result <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-result:
+		return err
+	case <-time.After(bluetoothTestTimeout):
+		t.Fatal("the operation didn't end")
+
+		return nil
+	}
+}
+
+// BlueZ never answers what was open when it removed the device. The link is used
+// without a transport, which would end it by closing.
+func TestBluezLinkEndsOpenOperationOnRemoval(t *testing.T) {
+	for _, name := range []string{"read", "write"} {
+		t.Run(name, func(t *testing.T) {
+			service := bluezfake.Start(t)
+			node := newBluezNode()
+			service.AddNode(node)
+			link, err := newBluetoothDialer(bluetoothTestAddress, "", nil).Dial(t.Context())
+			if err != nil {
+				t.Fatalf("dial: %v", err)
+			}
+			t.Cleanup(func() { _ = closeBluetoothLink(link) })
+			result := openBluezOperation(t, service, node, name, func() error {
+				if name == "write" {
+					return link.Write(context.Background(), []byte("x"))
+				}
+				_, err := link.Read(context.Background())
+
+				return err
+			})
+
+			service.Remove(node)
+
+			if err := waitForResult(t, result); !errors.Is(err, bluez.ErrDisconnected) {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+}
+
+// BlueZ may fail an open operation right after it reported the loss. The reason
+// of the loss is what helps, whichever arrives first.
+func TestBluezTransportReportsReasonOfLossWithFailedOperation(t *testing.T) {
+	for _, name := range []string{"read", "write"} {
+		for i := range 40 {
+			t.Run(fmt.Sprintf("%s %d", name, i), func(t *testing.T) {
+				service := bluezfake.Start(t)
+				node := newBluezNode()
+				service.AddNode(node)
+				tr := newBluezTransport(defaultBluezLimits)
+				if err := tr.Connect(t.Context()); err != nil {
+					t.Fatalf("connect: %v", err)
+				}
+				t.Cleanup(func() { _ = tr.Close() })
+				waitUntil(t, "the initial drain", func() bool { return service.Calls("ReadValue char0002") > 0 })
+				var result <-chan error
+				if name == "write" {
+					result = openBluezOperation(t, service, node, name, func() error {
+						return tr.WriteFrame(context.Background(), []byte("x"))
+					})
+				} else {
+					calls := service.Calls("ReadValue char0002")
+					service.StopAnswering(node)
+					service.Queue(node, []byte("message"))
+					waitUntil(t, "the open read", func() bool { return service.Calls("ReadValue char0002") > calls })
+				}
+
+				service.DropFor(node, bluezfake.ReasonTimeout)
+				service.FailUnanswered(node)
+
+				expectTimeout := func(err error) {
+					if reason := new(bluez.DisconnectError); !errors.As(err, reason) || reason.Reason != "Timeout" {
+						t.Fatalf("unexpected error: %v", err)
+					}
+				}
+				_, err := readBluetoothFrame(t, tr)
+				expectTimeout(err)
+				if result != nil {
+					expectTimeout(waitForResult(t, result))
+				}
+			})
+		}
+	}
+}
+
 func TestBluezTransportReportsWhyLinkWasLostWhileConnecting(t *testing.T) {
 	service := bluezfake.Start(t)
 	node := newBluezNode()
@@ -302,6 +406,29 @@ func TestBluezTransportCloseWaitsForSlowDisconnect(t *testing.T) {
 	}
 	if service.Flag(node, "Connected") {
 		t.Fatal("the node is still connected after close")
+	}
+}
+
+// BlueZ still delivers a write which is open when we disconnect.
+func TestBluezTransportCloseLetsOpenWriteFinish(t *testing.T) {
+	service := bluezfake.Start(t)
+	node := newBluezNode()
+	node.WriteDelay = 200 * time.Millisecond
+	node.DisconnectDelay = time.Second
+	service.AddNode(node)
+	tr := newBluezTransport(defaultBluezLimits)
+	if err := tr.Connect(t.Context()); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	result := make(chan error, 1)
+	go func() { result <- tr.WriteFrame(context.Background(), []byte("x")) }()
+	waitUntil(t, "the open write", func() bool { return service.Calls("WriteValue") > 0 })
+
+	if err := tr.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if err := waitForResult(t, result); err != nil {
+		t.Fatalf("write: %v", err)
 	}
 }
 
