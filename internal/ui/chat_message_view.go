@@ -15,6 +15,11 @@ func canReplyToMessage(message domain.ChatMessage) bool {
 	if isReactionMessage(message) || domain.IsRetiredKey(message.ChatKey) {
 		return false
 	}
+	// The line of a waypoint is answered by editing the waypoint. A text sent for
+	// it would be an ordinary message.
+	if _, ok := domain.WaypointIDFromMeta(message.MetaJSON); ok {
+		return false
+	}
 
 	return strings.TrimSpace(message.DeviceMessageID) != ""
 }

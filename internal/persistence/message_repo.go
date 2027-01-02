@@ -131,9 +131,9 @@ func (r *MessageRepo) ReplaceFailed(ctx context.Context, m domain.ChatMessage) (
 	// Ignored if the chat has the new ID, which the unique index refuses.
 	res, err := tx.ExecContext(ctx, `
 		UPDATE OR IGNORE messages
-		SET device_message_id = ?, status = ?, meta_json = ?
+		SET device_message_id = ?, status = ?, body = ?, meta_json = ?
 		WHERE chat_key = ? AND device_message_id = ? AND direction = ? AND status = ?
-	`, m.DeviceMessageID, int(m.Status), nullableString(m.MetaJSON),
+	`, m.DeviceMessageID, int(m.Status), m.Body, nullableString(m.MetaJSON),
 		m.ChatKey, m.ReplacesDeviceMessageID, int(domain.MessageDirectionOut), int(domain.MessageStatusFailed))
 	if err != nil {
 		return false, fmt.Errorf("replace failed message: %w", err)

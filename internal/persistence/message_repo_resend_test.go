@@ -48,7 +48,7 @@ func TestMessageRepoReplaceFailed(t *testing.T) {
 
 	resent := domain.ChatMessage{
 		ChatKey: resendChat, DeviceMessageID: "20", ReplacesDeviceMessageID: "10", Direction: domain.MessageDirectionOut,
-		Body: "hi", Status: domain.MessageStatusPending, At: at.Add(time.Hour), MetaJSON: `{"from":"!0000000b"}`,
+		Body: "hi again", Status: domain.MessageStatusPending, At: at.Add(time.Hour), MetaJSON: `{"from":"!0000000b"}`,
 	}
 	replace := func(m domain.ChatMessage) bool {
 		t.Helper()
@@ -89,7 +89,7 @@ func TestMessageRepoReplaceFailed(t *testing.T) {
 	}
 	got := msgs[0]
 	if got.LocalID != 1 || got.DeviceMessageID != "20" || got.Status != domain.MessageStatusPending ||
-		!got.At.Equal(at) || got.ReplyToDeviceMessageID != "5" || got.Body != "hi" || got.MetaJSON != `{"from":"!0000000b"}` {
+		!got.At.Equal(at) || got.ReplyToDeviceMessageID != "5" || got.Body != "hi again" || got.MetaJSON != `{"from":"!0000000b"}` {
 		t.Fatalf("unexpected row: %+v", got)
 	}
 	if msgs[1].ReplyToDeviceMessageID != "20" || msgs[2].ReplyToDeviceMessageID != "20" {

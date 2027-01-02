@@ -108,6 +108,7 @@ func (s *NotificationService) Start(ctx context.Context) {
 	connSub := s.bus.Subscribe(bus.TopicConnStatus)
 	updateSub := s.bus.Subscribe(bus.TopicUpdateSnapshot)
 	alertSub := s.bus.Subscribe(bus.TopicFirmwareAlerts)
+	waypointSub := s.bus.Subscribe(bus.TopicWaypointAdded)
 
 	go func() {
 		defer s.bus.Unsubscribe(textSub, bus.TopicTextMessage)
@@ -115,6 +116,7 @@ func (s *NotificationService) Start(ctx context.Context) {
 		defer s.bus.Unsubscribe(connSub, bus.TopicConnStatus)
 		defer s.bus.Unsubscribe(updateSub, bus.TopicUpdateSnapshot)
 		defer s.bus.Unsubscribe(alertSub, bus.TopicFirmwareAlerts)
+		defer s.bus.Unsubscribe(waypointSub, bus.TopicWaypointAdded)
 
 		for {
 			select {
@@ -167,6 +169,15 @@ func (s *NotificationService) Start(ctx context.Context) {
 					continue
 				}
 				s.handleFirmwareAlert(alert)
+			case raw, ok := <-waypointSub:
+				if !ok {
+					return
+				}
+				added, ok := raw.(domain.WaypointAdded)
+				if !ok {
+					continue
+				}
+				s.handleWaypointAdded(added)
 			}
 		}
 	}()
@@ -177,10 +188,26 @@ func (s *NotificationService) handleIncomingMessage(msg domain.ChatMessage) {
 	if msg.Direction != domain.MessageDirectionIn {
 		return
 	}
+	// Told about by handleWaypointAdded, which has its own switch.
+	if _, ok := domain.WaypointIDFromMeta(msg.MetaJSON); ok {
+		return
+	}
 	if !s.shouldNotify(prefs, prefs.Events.IncomingMessage) {
 		return
 	}
+	s.notifyMessage(msg)
+}
 
+func (s *NotificationService) handleWaypointAdded(added domain.WaypointAdded) {
+	prefs := s.notificationPrefs()
+	if !s.shouldNotify(prefs, prefs.Events.Waypoints) {
+		return
+	}
+	s.notifyMessage(added.Message)
+}
+
+// notifyMessage names the chat of msg and who has sent it.
+func (s *NotificationService) notifyMessage(msg domain.ChatMessage) {
 	senderName := s.senderNameForMessage(msg)
 	if senderName == "" {
 		senderName = "unknown"

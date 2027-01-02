@@ -1,10 +1,13 @@
 package radio
 
 import (
+	"bytes"
+	"errors"
 	"math"
 	"testing"
 	"testing/synctest"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/skobkin/meshgo/internal/bus"
@@ -71,6 +74,93 @@ func TestDecodeWaypoint_DirectAndReplayed(t *testing.T) {
 	}
 }
 
+func TestEncodeWaypoint(t *testing.T) {
+	codec := replayCodec(t)
+	// An earlier version with fields which the app doesn't set, and one which it
+	// doesn't know.
+	earlier, err := proto.Marshal(&generated.Waypoint{Id: 5, Name: "Old", GeofenceRadius: 100, LocalOnly: true})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	unknown := protowire.AppendVarint(protowire.AppendTag(nil, 200, protowire.VarintType), 42)
+	latitude, longitude := 55.5, -37.5
+
+	encoded, err := codec.EncodeWaypoint("channel:2", domain.WaypointPacket{
+		ID: 5, Latitude: &latitude, Longitude: &longitude, Name: "New", LockedTo: "!00000007", Expire: 1,
+		Payload: append(earlier, unknown...),
+	})
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+
+	var wire generated.ToRadio
+	if err := proto.Unmarshal(encoded.Payload, &wire); err != nil {
+		t.Fatalf("decode frame: %v", err)
+	}
+	packet := wire.GetPacket()
+	if packet.GetTo() != broadcastNodeNum || packet.GetChannel() != 2 || !packet.GetWantAck() ||
+		packet.GetDecoded().GetPortnum() != generated.PortNum_WAYPOINT_APP {
+		t.Fatalf("unexpected packet: %v", packet)
+	}
+	var got generated.Waypoint
+	if err := proto.Unmarshal(packet.GetDecoded().GetPayload(), &got); err != nil {
+		t.Fatalf("decode waypoint: %v", err)
+	}
+	if got.GetName() != "New" || got.GetLockedTo() != 7 || got.GetExpire() != 1 || got.GetLatitudeI() != 555000000 ||
+		got.GetLongitudeI() != -375000000 || got.GetGeofenceRadius() != 100 || got.GetLocalOnly() {
+		t.Fatalf("unexpected waypoint: %v", &got)
+	}
+	if !bytes.Equal(got.ProtoReflect().GetUnknown(), unknown) {
+		t.Fatalf("lost the unknown field: %x", got.ProtoReflect().GetUnknown())
+	}
+}
+
+func TestServicePublishesASentWaypoint(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		node := newFakeNode()
+		node.onWantConfig = downloadAB
+		run := startSynced(t, node, nil)
+		waypoints := run.bus.Subscribe(bus.TopicWaypoint)
+		synctest.Wait()
+		local := run.svc.LocalNodeID()
+		latitude, longitude := 55.5, 37.5
+		packet := domain.WaypointPacket{ID: 5, From: local, Latitude: &latitude, Longitude: &longitude, ChatKey: "channel:0"}
+
+		if got := <-run.svc.SendWaypoint(domain.WaypointPacket{ChatKey: "channel:0"}, WaypointSendOptions{}); !errors.Is(got.Err, ErrNodeUnknown) {
+			t.Fatalf("without a sender: %v", got.Err)
+		}
+		other := packet
+		other.From = "!000000ff"
+		if got := <-run.svc.SendWaypoint(other, WaypointSendOptions{}); !errors.Is(got.Err, ErrNodeChanged) {
+			t.Fatalf("through another node: %v", got.Err)
+		}
+
+		got := <-run.svc.SendWaypoint(packet, WaypointSendOptions{Edit: true})
+		if got.Err != nil {
+			t.Fatalf("send: %v", got.Err)
+		}
+		published, _ := (<-waypoints).(domain.WaypointPacket)
+		if !published.Own || !published.Edit || !published.WantAck || published.DeviceMessageID == "" || len(published.Payload) == 0 ||
+			published.MetaJSON != `{"from":"`+local+`"}` || published.DeviceMessageID != got.Waypoint.DeviceMessageID {
+			t.Fatalf("unexpected packet: %+v", published)
+		}
+		if state, tracked := run.svc.ackTrackStateFor(published.DeviceMessageID); !tracked || state.targetNodeNum != broadcastNodeNum {
+			t.Fatal("expected the packet to be tracked as a broadcast")
+		}
+
+		node.mu.Lock()
+		node.packetErr = errors.New("unplugged")
+		node.mu.Unlock()
+		if got := <-run.svc.SendWaypoint(packet, WaypointSendOptions{}); got.Err == nil {
+			t.Fatal("expected the write to fail")
+		}
+		synctest.Wait()
+		if len(waypoints) != 0 {
+			t.Fatal("expected nothing to be published")
+		}
+	})
+}
+
 func TestServiceStampsAReceivedWaypointWithTheChatRevision(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		node := newFakeNode()
@@ -80,12 +170,12 @@ func TestServiceStampsAReceivedWaypointWithTheChatRevision(t *testing.T) {
 		synctest.Wait()
 
 		node.send(&generated.FromRadio{PayloadVariant: &generated.FromRadio_Packet{Packet: &generated.MeshPacket{
-			From: 2, To: broadcastNodeNum, Channel: 1, Id: 77,
+			From: 2, To: broadcastNodeNum, Channel: 1, Id: 77, WantAck: true,
 			PayloadVariant: &generated.MeshPacket_Decoded{Decoded: waypointData(t, &generated.Waypoint{Id: 5})},
 		}}})
 
 		got, _ := (<-waypoints).(domain.WaypointPacket)
-		if got.ChatRevision != 3 || got.ChatKey != "channel:1" {
+		if got.ChatRevision != 3 || got.ChatKey != "channel:1" || !got.WantAck {
 			t.Fatalf("unexpected packet: %+v", got)
 		}
 	})

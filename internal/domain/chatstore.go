@@ -217,7 +217,8 @@ func (s *ChatStore) replaceFailedLocked(msg ChatMessage) bool {
 	}
 	row.DeviceMessageID = msg.DeviceMessageID
 	row.Status, row.StatusReason = msg.Status, msg.StatusReason
-	row.MetaJSON = msg.MetaJSON
+	// A waypoint may have been edited since, unlike the text of a message.
+	row.Body, row.MetaJSON = msg.Body, msg.MetaJSON
 	// Replies and reactions follow the message, also those which are yet to come.
 	s.replaced.Add(old, msg.DeviceMessageID)
 	for i := range msgs {

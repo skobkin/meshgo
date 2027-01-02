@@ -73,10 +73,23 @@ type WaypointPacket struct {
 	// DeviceMessageID is the ID of the packet, and At and MetaJSON are what the
 	// chat line of a message would get from it.
 	DeviceMessageID string
-	At              time.Time
-	MetaJSON        string
+	// WantAck tells that the delivery of the packet is confirmed.
+	WantAck  bool
+	At       time.Time
+	MetaJSON string
 	// Replayed tells that the node has sent the packet again from its cache.
 	Replayed bool
+	// Own tells that the connected node is the sender, and Edit that the app has
+	// sent it to change a waypoint which it knows.
+	Own  bool
+	Edit bool
+}
+
+// WaypointAdded tells that somebody else has shared a waypoint which the app
+// didn't know. Message is its line in the chat.
+type WaypointAdded struct {
+	Waypoint Waypoint
+	Message  ChatMessage
 }
 
 // WaypointOutcome tells what a packet has done to a waypoint.

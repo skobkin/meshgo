@@ -86,6 +86,9 @@ func TestDefaultEnablesNotificationTypes(t *testing.T) {
 	if !cfg.UI.Notifications.Events.UpdateAvailable {
 		t.Fatalf("expected update available notification to be enabled by default")
 	}
+	if !cfg.UI.Notifications.Events.Waypoints {
+		t.Fatalf("expected waypoint notifications to be on by default")
+	}
 	if !cfg.UI.Notifications.Events.NodeWarnings {
 		t.Fatalf("expected node warning notification to be enabled by default")
 	}
@@ -191,6 +194,9 @@ func TestLoadPreservesExplicitNotificationFalseValues(t *testing.T) {
 		t.Fatalf("expected update_available=false to be preserved")
 	}
 	// A file written before the key existed.
+	if !cfg.UI.Notifications.Events.Waypoints {
+		t.Fatalf("expected waypoint notifications to be on by default")
+	}
 	if !cfg.UI.Notifications.Events.NodeWarnings {
 		t.Fatalf("expected a missing node_warnings to default to enabled")
 	}

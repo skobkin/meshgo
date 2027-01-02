@@ -378,6 +378,7 @@ func TestSettingsTabSavePersistsNotificationSettings(t *testing.T) {
 	fynetest.Tap(connCheckbox)
 	fynetest.Tap(updateCheckbox)
 	fynetest.Tap(mustFindCheckByText(t, tab, "Node warnings"))
+	fynetest.Tap(mustFindCheckByText(t, tab, "Waypoints"))
 
 	saveButton := mustFindButtonByText(t, tab, "Save")
 	fynetest.Tap(saveButton)
@@ -399,6 +400,9 @@ func TestSettingsTabSavePersistsNotificationSettings(t *testing.T) {
 	}
 	if saved.UI.Notifications.Events.NodeWarnings {
 		t.Fatalf("expected node warnings to be saved as disabled")
+	}
+	if saved.UI.Notifications.Events.Waypoints {
+		t.Fatalf("expected waypoint notifications to be saved as disabled")
 	}
 }
 

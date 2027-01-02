@@ -18,6 +18,10 @@ const (
 	TopicAdminMessage     = "admin.message"
 	// TopicWaypoint carries domain.WaypointPacket, received and sent ones.
 	TopicWaypoint = "waypoint"
+	// TopicWaypointAdded carries domain.WaypointAdded, and TopicWaypointNotice
+	// app.WaypointNotice.
+	TopicWaypointAdded  = "waypoint.added"
+	TopicWaypointNotice = "waypoint.notice"
 	// TopicLocalNode carries busmsg.LocalNodeInfo, and TopicClientNotification
 	// busmsg.ClientNotification.
 	TopicLocalNode          = "node.local"

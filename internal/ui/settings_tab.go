@@ -65,6 +65,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		"notify_connection_status", current.UI.Notifications.Events.ConnectionStatus,
 		"notify_update_available", current.UI.Notifications.Events.UpdateAvailable,
 		"notify_node_warnings", current.UI.Notifications.Events.NodeWarnings,
+		"notify_waypoints", current.UI.Notifications.Events.Waypoints,
 		"map_show_precision_circles", current.UI.MapDisplay.ShowPrecisionCircles,
 		"map_show_precision_circles_only_on_hover", current.UI.MapDisplay.ShowPrecisionCirclesOnlyOnHover,
 		"mqtt_allow_proxy", current.MQTT.AllowProxy,
@@ -135,6 +136,8 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 	notifyUpdateAvailable.SetChecked(current.UI.Notifications.Events.UpdateAvailable)
 	notifyNodeWarnings := widget.NewCheck("Node warnings", nil)
 	notifyNodeWarnings.SetChecked(current.UI.Notifications.Events.NodeWarnings)
+	notifyWaypoints := widget.NewCheck("Waypoints", nil)
+	notifyWaypoints.SetChecked(current.UI.Notifications.Events.Waypoints)
 	mapShowPrecisionCircles := widget.NewCheck("Show precision circles", nil)
 	mapShowPrecisionCircles.SetChecked(current.UI.MapDisplay.ShowPrecisionCircles)
 	mapShowPrecisionCirclesOnlyOnHover := widget.NewCheck("Only on hover", nil)
@@ -366,6 +369,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		notifyConnectionStatus.SetChecked(next.UI.Notifications.Events.ConnectionStatus)
 		notifyUpdateAvailable.SetChecked(next.UI.Notifications.Events.UpdateAvailable)
 		notifyNodeWarnings.SetChecked(next.UI.Notifications.Events.NodeWarnings)
+		notifyWaypoints.SetChecked(next.UI.Notifications.Events.Waypoints)
 		mapShowPrecisionCircles.SetChecked(next.UI.MapDisplay.ShowPrecisionCircles)
 		mapShowPrecisionCirclesOnlyOnHover.SetChecked(next.UI.MapDisplay.ShowPrecisionCirclesOnlyOnHover)
 		mapLinkProviderSelect.SetSelected(mapLinkProviderLabel(next.UI.MapDisplay.MapLinkProvider))
@@ -438,6 +442,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		cfg.UI.Notifications.Events.ConnectionStatus = notifyConnectionStatus.Checked
 		cfg.UI.Notifications.Events.UpdateAvailable = notifyUpdateAvailable.Checked
 		cfg.UI.Notifications.Events.NodeWarnings = notifyNodeWarnings.Checked
+		cfg.UI.Notifications.Events.Waypoints = notifyWaypoints.Checked
 		cfg.UI.MapDisplay.ShowPrecisionCircles = mapShowPrecisionCircles.Checked
 		cfg.UI.MapDisplay.ShowPrecisionCirclesOnlyOnHover = mapShowPrecisionCirclesOnlyOnHover.Checked
 		cfg.UI.MapDisplay.MapLinkProvider = parseMapLinkProviderLabel(mapLinkProviderSelect.Selected)
@@ -743,6 +748,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		notifyConnectionStatus,
 		notifyUpdateAvailable,
 		notifyNodeWarnings,
+		notifyWaypoints,
 	)
 	mapForm := widget.NewForm(widget.NewFormItem("Open map links in", mapLinkProviderSelect))
 	mapContent := container.NewVBox(

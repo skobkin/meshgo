@@ -22,16 +22,17 @@ type waypointFixture struct {
 	repo    *persistence.WaypointRepo
 	store   *domain.WaypointStore
 	service *WaypointService
+	radio   *fakeWaypointRadio
 }
 
 func newWaypointFixture(t *testing.T) *waypointFixture {
 	t.Helper()
-	f := &waypointFixture{channelFixture: newChannelFixture(t, 64)}
+	f := &waypointFixture{channelFixture: newChannelFixture(t, 64), radio: &fakeWaypointRadio{node: "!00000001"}}
 	f.repo = persistence.NewWaypointRepo(f.db)
 	f.store = domain.NewWaypointStore()
 	f.rt.Persistence.WaypointRepo = f.repo
 	f.rt.Domain.WaypointStore = f.store
-	f.service = NewWaypointService(slog.New(slog.DiscardHandler), f.bus, f.store, f.repo, f.queue, f.rt.Domain.ChatStore)
+	f.service = NewWaypointService(slog.New(slog.DiscardHandler), f.bus, f.store, f.repo, f.queue, f.rt.Domain.ChatStore, f.radio)
 	f.rt.Connectivity.Waypoints = f.service
 	f.service.Start(f.ctx)
 
@@ -187,7 +188,7 @@ func TestWaypointServiceRemovesExpiredWaypoints(t *testing.T) {
 			t.Fatalf("expected the expired one to be gone: %+v", store.Snapshot())
 		}
 		service := NewWaypointService(
-			slog.New(slog.DiscardHandler), messageBus, store, memory, memory, domain.NewChatStore(),
+			slog.New(slog.DiscardHandler), messageBus, store, memory, memory, domain.NewChatStore(), &fakeWaypointRadio{},
 		)
 		service.Start(ctx)
 
@@ -234,4 +235,62 @@ func TestWaypointServiceAndTableAgreeAfterClearingTheDatabase(t *testing.T) {
 		t.Fatalf("store still has %+v", got)
 	}
 	f.expectStored()
+}
+
+// A failed line doesn't stay failed once its waypoint was sent again, also after
+// a restart.
+func TestWaypointServiceGivesAFailedLineToTheNextVersion(t *testing.T) {
+	f := newWaypointFixture(t)
+	f.radio.bus = f.bus
+	chats := f.rt.Domain.ChatStore
+	ctx := f.ctx
+
+	created, err := f.service.Save(ctx, domain.WaypointDraft{Name: "Home"})
+	if err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	// The lines in memory and as loaded after a restart.
+	expectLines := func(want ...string) {
+		t.Helper()
+		f.eventually(fmt.Sprintf("want lines %v", want), func() (bool, string) {
+			saved, err := f.rt.Persistence.MessageRepo.LoadRecentPerChat(ctx, 10)
+			if err != nil {
+				t.Fatalf("load messages: %v", err)
+			}
+			restarted := domain.NewChatStore()
+			restarted.Load(nil, saved)
+			var got []string
+			for _, store := range []*domain.ChatStore{chats, restarted} {
+				for _, m := range store.Messages("channel:0") {
+					got = append(got, fmt.Sprintf("%s %s %d", m.DeviceMessageID, m.Body, m.Status))
+				}
+			}
+
+			return slices.Equal(got, append(slices.Clone(want), want...)), fmt.Sprint(got)
+		})
+	}
+	line := func(id, name string, status domain.MessageStatus) string {
+		return fmt.Sprintf("%s 📍 %s %d", id, name, status)
+	}
+	// As the radio service would, once the fake one has sent.
+	edit := func(name string) {
+		t.Helper()
+		f.service.lastSent = time.Time{}
+		if _, err := f.service.Save(ctx, domain.WaypointDraft{ID: created.ID, Name: name}); err != nil {
+			t.Fatalf("save: %v", err)
+		}
+		f.expectStored(name + "@channel:0")
+	}
+	expectLines(line("100", "Home", domain.MessageStatusPending))
+
+	// A line which has not failed stays as it is.
+	edit("Renamed")
+	expectLines(line("100", "Home", domain.MessageStatusPending))
+
+	f.bus.Publish(bus.TopicMessageStatus, domain.MessageStatusUpdate{
+		DeviceMessageID: "100", Status: domain.MessageStatusFailed, Reason: "NO_CHANNEL",
+	})
+	expectLines(line("100", "Home", domain.MessageStatusFailed))
+	edit("Moved")
+	expectLines(line("102", "Moved", domain.MessageStatusPending))
 }

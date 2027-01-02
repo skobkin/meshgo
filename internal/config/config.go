@@ -137,6 +137,7 @@ type NotificationEventsConfig struct {
 	ConnectionStatus bool `json:"connection_status"`
 	UpdateAvailable  bool `json:"update_available"`
 	NodeWarnings     bool `json:"node_warnings"`
+	Waypoints        bool `json:"waypoints"`
 }
 
 // PersistenceConfig stores persistence behavior and retention settings.
@@ -210,6 +211,7 @@ func Default() AppConfig {
 					ConnectionStatus: true,
 					UpdateAvailable:  true,
 					NodeWarnings:     true,
+					Waypoints:        true,
 				},
 			},
 			ApplicationIcon: DefaultApplicationIcon,

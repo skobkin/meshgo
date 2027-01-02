@@ -178,3 +178,15 @@ func TestChatStore_AnswersToAnEarlierAttemptFollowTheMessage(t *testing.T) {
 		}
 	}
 }
+
+func TestChatStore_ResendBringsItsBody(t *testing.T) {
+	s, at := resendStore(t)
+	next := resentMessage(at)
+	next.Body = "edited"
+
+	s.AppendMessage(next)
+
+	if got := s.Messages(resendChat)[0]; got.DeviceMessageID != "20" || got.Body != "edited" {
+		t.Fatalf("unexpected row: %+v", got)
+	}
+}

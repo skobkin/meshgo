@@ -108,6 +108,20 @@ type EncodedText struct {
 	TargetNodeNum   uint32
 }
 
+// EncodedWaypoint is an outbound waypoint frame.
+type EncodedWaypoint struct {
+	EncodedText
+	// WaypointPayload is the protobuf message inside the frame.
+	WaypointPayload []byte
+}
+
+// WaypointSendOptions provides optional fields for outgoing waypoint frames.
+type WaypointSendOptions struct {
+	// Edit tells that the waypoint is known already, so that it gets no new line
+	// in the chat.
+	Edit bool
+}
+
 // EncodedAdmin contains an outbound admin frame and its tracking metadata.
 type EncodedAdmin struct {
 	Payload         []byte
@@ -148,6 +162,7 @@ type Codec interface {
 	EncodeWantConfigOnly() (payload []byte, id uint32, err error)
 	EncodeHeartbeat() ([]byte, error)
 	EncodeText(chatKey, text string, opts TextSendOptions) (EncodedText, error)
+	EncodeWaypoint(chatKey string, waypoint domain.WaypointPacket) (EncodedWaypoint, error)
 	EncodeAdmin(to uint32, channel uint32, wantResponse bool, payload *generated.AdminMessage) (EncodedAdmin, error)
 	EncodeTraceroute(to uint32, channel uint32) (EncodedTraceroute, error)
 	EncodeNodeInfoRequest(to uint32, channel uint32, requester *generated.User) (EncodedNodeInfoRequest, error)

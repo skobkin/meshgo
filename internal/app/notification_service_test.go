@@ -795,3 +795,43 @@ func TestNotificationServiceKeepsQuietWithoutAnAddress(t *testing.T) {
 
 	sender.assertCount(t, 0)
 }
+
+func TestNotificationServiceWaypoints(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		messageBus := bus.New(slog.New(slog.DiscardHandler))
+		cfg := config.Default()
+		sender := newCollectingNotificationSender()
+		service := NewNotificationService(
+			messageBus, domain.NewChatStore(), domain.NewNodeStore(),
+			func() config.AppConfig { return cfg }, func() bool { return false }, sender, nil,
+		)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer func() {
+			cancel()
+			synctest.Wait()
+			messageBus.Close()
+		}()
+		service.Start(ctx)
+		message := domain.ChatMessage{
+			ChatKey: domain.ChatKeyForDM("!12345678"), Direction: domain.MessageDirectionIn, Body: "📍 Camp",
+			MetaJSON: `{"from":"!12345678","waypoint_id":7}`,
+		}
+
+		// The chat line alone tells nothing, whatever the switch for messages says.
+		messageBus.Publish(bus.TopicTextMessage, message)
+		synctest.Wait()
+		sender.assertCount(t, 0)
+
+		messageBus.Publish(bus.TopicWaypointAdded, domain.WaypointAdded{Message: message})
+		synctest.Wait()
+		got := sender.snapshot()
+		if len(got) != 1 || got[0].Title != "@!12345678" || got[0].Content != "!12345678: 📍 Camp" {
+			t.Fatalf("unexpected notifications: %+v", got)
+		}
+
+		cfg.UI.Notifications.Events.Waypoints = false
+		messageBus.Publish(bus.TopicWaypointAdded, domain.WaypointAdded{Message: message})
+		synctest.Wait()
+		sender.assertCount(t, 1)
+	})
+}

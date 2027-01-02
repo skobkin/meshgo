@@ -233,6 +233,7 @@ func Initialize(parent context.Context) (*Runtime, error) {
 	rt.Connectivity.MQTTProxy.Start(ctx, b)
 	rt.Connectivity.Waypoints = NewWaypointService(
 		logMgr.Logger("waypoints"), b, rt.Domain.WaypointStore, rt.Persistence.WaypointRepo, writerQueue, chatStore,
+		rt.Connectivity.Radio,
 	)
 	rt.Connectivity.Waypoints.Start(ctx)
 	rt.Connectivity.Radio.Start(ctx)

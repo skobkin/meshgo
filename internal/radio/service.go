@@ -39,7 +39,9 @@ var errNodeNotResponding = errors.New("node is not responding")
 // SendResult is the async outcome of a user message send request.
 type SendResult struct {
 	Message domain.ChatMessage
-	Err     error
+	// Waypoint is set instead of Message by SendWaypoint.
+	Waypoint domain.WaypointPacket
+	Err      error
 }
 
 type sendRequest struct {
@@ -235,6 +237,30 @@ func (s *Service) SendText(chatKey, text string, opts TextSendOptions) <-chan Se
 		chatRevision: opts.ChatRevision,
 		localNodeID:  opts.LocalNodeID,
 		payload:      s.textPayload(chatKey, text, opts),
+		result:       resCh,
+		link:         s.ticket(),
+	}
+
+	return resCh
+}
+
+// SendWaypoint sends a waypoint to the chat waypoint.ChatKey, which was chosen
+// at waypoint.ChatRevision, through the node waypoint.From. Once written,
+// it is published like a received one, as the node doesn't send it back.
+func (s *Service) SendWaypoint(waypoint domain.WaypointPacket, opts WaypointSendOptions) <-chan SendResult {
+	resCh := make(chan SendResult, 1)
+	// Without a node there is nobody to send it as.
+	if domain.NormalizeNodeID(waypoint.From) == "" {
+		resCh <- SendResult{Err: ErrNodeUnknown}
+		close(resCh)
+
+		return resCh
+	}
+	s.outbox <- sendRequest{
+		chatKey:      waypoint.ChatKey,
+		chatRevision: waypoint.ChatRevision,
+		localNodeID:  waypoint.From,
+		payload:      s.waypointPayload(waypoint, opts),
 		result:       resCh,
 		link:         s.ticket(),
 	}
@@ -885,6 +911,35 @@ func (s *Service) textPayload(chatKey, text string, opts TextSendOptions) outbox
 			s.bus.Publish(bus.TopicTextMessage, msg)
 
 			return SendResult{Message: msg}
+		},
+	}
+}
+
+// waypointPayload is a new, changed or deleted waypoint.
+func (s *Service) waypointPayload(waypoint domain.WaypointPacket, opts WaypointSendOptions) outboxPayload {
+	var payload []byte
+
+	return outboxPayload{
+		encode: func() (EncodedText, error) {
+			encoded, err := s.codec.EncodeWaypoint(waypoint.ChatKey, waypoint)
+			payload = encoded.WaypointPayload
+
+			return encoded.EncodedText, err
+		},
+		publish: func(encoded EncodedText, revision uint64) SendResult {
+			sent := waypoint
+			sent.Payload = payload
+			sent.ChatRevision = revision
+			sent.DeviceMessageID = encoded.DeviceMessageID
+			sent.WantAck = encoded.WantAck
+			sent.At = time.Now()
+			sent.MetaJSON = outgoingMessageMetaJSON(s.LocalNodeID())
+			sent.Own, sent.Edit = true, opts.Edit
+
+			s.publishFrameOut(encoded.Payload)
+			s.bus.Publish(bus.TopicWaypoint, sent)
+
+			return SendResult{Waypoint: sent}
 		},
 	}
 }
