@@ -4,7 +4,6 @@ package ui
 
 import (
 	"context"
-	"errors"
 
 	"github.com/skobkin/meshgo/internal/bluez"
 )
@@ -28,23 +27,4 @@ var listBluetoothAdapters = func(ctx context.Context) ([]BluetoothAdapter, error
 	}
 
 	return adapters, nil
-}
-
-// resolveBluetoothAdapterID picks the same adapter as the connection does.
-func resolveBluetoothAdapterID(ctx context.Context, id string) (string, error) {
-	client, err := bluez.Open(ctx)
-	if err != nil {
-		return "", err
-	}
-	defer client.Close()
-
-	adapter, err := client.Adapter(ctx, id)
-	if errors.Is(err, bluez.ErrAdapterOff) {
-		return "", errBluetoothOff
-	}
-	if err != nil {
-		return "", err
-	}
-
-	return adapter.ID, nil
 }
