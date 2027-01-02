@@ -55,6 +55,9 @@ func (m *Manager) Configure(cfg config.LoggingConfig, filePath string) error {
 	h := slog.NewTextHandler(writer, &slog.HandlerOptions{Level: level})
 	m.logger = slog.New(h)
 	slog.SetDefault(m.logger)
+	// Loggers in package variables are made before this and write through the log
+	// package, which has a level of its own.
+	slog.SetLogLoggerLevel(level.Level())
 
 	return nil
 }

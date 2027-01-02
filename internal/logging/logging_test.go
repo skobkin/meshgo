@@ -68,6 +68,54 @@ func TestManagerConfigure_LogFileStillReceivesLogsWhenStdoutFails(t *testing.T) 
 	}
 }
 
+// earlyLogger is made before any Configure, like the loggers in package variables.
+var earlyLogger = slog.With("component", "early")
+
+func TestManagerConfigure_EarlyLoggersFollowTheLevel(t *testing.T) {
+	tests := map[string]struct {
+		want, unwanted []string
+	}{
+		"debug": {want: []string{"early debug", "early info", "early warning"}},
+		"info":  {want: []string{"early info", "early warning"}, unwanted: []string{"early debug"}},
+		"warn":  {want: []string{"early warning"}, unwanted: []string{"early debug", "early info"}},
+	}
+	for level, tt := range tests {
+		t.Run(level, func(t *testing.T) {
+			origDefault, origLevel := slog.Default(), slog.SetLogLoggerLevel(slog.LevelInfo)
+			t.Cleanup(func() {
+				slog.SetDefault(origDefault)
+				slog.SetLogLoggerLevel(origLevel)
+			})
+			logPath := filepath.Join(t.TempDir(), "app.log")
+			m := NewManager()
+			t.Cleanup(func() { _ = m.Close() })
+			if err := m.Configure(config.LoggingConfig{Level: level, LogToFile: true}, logPath); err != nil {
+				t.Fatalf("configure manager: %v", err)
+			}
+
+			earlyLogger.Debug("early debug")
+			earlyLogger.Info("early info")
+			earlyLogger.Warn("early warning")
+
+			// #nosec G304 -- logPath is created from t.TempDir() in this test.
+			raw, err := os.ReadFile(filepath.Clean(logPath))
+			if err != nil {
+				t.Fatalf("read log file: %v", err)
+			}
+			for _, text := range tt.want {
+				if !bytes.Contains(raw, []byte(text)) {
+					t.Errorf("no %q in %q", text, raw)
+				}
+			}
+			for _, text := range tt.unwanted {
+				if bytes.Contains(raw, []byte(text)) {
+					t.Errorf("unexpected %q in %q", text, raw)
+				}
+			}
+		})
+	}
+}
+
 type errorWriter struct {
 	err error
 }
