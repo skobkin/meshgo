@@ -43,6 +43,7 @@ func TestExperimentalFeaturesCanBeShown(t *testing.T) {
 		experimentalLANSearch,
 		experimentalProfiles,
 		experimentalPacketAuthenticity,
+		experimentalConnections,
 	} {
 		if feature.status == "" {
 			t.Errorf("a feature of %v has no text", feature.systems)

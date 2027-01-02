@@ -26,9 +26,10 @@ const (
 // pins, balloons of messages and lines from gateways. It belongs to the UI
 // thread.
 type mapActivity struct {
-	// under is below the pins and their names, over above them.
-	under, over         *fyne.Container
-	underClip, overClip *container.Clip
+	// under is among the node objects, below the pins and their names, and over
+	// is above them.
+	under, over *fyne.Container
+	overClip    *container.Clip
 
 	// The keys of rings and balloons are node IDs, of links gateway IDs.
 	rings    map[string]*mapRing
@@ -67,7 +68,7 @@ func newMapActivity() *mapActivity {
 
 	return &mapActivity{
 		under: under, over: over,
-		underClip: container.NewClip(under), overClip: container.NewClip(over),
+		overClip: container.NewClip(over),
 		rings:    make(map[string]*mapRing),
 		balloons: make(map[string]*mapBalloon),
 		links:    make(map[string]*mapGatewayLine),

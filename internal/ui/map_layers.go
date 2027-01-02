@@ -39,6 +39,7 @@ func (t *mapTabWidget) applyMapLayers(layers config.MapLayersConfig) {
 	if !layers.Activity {
 		t.clearActivity()
 	}
+	t.relink()
 }
 
 // changeMapLayers is a switch of the panel.
@@ -72,7 +73,7 @@ func (t *mapTabWidget) openLayers(restore fyne.Focusable, takeFocus bool) {
 	closePanel := openChatPopup(c, anchor, takeFocus, func(controls chatPopupControls) (fyne.CanvasObject, fyne.Focusable) {
 		controls.SetPadding(mapLayersPadding - mapLayersFocusRoom)
 		controls.SetFace(mapLayersColors)
-		panel := newMapLayersPanel(t, controls.Close)
+		panel := newMapLayersPanel(t, controls.Close, controls.Tooltips)
 
 		return panel, panel.connections[0]
 	}, func() {
@@ -134,7 +135,11 @@ var mapConnectionChoices = []struct {
 	{config.MapConnectionsAll, "All"},
 }
 
-func newMapLayersPanel(tab *mapTabWidget, closePanel func()) *mapLayersPanel {
+func newMapLayersPanel(
+	tab *mapTabWidget,
+	closePanel func(),
+	tooltips *widgets.HoverTooltipManager,
+) *mapLayersPanel {
 	p := &mapLayersPanel{tab: tab}
 	p.ExtendBaseWidget(p)
 
@@ -172,11 +177,24 @@ func newMapLayersPanel(tab *mapTabWidget, closePanel func()) *mapLayersPanel {
 			Size: fyne.NewSize(0, mapButtonSize), Color: widgets.WindowColorText,
 		})
 	}
-	title := newThemedText("Connections", widgets.WindowColorMuted)
-	title.SizeOffset = -1
+	small := func(text string) *themedText {
+		line := newThemedText(text, widgets.WindowColorMuted)
+		line.SizeOffset = -1
+
+		return line
+	}
+	title := small("Connections")
+	mark := newExperimentalMark(RuntimeDependencies{tooltips: tooltips}, experimentalConnections)
+	mark.onEscape = closePanel
+	choices = append(choices, mark)
 	rows := container.New(layout.NewCustomPaddedVBoxLayout(mapLayersGap),
 		title,
 		container.New(layout.NewCustomPaddedHBoxLayout(mapLayersGap), choices...),
+		// Two lines of their own, as a wrapped label would not set the panel's width.
+		container.New(layout.NewCustomPaddedVBoxLayout(0),
+			small("Without Neighbor Info on your node, MeshGo"),
+			small("shows only what it hears and traceroutes."),
+		),
 		p.waypoints,
 		p.activity,
 	)

@@ -276,6 +276,7 @@ func buildMainView(
 		closeMap = mapWidget.close
 		setMapWindowVisible = mapWidget.setWindowVisible
 		mapWidget.setMapLayers(dep.Data.Config.UI.MapLayers, dep.Actions.OnMapLayersChanged)
+		mapWidget.setNodeLinks(dep.Data.NodeLinkStore)
 		mapEscape = mapWidget.takeEscape
 		nodeName := resolveNodeDisplayName(dep.Data.NodeStore)
 		mapWidget.setWaypoints(dep.Actions.Waypoints, nodeName, waypointChannelTitle(dep.Data.ChatStore))

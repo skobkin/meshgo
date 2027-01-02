@@ -44,6 +44,8 @@ var (
 	experimentalWaypoints = experimentalFeature{status: "Waypoints are an experimental implementation."}
 	// Untested with signed messages over real radio.
 	experimentalPacketAuthenticity = experimentalFeature{status: "Packet authenticity is an experimental implementation."}
+	// Untested with a real mesh.
+	experimentalConnections = experimentalFeature{status: "Connections on the map are an experimental implementation."}
 )
 
 const (
@@ -65,6 +67,8 @@ type experimentalMark struct {
 
 	feature  experimentalFeature
 	tooltips *widgets.HoverTooltipManager
+	// onEscape is for a mark in a panel which Escape closes; it may be nil.
+	onEscape func()
 
 	hovered, focused bool
 }
@@ -126,6 +130,9 @@ func (m *experimentalMark) TypedRune(rune) {}
 func (m *experimentalMark) TypedKey(event *fyne.KeyEvent) {
 	if event.Name == fyne.KeyEscape {
 		m.tooltips.Hide(m)
+		if m.onEscape != nil {
+			m.onEscape()
+		}
 	}
 }
 

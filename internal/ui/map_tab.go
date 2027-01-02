@@ -94,6 +94,7 @@ type mapTabWidget struct {
 	layersSize  fyne.Size
 
 	activity *mapActivity
+	links    *mapLinks
 
 	autoCentered      bool
 	userMoved         bool
@@ -233,6 +234,7 @@ func newMapTabWidget(view mapwidgets.Viewport, tileCacheDir string, localNodeID 
 		}
 	}
 	t.activity = newMapActivity()
+	t.links = newMapLinks()
 	t.ExtendBaseWidget(t)
 
 	return t
@@ -258,6 +260,8 @@ func (t *mapTabWidget) close() {
 	t.stopAgeing()
 	t.stopWaypointNote()
 	t.activity.stopListening()
+	t.links.stopListening()
+	t.stopLinkHover()
 	t.clearActivity()
 	t.stopRunningFrames()
 	t.store.Close()
@@ -293,6 +297,7 @@ func (t *mapTabWidget) Hide() {
 	t.source.suspend()
 	t.halt()
 	t.clearActivity()
+	t.stopLinkHover()
 }
 
 func (t *mapTabWidget) applyThemeVariant(variant fyne.ThemeVariant) {
@@ -343,7 +348,6 @@ func (t *mapTabWidget) CreateRenderer() fyne.WidgetRenderer {
 		t.tiles,
 		// Everything above takes input first; the rest below goes to the map.
 		t.input,
-		t.activity.underClip,
 		t.nodeClip,
 		t.wp.clip,
 		t.activity.overClip,
@@ -352,6 +356,7 @@ func (t *mapTabWidget) CreateRenderer() fyne.WidgetRenderer {
 		t.unavailable,
 		t.wp.note,
 		t.scaleBar,
+		t.links.legend,
 		t.attribution,
 		t.controls.box,
 		t.popupLayer,
@@ -371,7 +376,7 @@ func (r *mapTabRenderer) Layout(size fyne.Size) {
 	t := r.tab
 	for _, object := range []fyne.CanvasObject{
 		t.background, t.tiles, t.input,
-		t.activity.underClip, t.nodeClip, t.wp.clip, t.activity.overClip, t.popupLayer, t.tooltipLayer,
+		t.nodeClip, t.wp.clip, t.activity.overClip, t.popupLayer, t.tooltipLayer,
 	} {
 		object.Move(fyne.NewPos(0, 0))
 		object.Resize(size)
@@ -406,6 +411,7 @@ func (r *mapTabRenderer) Layout(size fyne.Size) {
 		t.hideLayers()
 	}
 	t.fitMotion(size)
+	t.placeLinkLegend(size)
 	t.render()
 }
 

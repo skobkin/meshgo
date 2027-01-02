@@ -144,6 +144,7 @@ func (t *mapTabWidget) render() {
 	view := t.motion.View()
 	t.tiles.SetView(view, t.motion.TargetView())
 	t.placeNodes(view, size)
+	t.placeLinks(view, size)
 	t.placeWaypoints(view, size)
 	t.placeActivity(view, size)
 	t.placePopup()

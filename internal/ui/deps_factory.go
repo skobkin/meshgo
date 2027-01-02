@@ -30,6 +30,7 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 		Paths:             rt.Core.Paths,
 		ChatStore:         rt.Domain.ChatStore,
 		NodeStore:         rt.Domain.NodeStore,
+		NodeLinkStore:     rt.Domain.NodeLinkStore,
 		Bus:               rt.Domain.Bus,
 		LastSelectedChat:  rt.SelectedChat,
 		LocalNodeID:       rt.LocalNodeID,

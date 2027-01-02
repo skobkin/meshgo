@@ -117,7 +117,9 @@ type DataDependencies struct {
 	Paths     app.Paths
 	ChatStore *domain.ChatStore
 	NodeStore *domain.NodeStore
-	Bus       bus.MessageBus
+	// NodeLinkStore may be nil.
+	NodeLinkStore *domain.NodeLinkStore
+	Bus           bus.MessageBus
 	// LastSelectedChat is the saved chat and the revision its key belongs to.
 	LastSelectedChat  func() (string, uint64)
 	LocalNodeID       func() string

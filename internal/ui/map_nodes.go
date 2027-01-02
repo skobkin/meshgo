@@ -132,6 +132,7 @@ func (t *mapTabWidget) styleNode(nodeID string, n *mapNode, now time.Time) bool 
 
 	if hidden := !own && !selected && mapPositionTooOld(n.node, now); hidden != n.hidden {
 		n.hidden, changed = hidden, true
+		t.links.stale = true
 		if hidden {
 			t.dropPin(nodeID, n)
 		}
@@ -145,6 +146,8 @@ func (t *mapTabWidget) dropPin(nodeID string, n *mapNode) {
 	// Cleared first, so that the hover handler does nothing.
 	if t.hovered == nodeSelection(nodeID) {
 		t.hovered = mapSelection{}
+		// Or the next hover of it would count as the same one.
+		t.links.hover = ""
 	}
 	n.pin.SetHovered(false)
 	t.tooltipManager.Hide(n.pin)
@@ -167,8 +170,10 @@ func (t *mapTabWidget) setNodes(nodes []domain.Node) {
 		if entry == nil {
 			entry = t.newMapNode(node.NodeID, node)
 			t.pins[node.NodeID] = entry
-			changed = true
+			changed, t.links.stale = true, true
 		}
+		// A move can part two nodes which were too close for a line, or join them.
+		t.links.stale = t.links.stale || entry.coordinate != coordinate
 		changed = entry.update(node, coordinate) || changed
 		changed = t.styleNode(node.NodeID, entry, now) || changed
 	}
@@ -179,7 +184,7 @@ func (t *mapTabWidget) setNodes(nodes []domain.Node) {
 		}
 		t.dropPin(id, entry)
 		delete(t.pins, id)
-		changed = true
+		changed, t.links.stale = true, true
 		if t.selected == nodeSelection(id) {
 			t.selected, deselected = mapSelection{}, true
 		}
@@ -187,6 +192,7 @@ func (t *mapTabWidget) setNodes(nodes []domain.Node) {
 
 	changed = t.listNodeObjects() || changed
 	t.updateEmptyNote()
+	t.syncLinks()
 	if changed {
 		t.render()
 	}
@@ -236,6 +242,10 @@ func (t *mapTabWidget) listNodeObjects() bool {
 	objects := []fyne.CanvasObject{t.repaint}
 	for _, entry := range entries {
 		objects = append(objects, entry.circle)
+	}
+	// Connections and the rings of packets lie between circles and pins.
+	if len(entries) > 0 {
+		objects = append(objects, t.links.layer, t.activity.under)
 	}
 	for _, entry := range entries {
 		if entry.name != "" {
@@ -361,6 +371,7 @@ func (t *mapTabWidget) setSelection(item mapSelection) {
 	t.listNodeObjects()
 	t.listWaypointObjects()
 	t.updateEmptyNote()
+	t.relink()
 	t.render()
 }
 
@@ -381,6 +392,7 @@ func (t *mapTabWidget) handleMarkerHoverChanged(nodeID string, hovered bool) {
 	default:
 		return
 	}
+	t.linkHover()
 	// The hovered pin comes to the top, and may get its circle.
 	if t.listNodeObjects() || t.showPrecisionCirclesOnlyOnHover {
 		t.render()

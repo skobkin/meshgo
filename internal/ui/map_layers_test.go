@@ -119,6 +119,8 @@ func TestMapLayers_Keyboard(t *testing.T) {
 	if c.Focused() != fyne.Focusable(p.connections[0]) {
 		t.Fatalf("focused %T", c.Focused())
 	}
+	// The experimental mark is a stop between the choices and the switches.
+	c.FocusNext()
 	c.FocusNext()
 	c.FocusNext()
 	c.FocusNext()
