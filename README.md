@@ -160,7 +160,7 @@ Packagers: build with `-tags no_selfupdate` to remove the self-update code; the 
 <summary>Map view</summary>
 
 The map moves and zooms smoothly. Pin colors show how long ago a node was heard. Click a pin to see the node and message
-it.
+it. The picture also has connections, waypoints and packet activity, see [Map layers](#map-layers).
 
 ![map view](docs/screenshot_map.webp)
 
