@@ -426,6 +426,13 @@ func (r *Runtime) SaveAndApplyConfig(cfg config.AppConfig) (err error) {
 		slog.Debug("transport apply skipped: connection config unchanged")
 	}
 	if transportChanged {
+		// The old connection delivered until it was replaced, and what came since
+		// the first clear would show up with the new node. The settings are applied
+		// by now, so a failure is only logged.
+		if err := r.clearDatabaseTables(); err != nil {
+			slog.Warn("clear data of the previous connection", "from", prevConnection.Transport,
+				"to", cfg.Connection.Transport, "error", err)
+		}
 		r.resetInMemoryStores()
 		slog.Info(
 			"cleared in-memory stores after transport switch",
@@ -435,6 +442,12 @@ func (r *Runtime) SaveAndApplyConfig(cfg config.AppConfig) (err error) {
 	}
 	// After the reset, which would otherwise wipe what the new connection has loaded.
 	if connectionChanged && r.Connectivity.ConnectionTransport != nil && r.Connectivity.Radio != nil {
+		// The radio may have connected on its own by now, and then the reset has
+		// wiped what the new node sent. A connection which is still to be made
+		// makes its own request and drops this one.
+		if transportChanged {
+			r.Connectivity.Radio.RequestFullConfig()
+		}
 		r.Connectivity.Radio.RetryNow()
 	}
 	if err := r.syncAutostart(cfg, "settings_save"); err != nil {

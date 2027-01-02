@@ -936,6 +936,7 @@ func (s *Service) waypointPayload(waypoint domain.WaypointPacket, opts WaypointS
 			sent.DeviceMessageID = encoded.DeviceMessageID
 			sent.WantAck = encoded.WantAck
 			sent.At = time.Now()
+			sent.ReceivedAt = sent.At
 			sent.MetaJSON = outgoingMessageMetaJSON(s.LocalNodeID())
 			sent.Own, sent.Edit = true, opts.Edit
 

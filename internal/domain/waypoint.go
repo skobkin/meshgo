@@ -77,6 +77,8 @@ type WaypointPacket struct {
 	WantAck  bool
 	At       time.Time
 	MetaJSON string
+	// ReceivedAt is when the app has received or sent the packet, zero if unknown.
+	ReceivedAt time.Time
 	// Replayed tells that the node has sent the packet again from its cache.
 	Replayed bool
 	// Own tells that the connected node is the sender, and Edit that the app has

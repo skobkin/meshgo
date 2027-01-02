@@ -101,6 +101,7 @@ func decodeWaypoint(packet *generated.MeshPacket, decoded *generated.Data, local
 		DeviceMessageID: formatPacketID(packet.GetId()),
 		WantAck:         packet.GetWantAck(),
 		At:              packetTimestamp(packet.GetRxTime(), now),
+		ReceivedAt:      now,
 		MetaJSON:        packetMetaJSON(decoded.GetPortnum(), packet),
 		Replayed:        isReplayShaped(packet, localNode),
 	}

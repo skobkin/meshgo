@@ -294,3 +294,29 @@ func TestWaypointServiceGivesAFailedLineToTheNextVersion(t *testing.T) {
 	edit("Moved")
 	expectLines(line("102", "Moved", domain.MessageStatusPending))
 }
+
+func TestWaypointServiceDropsWhatWasReceivedBeforeAClear(t *testing.T) {
+	f := newWaypointFixture(t)
+	received := time.Now()
+	// Announced, but the event has not left the service yet.
+	f.service.outMu.Lock()
+	f.service.out = append(f.service.out, busEvent{topic: bus.TopicTextMessage, event: domain.ChatMessage{}})
+	f.service.outMu.Unlock()
+	if err := f.rt.ClearDatabase(); err != nil {
+		t.Fatalf("clear database: %v", err)
+	}
+	f.service.outMu.Lock()
+	waiting := len(f.service.out)
+	f.service.outMu.Unlock()
+	if waiting != 0 {
+		t.Fatalf("%d events of before the clear are still to be published", waiting)
+	}
+
+	f.publish(7, "channel:0", func(p *domain.WaypointPacket) { p.ReceivedAt = received })
+	f.publish(8, "channel:0", named("new"), func(p *domain.WaypointPacket) { p.ReceivedAt = time.Now() })
+
+	f.expectStored("new@channel:0")
+	if _, ok := f.service.Get(7); ok {
+		t.Fatal("expected the packet of before the clear to be dropped")
+	}
+}

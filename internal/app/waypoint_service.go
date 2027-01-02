@@ -83,6 +83,8 @@ type WaypointService struct {
 	early *domain.StatusBuffer
 	// clears counts the calls of Reset.
 	clears atomic.Uint64
+	// Packets which were received before resetAt belong to what was cleared.
+	resetAt time.Time
 
 	sendMu   sync.Mutex
 	sending  bool
@@ -184,14 +186,20 @@ func (s *WaypointService) Start(ctx context.Context) {
 	}()
 }
 
-// Reset forgets all waypoints after their table was emptied. It has to be
-// called on the writer queue, so that no write can come in between: what was
-// taken before is not written afterwards.
+// Reset forgets all waypoints after their table was emptied, also the ones which
+// were received before and are still on their way. It has to be called on the
+// writer queue, so that no write can come in between: what was taken before is
+// not written afterwards.
 func (s *WaypointService) Reset() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.clears.Add(1)
+	s.resetAt = time.Now()
 	s.store.Reset()
+	// The chat lines of what is gone.
+	s.outMu.Lock()
+	s.out = nil
+	s.outMu.Unlock()
 }
 
 // List returns the waypoints, the one changed longest ago first, each with the
@@ -424,6 +432,9 @@ func (s *WaypointService) handlePacket(packet domain.WaypointPacket) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if !packet.ReceivedAt.IsZero() && !packet.ReceivedAt.After(s.resetAt) {
+		return
+	}
 	waypoint, outcome := s.store.Apply(packet, time.Now())
 	switch outcome {
 	case domain.WaypointCreated, domain.WaypointUpdated:
