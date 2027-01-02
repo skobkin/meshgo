@@ -59,7 +59,8 @@ type Service struct {
 	refusals    int                // how many more discoveries to refuse
 	unanswered  chan *dbus.Error   // StartDiscovery waits for its reply from here
 	starting    map[discovery]bool // which of them still wait for one
-	release     chan struct{}      // closed when the test ends
+	stateReads  map[dbus.ObjectPath]func() *dbus.Error
+	release     chan struct{} // closed when the test ends
 	agents      map[dbus.Sender]agent
 }
 
@@ -179,6 +180,7 @@ func Start(t testing.TB) *Service {
 
 		discovering: make(map[discovery]bool),
 		starting:    make(map[discovery]bool),
+		stateReads:  make(map[dbus.ObjectPath]func() *dbus.Error),
 		release:     make(chan struct{}),
 	}
 	t.Cleanup(func() {
@@ -276,6 +278,33 @@ func (s *Service) Invalidate(node *Node, names ...string) {
 	}
 	s.mu.Unlock()
 	s.must(s.conn.Emit(node.path, propsIface+".PropertiesChanged", deviceIface, props{}, names))
+}
+
+// SetSilently changes a property of the node without a signal.
+func (s *Service) SetSilently(node *Node, name string, value any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if object := s.objects[node.path]; object != nil {
+		object[deviceIface][name] = dbus.MakeVariant(value)
+	}
+}
+
+// RemoveSilently removes the node without any signal.
+func (s *Service) RemoveSilently(node *Node) {
+	s.mu.Lock()
+	delete(s.objects, node.path)
+	s.mu.Unlock()
+	for _, iface := range []string{deviceIface, propsIface} {
+		s.must(s.conn.Export(nil, node.path, iface))
+	}
+}
+
+// OnStateRead calls read before each reply about the properties of the node. It
+// may block, and an error it returns is the reply. Nil removes it.
+func (s *Service) OnStateRead(node *Node, read func() *dbus.Error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stateReads[node.path] = read
 }
 
 // Discovering returns how many discoveries are running.
@@ -552,6 +581,14 @@ type propertyMethods struct {
 }
 
 func (m propertyMethods) GetAll(iface string) (props, *dbus.Error) {
+	m.s.mu.Lock()
+	read := m.s.stateReads[m.path]
+	m.s.mu.Unlock()
+	if read != nil && iface == deviceIface {
+		if err := read(); err != nil {
+			return nil, err
+		}
+	}
 	m.s.mu.Lock()
 	defer m.s.mu.Unlock()
 	properties, ok := m.s.objects[m.path][iface]

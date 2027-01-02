@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +16,16 @@ import (
 
 // cleanupTimeout limits calls that undo something after ctx has ended.
 const cleanupTimeout = 2 * time.Second
+
+const (
+	// watchInterval is how often Watch asks for the state, which catches a loss that
+	// no signal has reported. watchLimit limits one such request.
+	watchInterval = 5 * time.Second
+	watchLimit    = 5 * time.Second
+	// watchSignalWait is how long the signal which tells the reason of a loss may
+	// come after a check has found the loss.
+	watchSignalWait = 500 * time.Millisecond
+)
 
 // Device is a remote device known to BlueZ.
 type Device struct {
@@ -174,7 +185,8 @@ func (d *Device) WaitForServices(ctx context.Context) error {
 }
 
 // Watch returns a context that ends when the connection does. Its cause is the
-// reason. Call stop to end watching.
+// reason. It relies on signals, and checks the state now and then in case one is
+// missing. Call stop to end watching.
 func (d *Device) Watch() (connection context.Context, stop func()) {
 	connection, cancel := context.WithCancelCause(context.Background())
 	remove := d.client.handle(func(signal *dbus.Signal) {
@@ -183,11 +195,47 @@ func (d *Device) Watch() (connection context.Context, stop func()) {
 		}
 	})
 	stopBusWatch := context.AfterFunc(d.client.conn.Context(), func() { cancel(ErrNotRunning) })
+	go d.check(connection, cancel)
 
 	return connection, func() {
 		remove()
 		stopBusWatch()
 		cancel(context.Canceled)
+	}
+}
+
+// check ends the connection if BlueZ says that it is gone. It returns when the
+// connection has ended.
+func (d *Device) check(connection context.Context, lost context.CancelCauseFunc) {
+	ticker := time.NewTicker(d.client.watchInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-connection.Done():
+			return
+		case <-ticker.C:
+		}
+
+		ctx, cancel := context.WithTimeout(connection, d.client.watchLimit)
+		state, err := d.State(ctx)
+		cancel()
+		// Another error, like a busy BlueZ, says nothing about the connection.
+		removed := errors.Is(err, ErrDeviceNotFound)
+		if !removed && (err != nil || state.Connected) {
+			continue
+		}
+
+		// BlueZ sends the reason before it changes Connected, but our handler may run
+		// after the reply.
+		select {
+		case <-connection.Done():
+			return
+		case <-time.After(watchSignalWait):
+		}
+		slog.Warn("no signal from BlueZ about the lost connection", "component", "bluez", "device_removed", removed)
+		lost(ErrDisconnected)
+
+		return
 	}
 }
 
