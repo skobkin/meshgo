@@ -442,6 +442,10 @@ func decodePacket(packet *generated.MeshPacket, now time.Time, localNode uint32,
 			msg.DeviceMessageID = strconv.FormatUint(uint64(packet.GetId()), 10)
 		}
 		out.TextMessage = &msg
+	case generated.PortNum_WAYPOINT_APP:
+		if waypoint, ok := decodeWaypoint(packet, decoded, localNode, now); ok {
+			out.Waypoint = &waypoint
+		}
 	case generated.PortNum_NODEINFO_APP:
 		if nodeUpdate, ok := decodeNodeFromPacketPayload(packet, decoded.GetPayload(), heardAt, now); ok {
 			assignSplitNodeUpdates(out, nodeUpdate)

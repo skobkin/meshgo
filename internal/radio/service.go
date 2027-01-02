@@ -671,6 +671,12 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 		// Exact, as only this goroutine replaces the link.
 		setup.Link = LinkID(s.linkNow().number)
 	}
+	if waypoint := decoded.Waypoint; waypoint != nil {
+		if !domain.IsDMKey(waypoint.ChatKey) {
+			s.retrySync(ctx)
+		}
+		waypoint.ChatRevision = s.channels.revision.Load()
+	}
 	s.bus.Publish(bus.TopicRadioFrom, decoded)
 	// Before the statuses, so that a save learns of a new number or a warning
 	// no later than of the answer which follows it.
@@ -699,6 +705,9 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 	}
 	if decoded.TextMessage != nil {
 		s.bus.Publish(bus.TopicTextMessage, *decoded.TextMessage)
+	}
+	if decoded.Waypoint != nil {
+		s.bus.Publish(bus.TopicWaypoint, *decoded.Waypoint)
 	}
 	if decoded.AdminMessage != nil {
 		s.bus.Publish(bus.TopicAdminMessage, *decoded.AdminMessage)

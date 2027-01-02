@@ -53,3 +53,10 @@ type MessageRepository interface {
 type TracerouteRepository interface {
 	Upsert(ctx context.Context, rec TracerouteRecord) error
 }
+
+// WaypointRepository persists the shared waypoints.
+type WaypointRepository interface {
+	Upsert(ctx context.Context, w Waypoint) error
+	Delete(ctx context.Context, id uint32) error
+	List(ctx context.Context) ([]Waypoint, error)
+}

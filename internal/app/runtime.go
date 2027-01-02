@@ -69,6 +69,7 @@ type RuntimePersistence struct {
 	MessageRepo         *persistence.MessageRepo
 	ChannelRepo         *persistence.ChannelRepo
 	TracerouteRepo      *persistence.TracerouteRepo
+	WaypointRepo        *persistence.WaypointRepo
 	WriterQueue         *persistence.WriterQueue
 }
 
@@ -77,6 +78,7 @@ type RuntimeDomain struct {
 	Bus           *bus.PubSubBus
 	NodeStore     *domain.NodeStore
 	ChatStore     *domain.ChatStore
+	WaypointStore *domain.WaypointStore
 	NodeDiscovery *projections.NodeDiscoveryProjection
 	NodeMetadata  *projections.NodeMetadataProjection
 	Capabilities  *NodeCapabilitiesTracker
@@ -89,6 +91,7 @@ type RuntimeConnectivity struct {
 	ConnectionTransport *SwitchableTransport
 	Radio               *radio.Service
 	Traceroute          *TracerouteService
+	Waypoints           *WaypointService
 	MQTTProxy           *mqttproxy.Service
 }
 
@@ -142,6 +145,7 @@ func Initialize(parent context.Context) (*Runtime, error) {
 	rt.Persistence.MessageRepo = persistence.NewMessageRepo(db)
 	rt.Persistence.ChannelRepo = persistence.NewChannelRepo(db)
 	rt.Persistence.TracerouteRepo = persistence.NewTracerouteRepo(db)
+	rt.Persistence.WaypointRepo = persistence.NewWaypointRepo(db)
 
 	nodeStore := domain.NewNodeStore()
 	chatStore := domain.NewChatStore()
@@ -161,6 +165,12 @@ func Initialize(parent context.Context) (*Runtime, error) {
 	}
 	rt.Domain.NodeStore = nodeStore
 	rt.Domain.ChatStore = chatStore
+	rt.Domain.WaypointStore = domain.NewWaypointStore()
+	if err := LoadWaypoints(ctx, rt.Domain.WaypointStore, rt.Persistence.WaypointRepo); err != nil {
+		_ = rt.Close()
+
+		return nil, err
+	}
 
 	b := bus.New(logMgr.Logger("bus"))
 	rt.Domain.Bus = b
@@ -221,6 +231,10 @@ func Initialize(parent context.Context) (*Runtime, error) {
 	// Before the radio, so that it doesn't miss what the node asks for.
 	rt.Connectivity.MQTTProxy = mqttproxy.NewService(logMgr.Logger("mqtt_proxy"), rt.Connectivity.Radio, cfg.MQTT.AllowProxy)
 	rt.Connectivity.MQTTProxy.Start(ctx, b)
+	rt.Connectivity.Waypoints = NewWaypointService(
+		logMgr.Logger("waypoints"), b, rt.Domain.WaypointStore, rt.Persistence.WaypointRepo, writerQueue, chatStore,
+	)
+	rt.Connectivity.Waypoints.Start(ctx)
 	rt.Connectivity.Radio.Start(ctx)
 	rt.Connectivity.Traceroute = NewTracerouteService(
 		b,
@@ -642,7 +656,16 @@ func (r *Runtime) clearDatabaseTables() error {
 	defer cancel()
 
 	clearTables := func(ctx context.Context) error {
-		return persistence.ClearDatabase(ctx, r.Persistence.DB)
+		if err := persistence.ClearDatabase(ctx, r.Persistence.DB); err != nil {
+			return err
+		}
+		// Here and not with the other stores: a waypoint which arrives meanwhile
+		// would be written to the empty table and then dropped from memory.
+		if r.Connectivity.Waypoints != nil {
+			r.Connectivity.Waypoints.Reset()
+		}
+
+		return nil
 	}
 	var err error
 	if queue := r.Persistence.WriterQueue; queue != nil {

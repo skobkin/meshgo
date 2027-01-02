@@ -80,12 +80,15 @@ func listKnownChannels(ctx context.Context, tx *sql.Tx) ([]domain.ChannelSlot, e
 	return out, nil
 }
 
-// listChatTitles returns every key that has a chat or messages.
+// listChatTitles returns every key that has a chat, messages or waypoints.
 func listChatTitles(ctx context.Context, tx *sql.Tx) ([]domain.Chat, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT chat_key, title FROM chats
 		UNION ALL
 		SELECT DISTINCT chat_key, '' FROM messages WHERE chat_key NOT IN (SELECT chat_key FROM chats)
+		UNION
+		SELECT chat_key, '' FROM waypoints
+		WHERE chat_key NOT IN (SELECT chat_key FROM chats) AND chat_key NOT IN (SELECT chat_key FROM messages)
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("list chat titles: %w", err)
@@ -118,6 +121,9 @@ func applyChatKeyMoves(ctx context.Context, tx *sql.Tx, moves []domain.ChatKeyMo
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE chats SET chat_key = ? WHERE chat_key = ?`, temporary(i), move.From); err != nil {
 			return fmt.Errorf("take chat %s: %w", move.From, err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE waypoints SET chat_key = ? WHERE chat_key = ?`, temporary(i), move.From); err != nil {
+			return fmt.Errorf("take waypoints of %s: %w", move.From, err)
 		}
 	}
 	for i, move := range moves {
@@ -162,6 +168,9 @@ func mergeChatKey(ctx context.Context, tx *sql.Tx, from string, move domain.Chat
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM chats WHERE chat_key = ?`, from); err != nil {
 		return fmt.Errorf("delete moved chat: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE waypoints SET chat_key = ? WHERE chat_key = ?`, move.To, from); err != nil {
+		return fmt.Errorf("move waypoints: %w", err)
 	}
 	// Messages can be stored without their chat, which would hide them.
 	if _, err := tx.ExecContext(ctx, `

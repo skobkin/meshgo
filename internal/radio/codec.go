@@ -14,6 +14,7 @@ type DecodedFrame struct {
 	NodeTelemetryUpdate *domain.NodeTelemetryUpdate
 	Channels            *domain.ChannelList
 	TextMessage         *domain.ChatMessage
+	Waypoint            *domain.WaypointPacket
 	MessageStatus       *domain.MessageStatusUpdate
 	ConfigSnapshot      *busmsg.ConfigSnapshot
 	AdminMessage        *busmsg.AdminMessageEvent

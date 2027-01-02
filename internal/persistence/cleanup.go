@@ -20,6 +20,7 @@ var clearDatabaseStatements = []string{
 	`DELETE FROM node_position_latest;`,
 	`DELETE FROM nodes;`,
 	`DELETE FROM traceroutes;`,
+	`DELETE FROM waypoints;`,
 }
 
 func ClearDatabase(ctx context.Context, db *sql.DB) error {

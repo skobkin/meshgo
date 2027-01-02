@@ -77,6 +77,17 @@ func (s *ChatStore) resolveChatKeyLocked(key string, revision uint64) (string, s
 	return key, title
 }
 
+// CurrentChatKey is ResolveChatKey with the revision which the answer belongs
+// to.
+func (s *ChatStore) CurrentChatKey(key string, revision uint64) (string, uint64) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	key, _ = s.resolveChatKeyLocked(key, revision)
+
+	return key, s.revisionLocked()
+}
+
 // ChannelToken returns the token of the channel in a slot of the node, empty for
 // a slot without one. It reports false if no channel list was synced yet.
 func (s *ChatStore) ChannelToken(slot int) (token string, synced bool) {

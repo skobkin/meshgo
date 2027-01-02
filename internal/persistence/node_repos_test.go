@@ -426,8 +426,8 @@ func TestOpenMigratesV11ToV12AndBackfillsSplitTables(t *testing.T) {
 	if err := migrated.QueryRowContext(ctx, `PRAGMA user_version;`).Scan(&version); err != nil {
 		t.Fatalf("read user_version: %v", err)
 	}
-	if version != 16 {
-		t.Fatalf("expected schema version 16, got %d", version)
+	if version != 17 {
+		t.Fatalf("expected schema version 17, got %d", version)
 	}
 
 	if hasColumn(t, migrated, "nodes", "latitude") {
@@ -616,8 +616,8 @@ func TestOpenMigratesV4ToV12(t *testing.T) {
 	if err := migrated.QueryRowContext(ctx, `PRAGMA user_version;`).Scan(&version); err != nil {
 		t.Fatalf("read user_version: %v", err)
 	}
-	if version != 16 {
-		t.Fatalf("expected schema version 16, got %d", version)
+	if version != 17 {
+		t.Fatalf("expected schema version 17, got %d", version)
 	}
 }
 
@@ -758,8 +758,8 @@ func TestOpenMigratesV15ToV16(t *testing.T) {
 	if err := migrated.QueryRowContext(ctx, `PRAGMA user_version;`).Scan(&version); err != nil {
 		t.Fatalf("read user_version: %v", err)
 	}
-	if version != 16 {
-		t.Fatalf("expected schema version 16, got %d", version)
+	if version != 17 {
+		t.Fatalf("expected schema version 17, got %d", version)
 	}
 	node, found, err := NewNodeCoreRepo(migrated).GetByNodeID(ctx, "!00000001")
 	if err != nil || !found {

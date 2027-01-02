@@ -7,7 +7,7 @@ import (
 	"log/slog"
 )
 
-const targetSchemaVersion = 16
+const targetSchemaVersion = 17
 
 type migrationStep struct {
 	version int
@@ -32,6 +32,7 @@ var schemaMigrations = []migrationStep{
 	{version: 14, name: "add_node_favorite_flag", apply: migrateV14AddNodeFavoriteFlag},
 	{version: 15, name: "add_known_channels", apply: migrateV15AddKnownChannels},
 	{version: 16, name: "add_node_xeddsa_signed_flag", apply: migrateV16AddNodeXeddsaSignedFlag},
+	{version: 17, name: "add_waypoints", apply: migrateV17AddWaypoints},
 }
 
 func Apply(ctx context.Context, db *sql.DB) error {

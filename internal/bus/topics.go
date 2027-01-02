@@ -16,6 +16,8 @@ const (
 	TopicMessageStatus    = "message.status"
 	TopicConfigSnapshot   = "config.snapshot"
 	TopicAdminMessage     = "admin.message"
+	// TopicWaypoint carries domain.WaypointPacket, received and sent ones.
+	TopicWaypoint = "waypoint"
 	// TopicLocalNode carries busmsg.LocalNodeInfo, and TopicClientNotification
 	// busmsg.ClientNotification.
 	TopicLocalNode          = "node.local"
