@@ -70,6 +70,7 @@ type RuntimePersistence struct {
 	ChannelRepo         *persistence.ChannelRepo
 	TracerouteRepo      *persistence.TracerouteRepo
 	WaypointRepo        *persistence.WaypointRepo
+	NodeLinkRepo        *persistence.NodeLinkRepo
 	WriterQueue         *persistence.WriterQueue
 }
 
@@ -79,6 +80,7 @@ type RuntimeDomain struct {
 	NodeStore     *domain.NodeStore
 	ChatStore     *domain.ChatStore
 	WaypointStore *domain.WaypointStore
+	NodeLinkStore *domain.NodeLinkStore
 	NodeDiscovery *projections.NodeDiscoveryProjection
 	NodeMetadata  *projections.NodeMetadataProjection
 	Capabilities  *NodeCapabilitiesTracker
@@ -92,6 +94,7 @@ type RuntimeConnectivity struct {
 	Radio               *radio.Service
 	Traceroute          *TracerouteService
 	Waypoints           *WaypointService
+	Links               *NodeLinkService
 	MQTTProxy           *mqttproxy.Service
 }
 
@@ -146,6 +149,7 @@ func Initialize(parent context.Context) (*Runtime, error) {
 	rt.Persistence.ChannelRepo = persistence.NewChannelRepo(db)
 	rt.Persistence.TracerouteRepo = persistence.NewTracerouteRepo(db)
 	rt.Persistence.WaypointRepo = persistence.NewWaypointRepo(db)
+	rt.Persistence.NodeLinkRepo = persistence.NewNodeLinkRepo(db)
 
 	nodeStore := domain.NewNodeStore()
 	chatStore := domain.NewChatStore()
@@ -167,6 +171,13 @@ func Initialize(parent context.Context) (*Runtime, error) {
 	rt.Domain.ChatStore = chatStore
 	rt.Domain.WaypointStore = domain.NewWaypointStore()
 	if err := LoadWaypoints(ctx, rt.Domain.WaypointStore, rt.Persistence.WaypointRepo); err != nil {
+		_ = rt.Close()
+
+		return nil, err
+	}
+
+	rt.Domain.NodeLinkStore = domain.NewNodeLinkStore()
+	if err := LoadNodeLinks(ctx, rt.Domain.NodeLinkStore, rt.Persistence.NodeLinkRepo); err != nil {
 		_ = rt.Close()
 
 		return nil, err
@@ -236,6 +247,10 @@ func Initialize(parent context.Context) (*Runtime, error) {
 		rt.Connectivity.Radio,
 	)
 	rt.Connectivity.Waypoints.Start(ctx)
+	rt.Connectivity.Links = NewNodeLinkService(
+		logMgr.Logger("node_links"), b, rt.Domain.NodeLinkStore, rt.Persistence.NodeLinkRepo, writerQueue,
+	)
+	rt.Connectivity.Links.Start(ctx)
 	rt.Connectivity.Radio.Start(ctx)
 	rt.Connectivity.Traceroute = NewTracerouteService(
 		b,
@@ -665,6 +680,10 @@ func (r *Runtime) clearDatabaseTables() error {
 		if r.Connectivity.Waypoints != nil {
 			r.Connectivity.Waypoints.Reset()
 		}
+		// Also drops the links which are not written yet.
+		if r.Connectivity.Links != nil {
+			r.Connectivity.Links.Reset()
+		}
 
 		return nil
 	}
@@ -793,6 +812,10 @@ func isPathWithinDir(root, path string) bool {
 }
 
 func (r *Runtime) Close() error {
+	// While the writer queue and the database are still there.
+	if r.Connectivity.Links != nil {
+		r.Connectivity.Links.Close()
+	}
 	if r.cancel != nil {
 		r.cancel()
 	}

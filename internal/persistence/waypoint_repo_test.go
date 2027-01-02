@@ -106,7 +106,7 @@ func TestOpenMigratesV16ToV17(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = migrated.Close() })
 	var version int
-	if err := migrated.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil || version != 17 {
+	if err := migrated.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil || version != 18 {
 		t.Fatalf("version %d %v", version, err)
 	}
 	if err := NewWaypointRepo(migrated).Upsert(ctx, testWaypoint(1, "channel:0")); err != nil {

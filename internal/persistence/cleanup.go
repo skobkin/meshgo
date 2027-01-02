@@ -21,6 +21,7 @@ var clearDatabaseStatements = []string{
 	`DELETE FROM nodes;`,
 	`DELETE FROM traceroutes;`,
 	`DELETE FROM waypoints;`,
+	`DELETE FROM node_links;`,
 }
 
 func ClearDatabase(ctx context.Context, db *sql.DB) error {

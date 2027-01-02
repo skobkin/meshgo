@@ -1,6 +1,9 @@
 package domain
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // NodeCoreRepository persists node core snapshots.
 type NodeCoreRepository interface {
@@ -59,4 +62,13 @@ type WaypointRepository interface {
 	Upsert(ctx context.Context, w Waypoint) error
 	Delete(ctx context.Context, id uint32) error
 	List(ctx context.Context) ([]Waypoint, error)
+}
+
+// NodeLinkRepository persists the links between nodes.
+type NodeLinkRepository interface {
+	UpsertAll(ctx context.Context, links []NodeLink) error
+	List(ctx context.Context) ([]NodeLink, error)
+	// DeleteOutside removes the links which were heard of before oldest or
+	// after newest.
+	DeleteOutside(ctx context.Context, oldest, newest time.Time) error
 }
