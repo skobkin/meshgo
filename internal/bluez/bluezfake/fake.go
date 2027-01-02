@@ -99,6 +99,12 @@ type Node struct {
 	// ReadNotSupported makes reads fail like BlueZ reports ATT Request Not
 	// Supported.
 	ReadNotSupported bool
+	// ReadBusy makes reads fail as they do while BlueZ still runs an earlier one.
+	ReadBusy bool
+	// DropsAfterBusy makes the node disconnect shortly after such an answer, with
+	// DropReason.
+	DropsAfterBusy bool
+	DropReason     string
 	// OnWrite returns the frames the node sends in reply to a write.
 	OnWrite func(payload []byte) [][]byte
 
@@ -706,6 +712,13 @@ func (m charMethods) ReadValue(_ props) ([]byte, *dbus.Error) {
 	}
 	if err := m.check(); err != nil {
 		return nil, err
+	}
+	if m.node.ReadBusy {
+		if m.node.DropsAfterBusy {
+			time.AfterFunc(100*time.Millisecond, func() { m.s.DropFor(m.node, m.node.DropReason) })
+		}
+
+		return nil, bluezError("InProgress", "In Progress")
 	}
 	if m.node.ReadNotSupported {
 		return nil, bluezError("NotSupported", "Operation is not supported")

@@ -115,5 +115,9 @@ func gattError(operation string, err error) error {
 		return fmt.Errorf("%s: %w (%w)", operation, ErrRequestNotSupported, err)
 	}
 
+	if isErrorName(err, errorInProgress) {
+		return fmt.Errorf("%s: %w (%w)", operation, ErrBusy, err)
+	}
+
 	return describeError(operation, err)
 }

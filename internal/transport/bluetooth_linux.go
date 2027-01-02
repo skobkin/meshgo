@@ -142,6 +142,7 @@ func isLostDuringAccessCheck(err error) bool {
 		context.DeadlineExceeded, context.Canceled, bluez.ErrNotRunning, bluez.ErrAdapterOff, bluez.ErrDeviceNotFound,
 		// The node has answered.
 		bluez.ErrRequestNotSupported,
+		bluez.ErrBusy,
 	} {
 		if errors.Is(err, other) {
 			return false
@@ -239,6 +240,12 @@ func (l *bluezLink) Read(ctx context.Context) ([]byte, error) {
 // explain replaces an error caused by a lost connection with the reason of the
 // loss.
 func (l *bluezLink) explain(ctx context.Context, err error) error {
+	// The loss must not hide that BlueZ was busy, which says nothing about the
+	// pairing.
+	if errors.Is(err, bluez.ErrBusy) {
+		return err
+	}
+
 	return explainLoss(ctx, l.connection, err, bluez.ErrAccessDenied)
 }
 

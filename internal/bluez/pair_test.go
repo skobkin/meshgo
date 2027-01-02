@@ -156,10 +156,11 @@ func TestPairErrorClasses(t *testing.T) {
 	tests := []struct {
 		name string
 		want bool
+		busy bool
 	}{
 		{name: "org.bluez.Error.AuthenticationFailed", want: true},
 		{name: "org.bluez.Error.AuthenticationCanceled", want: true},
-		{name: errorInProgress, want: true},
+		{name: errorInProgress, busy: true},
 		{name: errorFailed},
 		{name: errorAttemptFailed},
 		{name: errorAuthTimeout},
@@ -171,6 +172,9 @@ func TestPairErrorClasses(t *testing.T) {
 		err := pairError(t.Context(), dbus.Error{Name: tc.name}, &agent{})
 		if got := errors.Is(err, ErrPairingFailed); got != tc.want {
 			t.Errorf("%s: failed pairing is %t, want %t: %v", tc.name, got, tc.want, err)
+		}
+		if got := errors.Is(err, ErrBusy); got != tc.busy {
+			t.Errorf("%s: busy is %t, want %t: %v", tc.name, got, tc.busy, err)
 		}
 	}
 }

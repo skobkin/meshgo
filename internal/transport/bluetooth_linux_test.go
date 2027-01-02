@@ -436,6 +436,53 @@ func TestBluezTransportRequestNotSupported(t *testing.T) {
 	}
 }
 
+// A busy BlueZ says nothing about the pairing either, also if the link ends right
+// after its answer.
+func TestBluezTransportBusyAccessCheck(t *testing.T) {
+	tests := []struct {
+		name   string
+		drops  bool
+		reason string
+	}{
+		{name: "link stays"},
+		{name: "link drops", drops: true, reason: bluezfake.ReasonRemote},
+		{name: "link drops without a reason", drops: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			service := bluezfake.Start(t)
+			node := newBluezNode()
+			node.PIN, node.PairedWithPIN, node.ReadBusy = "123456", true, true
+			node.DropsAfterBusy, node.DropReason = tc.drops, tc.reason
+			service.AddNode(node)
+			prompter := &fakePrompter{forgetErr: ErrPairingCanceled}
+			tr := NewBluetoothTransport(bluetoothTestAddress, "", prompter)
+
+			attempt := func(name string) {
+				err := tr.Connect(t.Context())
+				userAction := new(UserActionError)
+				if !errors.Is(err, bluez.ErrBusy) || errors.As(err, &userAction) || errors.Is(err, ErrPairingMayBeBroken) {
+					t.Fatalf("%s: unexpected error %v", name, err)
+				}
+				if tc.drops {
+					// The drop must not reach the next attempt.
+					time.Sleep(200 * time.Millisecond)
+				}
+			}
+			for range maxLostAccessChecks + 1 {
+				attempt("automatic")
+			}
+			for range maxLostAccessChecks + 1 {
+				tr.AllowPairing()
+				attempt("started by the user")
+			}
+			if prompter.forgets != 0 || service.Calls("RemoveDevice") != 0 {
+				t.Fatalf("asked to forget %d times, removed %d times", prompter.forgets, service.Calls("RemoveDevice"))
+			}
+		})
+	}
+}
+
 func TestIsLostDuringAccessCheck(t *testing.T) {
 	tests := []struct {
 		err  error

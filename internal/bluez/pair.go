@@ -124,6 +124,9 @@ func pairError(ctx context.Context, err error, agent *agent) error {
 		return fmt.Errorf("the node doesn't respond to pairing: check that it is on and in range (%w)", err)
 	case errors.Is(err, ErrDeviceNotFound), isGone(err):
 		return ErrDeviceNotFound
+	case isErrorName(err, errorInProgress):
+		// For example the desktop is pairing with the node right now.
+		return fmt.Errorf("pair with the node: %w (%w)", ErrBusy, err)
 	default:
 		// AuthenticationCanceled also stands for a link lost during pairing, which its
 		// name doesn't tell apart, so it is a failed pairing like the others.
