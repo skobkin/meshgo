@@ -21,6 +21,7 @@ var (
 	errFakeWrongPIN    = errors.New("fake: wrong PIN")
 	errFakeTimeout     = errors.New("fake: pairing timed out")
 	errFakeOther       = errors.New("fake: something else")
+	errFakeEarly       = errors.New("fake: pairing failed early")
 )
 
 const fakePIN = 12345
@@ -82,6 +83,8 @@ func (b *fakeBackend) openSession(context.Context) (bluetoothSession, error) {
 
 func (b *fakeBackend) classify(err error) bluetoothErrorClass {
 	switch {
+	case errors.Is(err, errFakeEarly):
+		return bluetoothErrorPairingFailedEarly
 	case errors.Is(err, errFakeUnavailable):
 		return bluetoothErrorPairingUnavailable
 	case errors.Is(err, errFakeWrongPIN), errors.Is(err, errFakeTimeout):
@@ -259,6 +262,10 @@ func TestPairingDialer(t *testing.T) {
 		{
 			name: "disconnected before pairing", backend: &fakeBackend{connected: true},
 			prompter: fakePrompter{passkey: fakePIN}, passkeys: 1, events: "session disconnect pair open",
+		},
+		{
+			name: "failed pairing doesn't connect", backend: &fakeBackend{pairErr: errFakeEarly},
+			want: errFakeEarly, events: "session pair disconnect close",
 		},
 		{name: "existing pairing", backend: &fakeBackend{paired: true}, background: true, events: "session open"},
 		{
@@ -665,5 +672,109 @@ func TestPairingDialerStateTimeLimit(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func TestPairingDialerEarlyPairingFailures(t *testing.T) {
+	type attempt struct {
+		// setup changes the node before the attempt.
+		setup func(b *fakeBackend)
+		// stuck expects the request to the user.
+		stuck bool
+	}
+	early := func(b *fakeBackend) { b.pairErr = errFakeEarly }
+	fail := attempt{setup: early}
+	stuck := attempt{setup: early, stuck: true}
+	tests := []struct {
+		name     string
+		attempts []attempt
+	}{
+		{name: "the second in a row", attempts: []attempt{fail, stuck}},
+		{name: "counts again afterwards", attempts: []attempt{fail, stuck, fail, stuck}},
+		{
+			name:     "a node not found neither counts nor resets",
+			attempts: []attempt{fail, {setup: func(b *fakeBackend) { b.findErr = errFakeOther }}, stuck},
+		},
+		{
+			name:     "a node not responding neither counts nor resets",
+			attempts: []attempt{fail, {setup: func(b *fakeBackend) { b.pairErr = errFakeOther }}, stuck},
+		},
+		{
+			name:     "a requested PIN resets",
+			attempts: []attempt{fail, {setup: func(b *fakeBackend) { b.pairErr = nil }}, fail, stuck},
+		},
+		{
+			name: "a paired node resets",
+			attempts: []attempt{
+				fail,
+				{setup: func(b *fakeBackend) { b.paired, b.openErrs = true, []error{errFakeOther} }},
+				{setup: func(b *fakeBackend) { b.paired, b.pairErr = false, errFakeEarly }},
+				stuck,
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := &fakeBackend{}
+			// The PIN is wrong, so that a requested PIN leaves the node unpaired.
+			dialer := newFakeDialer(backend, &fakePrompter{passkey: 1})
+			for i, attempt := range tc.attempts {
+				backend.pairErr, backend.findErr = nil, nil
+				attempt.setup(backend)
+				dialer.allowPairing()
+
+				_, err := dialer.Dial(t.Context())
+
+				if err == nil {
+					t.Fatalf("attempt %d connected", i+1)
+				}
+				if errors.Is(err, ErrPairingKeepsFailing) != attempt.stuck {
+					t.Fatalf("attempt %d: unexpected error %v", i+1, err)
+				}
+				if userAction := new(UserActionError); attempt.stuck && !errors.As(err, &userAction) {
+					t.Fatalf("attempt %d doesn't pause: %v", i+1, err)
+				}
+			}
+			if backend.count("open") > 1 {
+				t.Fatalf("connected without pairing: %v", backend.events)
+			}
+		})
+	}
+}
+
+// The pairing which replaces a broken one may fail before the PIN, too.
+func TestPairingDialerEarlyFailureAfterForget(t *testing.T) {
+	backend := &fakeBackend{paired: true, openErrs: []error{errFakeDenied}, pairErr: errFakeEarly}
+	prompter := &fakePrompter{}
+	dialer := newFakeDialer(backend, prompter)
+	dialer.allowPairing()
+
+	_, err := dialer.Dial(t.Context())
+	userAction := new(UserActionError)
+	if !errors.Is(err, errFakeEarly) || errors.As(err, &userAction) {
+		t.Fatalf("unexpected first error: %v", err)
+	}
+	if prompter.forgets != 1 || backend.count("forget") != 1 || !dialer.canAsk() {
+		t.Fatalf("asked to forget %d times, may ask: %t", prompter.forgets, dialer.canAsk())
+	}
+	if _, err := dialer.Dial(t.Context()); !errors.Is(err, ErrPairingKeepsFailing) || !errors.As(err, &userAction) {
+		t.Fatalf("unexpected second error: %v", err)
+	}
+}
+
+// A canceled attempt says nothing about the system.
+func TestPairingDialerCanceledAttemptDoesNotCount(t *testing.T) {
+	backend := &fakeBackend{pairErr: errFakeEarly}
+	dialer := newFakeDialer(backend, &fakePrompter{})
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	for _, ctx := range []context.Context{t.Context(), canceled} {
+		if _, err := dialer.Dial(ctx); errors.Is(err, ErrPairingKeepsFailing) {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if _, err := dialer.Dial(t.Context()); !errors.Is(err, ErrPairingKeepsFailing) {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }

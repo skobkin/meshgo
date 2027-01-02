@@ -119,12 +119,15 @@ func pairError(ctx context.Context, err error, agent *agent) error {
 		return fmt.Errorf("%w (%w)", ErrPairingRejected, err)
 	case requested:
 		return ErrPairingTimeout
-	case ctx.Err() != nil, isErrorName(err, errorAttemptFailed, errorFailed):
+	case ctx.Err() != nil, isErrorName(err, errorAttemptFailed, errorAuthTimeout, errorFailed):
 		// BlueZ reports a lost connection as Failed, and a refused pairing by other names.
 		return fmt.Errorf("the node doesn't respond to pairing: check that it is on and in range (%w)", err)
 	case errors.Is(err, ErrDeviceNotFound), isGone(err):
 		return ErrDeviceNotFound
 	default:
+		// AuthenticationCanceled also stands for a link lost during pairing, which its
+		// name doesn't tell apart, so it is a failed pairing like the others.
+		//
 		// A node without a PIN pairs too, so the caller has no reason to connect
 		// without a pairing. That is dangerous: BlueZ 5.88 keeps a freed read
 		// operation if the link of an unpaired node ends while a protected read is

@@ -336,7 +336,10 @@ func TestBluezTransportDoesNotConnectAfterFailedPairing(t *testing.T) {
 
 			userAction := new(UserActionError)
 			if err := tr.Connect(t.Context()); !errors.Is(err, bluez.ErrPairingFailed) || errors.As(err, &userAction) {
-				t.Fatalf("unexpected error: %v", err)
+				t.Fatalf("unexpected first error: %v", err)
+			}
+			if err := tr.Connect(t.Context()); !errors.Is(err, ErrPairingKeepsFailing) || !errors.As(err, &userAction) {
+				t.Fatalf("unexpected second error: %v", err)
 			}
 			if service.Calls("Connect") != 0 || service.Calls("ReadValue char0003") != 0 {
 				t.Fatal("connected without pairing")

@@ -162,6 +162,7 @@ func TestPairErrorClasses(t *testing.T) {
 		{name: errorInProgress, want: true},
 		{name: errorFailed},
 		{name: errorAttemptFailed},
+		{name: errorAuthTimeout},
 		{name: errorNotReady},
 		{name: errorServiceUnknown},
 		{name: errorUnknownObject},
