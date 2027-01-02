@@ -360,6 +360,7 @@ func (r *Runtime) SaveAndApplyConfig(cfg config.AppConfig) (err error) {
 	// Read only now, as they are remembered while the database is cleared.
 	cfg.UI.LastSelectedChat = r.Core.Config.UI.LastSelectedChat
 	cfg.UI.MapViewport = r.Core.Config.UI.MapViewport
+	cfg.UI.MapLayers = r.Core.Config.UI.MapLayers
 	if err := config.Save(r.Core.Paths.ConfigFile, cfg); err != nil {
 		r.mu.Unlock()
 		if transportChanged {
@@ -498,6 +499,25 @@ func (r *Runtime) RememberMapViewport(zoom int, latitude, longitude float64) {
 	cfg.UI.MapViewport = next
 	if err := config.Save(r.Core.Paths.ConfigFile, cfg); err != nil {
 		slog.Warn("save map viewport", "error", err, "zoom", zoom, "lat", latitude, "lon", longitude)
+
+		return
+	}
+	r.Core.Config = cfg
+}
+
+// RememberMapLayers saves the layers which the user picked on the map.
+func (r *Runtime) RememberMapLayers(layers config.MapLayersConfig) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.Core.Config.UI.MapLayers == layers {
+		return
+	}
+	cfg := r.Core.Config
+	cfg.UI.MapLayers = layers
+	if err := config.Save(r.Core.Paths.ConfigFile, cfg); err != nil {
+		slog.Warn("save map layers", "error", err,
+			"connections", layers.Connections, "waypoints", layers.Waypoints, "activity", layers.Activity)
 
 		return
 	}

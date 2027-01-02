@@ -48,6 +48,9 @@ const (
 	GlyphMinus        Glyph = "minus"
 	GlyphLocate       Glyph = "locate"
 	GlyphBell         Glyph = "bell"
+	GlyphLayers       Glyph = "layers"
+	GlyphBoxEmpty     Glyph = "box_empty"
+	GlyphBoxChecked   Glyph = "box_checked"
 )
 
 //go:embed ui/glyphs/*.svg

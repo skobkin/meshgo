@@ -252,6 +252,7 @@ func buildMainView(
 		applyMapTheme = mapWidget.applyThemeVariant
 		dep.Actions.OnMapDisplayConfigChanged = mapWidget.applyMapDisplayConfig
 		closeMap = mapWidget.close
+		mapWidget.setMapLayers(dep.Data.Config.UI.MapLayers, dep.Actions.OnMapLayersChanged)
 		mapEscape = mapWidget.takeEscape
 		mapWidget.setNodeActions(mapNodeActions{
 			Canvas:  window.Canvas(),

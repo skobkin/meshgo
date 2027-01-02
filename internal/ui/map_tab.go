@@ -84,6 +84,14 @@ type mapTabWidget struct {
 	// readNodes is nil in a tab without a store.
 	readNodes func() []domain.Node
 
+	// layers are the switches of the Layers panel.
+	layers     config.MapLayersConfig
+	saveLayers func(config.MapLayersConfig)
+	// closeLayers is nil while the panel is closed, and layersSize is the tab's
+	// size at its opening.
+	closeLayers func()
+	layersSize  fyne.Size
+
 	autoCentered      bool
 	userMoved         bool
 	viewDirty         bool
@@ -184,6 +192,7 @@ func newMapTabWidget(view mapwidgets.Viewport, tileCacheDir string, localNodeID 
 		frames:         animateMapFrames,
 		runOnUI:        fyne.Do,
 		animated:       true,
+		layers:         config.Default().UI.MapLayers,
 		localNodeID:    localNodeID,
 		pins:           make(map[string]*mapNode),
 		markerVariant:  theme.VariantDark,
@@ -238,6 +247,7 @@ func (t *mapTabWidget) setNodeActions(actions mapNodeActions) {
 
 // close stops the tile store, the frames and the timers.
 func (t *mapTabWidget) close() {
+	t.hideLayers()
 	t.closePopup()
 	t.stopAgeing()
 	t.stopRunningFrames()
@@ -262,10 +272,11 @@ func (t *mapTabWidget) Show() {
 	t.render()
 }
 
-// Hide closes the popup, and stops the loading of tiles, any movement and the
+// Hide closes the popup and the panel, and stops the loading of tiles, any movement and the
 // timer.
 func (t *mapTabWidget) Hide() {
 	t.BaseWidget.Hide()
+	t.hideLayers()
 	t.closePopup()
 	t.stopAgeing()
 	t.source.suspend()
@@ -371,6 +382,10 @@ func (r *mapTabRenderer) Layout(size fyne.Size) {
 	t.emptyNote.Resize(empty)
 	t.emptyNote.Move(fyne.NewPos((size.Width-empty.Width)/2, (size.Height-empty.Height)/2))
 
+	// The panel stays where it was opened, and its button moves with the edge.
+	if size != t.layersSize {
+		t.hideLayers()
+	}
 	t.fitMotion(size)
 	t.render()
 }

@@ -616,3 +616,51 @@ func TestConnectionConfigMissingTarget_BluetoothSaysWhatToDo(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestDefaultMapLayers(t *testing.T) {
+	want := MapLayersConfig{Connections: MapConnectionsSelected, Waypoints: true, Activity: true}
+	if got := Default().UI.MapLayers; got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestLoadMapLayers(t *testing.T) {
+	defaults := MapLayersConfig{Connections: MapConnectionsSelected, Waypoints: true, Activity: true}
+	with := func(connections MapConnections) MapLayersConfig {
+		layers := defaults
+		layers.Connections = connections
+
+		return layers
+	}
+	tests := []struct {
+		name string
+		json string
+		want MapLayersConfig
+	}{
+		{"older config", `{"ui":{"autostart":{"enabled":true}}}`, defaults},
+		{"empty", `{"ui":{"map_layers":{}}}`, defaults},
+		{"connections off", `{"ui":{"map_layers":{"connections":"off"}}}`, with(MapConnectionsOff)},
+		{"all connections", `{"ui":{"map_layers":{"connections":"all"}}}`, with(MapConnectionsAll)},
+		{"unknown connections", `{"ui":{"map_layers":{"connections":"mesh"}}}`, defaults},
+		{"empty connections", `{"ui":{"map_layers":{"connections":""}}}`, defaults},
+		{
+			"switches off", `{"ui":{"map_layers":{"waypoints":false,"activity":false}}}`,
+			MapLayersConfig{Connections: MapConnectionsSelected},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(path, []byte(tt.json), 0o600); err != nil {
+				t.Fatalf("write config: %v", err)
+			}
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatalf("load: %v", err)
+			}
+			if cfg.UI.MapLayers != tt.want {
+				t.Fatalf("got %+v, want %+v", cfg.UI.MapLayers, tt.want)
+			}
+		})
+	}
+}

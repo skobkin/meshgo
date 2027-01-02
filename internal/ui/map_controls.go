@@ -35,6 +35,7 @@ const (
 type mapControls struct {
 	box                       *fyne.Container
 	zoomIn, zoomOut, recentre *chatButton
+	layers                    *chatButton
 }
 
 func newMapControls(t *mapTabWidget) *mapControls {
@@ -57,13 +58,16 @@ func newMapControls(t *mapTabWidget) *mapControls {
 		zoomOut:  button("Zoom out", resources.GlyphMinus, func() { t.zoomByAtCenter(-1) }),
 		recentre: button("Center the map", resources.GlyphLocate, t.recenter),
 	}
-	c.box = container.New(layoutColumn{gap: mapButtonGap}, c.zoomIn, c.zoomOut, c.recentre)
+	// It needs what the focus goes back to, which the others don't.
+	c.layers = button("Layers", resources.GlyphLayers, func() {})
+	c.layers.activate = func(restore fyne.Focusable) { t.openLayers(restore, c.layers.byKey) }
+	c.box = container.New(layoutColumn{gap: mapButtonGap}, c.zoomIn, c.zoomOut, c.recentre, c.layers)
 
 	return c
 }
 
 func (c *mapControls) buttons() []*chatButton {
-	return []*chatButton{c.zoomIn, c.zoomOut, c.recentre}
+	return []*chatButton{c.zoomIn, c.zoomOut, c.recentre, c.layers}
 }
 
 // layoutColumn stacks the objects with a gap, each at its smallest height.

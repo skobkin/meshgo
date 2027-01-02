@@ -105,6 +105,9 @@ func TestBuildRuntimeDependencies_MapsRuntimeAndLaunch(t *testing.T) {
 	if dep.Actions.OnDeleteChat == nil {
 		t.Fatalf("expected delete dm chat action to be mapped")
 	}
+	if dep.Actions.OnMapLayersChanged == nil {
+		t.Fatalf("expected map layers action to be mapped")
+	}
 	if dep.Actions.OnMapViewportChanged == nil {
 		t.Fatalf("expected map viewport action to be mapped")
 	}

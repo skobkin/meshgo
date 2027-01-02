@@ -18,6 +18,9 @@ type AutostartMode string
 // MapLinkProvider identifies which external map provider is used for location links.
 type MapLinkProvider string
 
+// MapConnections tells for which nodes the map draws the connections.
+type MapConnections string
+
 const (
 	TransportIP        TransportType = "ip"
 	TransportBluetooth TransportType = "bluetooth"
@@ -35,6 +38,10 @@ const (
 	MapLinkProviderKagi          MapLinkProvider = "kagi"
 	MapLinkProviderGoogle        MapLinkProvider = "google"
 	MapLinkProviderYandex        MapLinkProvider = "yandex"
+
+	MapConnectionsOff      MapConnections = "off"
+	MapConnectionsSelected MapConnections = "selected"
+	MapConnectionsAll      MapConnections = "all"
 )
 
 // LoggingConfig defines runtime logging behavior.
@@ -70,6 +77,8 @@ type UIConfig struct {
 	// ActivityBlink is on unless the user has turned it off. Default sets that, so
 	// a config from before it gets it too.
 	ActivityBlink ActivityBlinkConfig `json:"activity_blink"`
+	// MapLayers is set by Default too.
+	MapLayers MapLayersConfig `json:"map_layers"`
 }
 
 // ActivityBlinkConfig tells which header icons blink on packet activity.
@@ -106,6 +115,13 @@ type MapDisplayConfig struct {
 	ShowPrecisionCircles            bool            `json:"show_precision_circles"`
 	ShowPrecisionCirclesOnlyOnHover bool            `json:"show_precision_circles_only_on_hover"`
 	MapLinkProvider                 MapLinkProvider `json:"map_link_provider"`
+}
+
+// MapLayersConfig tells what the map draws over the nodes.
+type MapLayersConfig struct {
+	Connections MapConnections `json:"connections"`
+	Waypoints   bool           `json:"waypoints"`
+	Activity    bool           `json:"activity"`
 }
 
 // NotificationConfig stores desktop notification preferences.
@@ -181,6 +197,11 @@ func Default() AppConfig {
 			},
 			MapViewport: MapViewportConfig{},
 			MapDisplay:  MapDisplayConfig{},
+			MapLayers: MapLayersConfig{
+				Connections: MapConnectionsSelected,
+				Waypoints:   true,
+				Activity:    true,
+			},
 			Notifications: NotificationConfig{
 				NotifyWhenFocused: false,
 				Events: NotificationEventsConfig{
@@ -242,6 +263,7 @@ func (c *AppConfig) FillMissingDefaults() {
 	c.UI.Autostart.Mode = normalizeAutostartMode(c.UI.Autostart.Mode)
 	c.UI.MapViewport = normalizeMapViewport(c.UI.MapViewport)
 	c.UI.MapDisplay = normalizeMapDisplay(c.UI.MapDisplay)
+	c.UI.MapLayers.Connections = normalizeMapConnections(c.UI.MapLayers.Connections)
 	c.UI.ApplicationIcon = NormalizeApplicationIcon(c.UI.ApplicationIcon)
 	c.Persistence.HistoryLimits = normalizeHistoryLimitsConfig(c.Persistence.HistoryLimits)
 }
@@ -285,6 +307,15 @@ func normalizeMapDisplay(display MapDisplayConfig) MapDisplayConfig {
 	}
 
 	return display
+}
+
+func normalizeMapConnections(connections MapConnections) MapConnections {
+	switch connections {
+	case MapConnectionsOff, MapConnectionsAll:
+		return connections
+	default:
+		return MapConnectionsSelected
+	}
 }
 
 func defaultHistoryLimitsConfig() HistoryLimitsConfig {

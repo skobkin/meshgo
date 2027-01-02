@@ -63,6 +63,7 @@ func BuildRuntimeDependencies(rt *meshapp.Runtime, launch LaunchOptions, onQuit 
 	dep.Actions.OnChatSelected = rt.RememberSelectedChat
 	dep.Actions.OnDeleteChat = rt.DeleteChat
 	dep.Actions.OnMapViewportChanged = rt.RememberMapViewport
+	dep.Actions.OnMapLayersChanged = rt.RememberMapLayers
 	dep.Actions.OnClearDB = rt.ClearDatabase
 	dep.Actions.OnClearCache = rt.ClearCache
 	dep.Actions.OnStartUpdateChecker = rt.StartUpdateChecker

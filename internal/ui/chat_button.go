@@ -30,6 +30,8 @@ type chatButtonLook struct {
 	// Size is the smallest size. The content may need more.
 	Size fyne.Size
 	Bold bool
+	// Leading puts the content at the left, for buttons which line up in a list.
+	Leading bool
 	// TextSizeOffset is added to the theme's text size if TextSize is zero.
 	TextSizeOffset float32
 	// Color is of the glyph and the text, the muted color by default, or the
@@ -430,6 +432,9 @@ func (r *chatButtonRenderer) Layout(size fyne.Size) {
 	glyph := r.glyphSize()
 	r.text.Text = look.Text
 	x := (size.Width - r.contentSize(r.text.Text).Width) / 2
+	if look.Leading {
+		x = chatButtonPadding
+	}
 	r.image.Resize(fyne.NewSquareSize(glyph))
 	r.image.Move(fyne.NewPos(x, (size.Height-glyph)/2))
 	if glyph > 0 {

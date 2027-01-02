@@ -26,12 +26,21 @@ type chatPopupControls struct {
 	// SetPadding sets the room inside the face, which is compact by default.
 	// The content adds none of its own then.
 	SetPadding func(padding float32)
+	// SetFace replaces the colors of the face, which are those of a dialog.
+	SetFace func(colors chatPopupColors)
 	// ScrollBy moves content which is higher than the canvas.
 	ScrollBy func(dy float32)
 	// SetKeys gets the keys while nothing is focused.
 	SetKeys func(func(*fyne.KeyEvent))
 	// Resize fits the pop-up to content which has changed.
 	Resize func()
+}
+
+// chatPopupColors are of the face of a pop-up.
+type chatPopupColors func(th fyne.Theme) (fill, border color.Color)
+
+func chatDialogColors(th fyne.Theme) (fill, border color.Color) {
+	return nodeThemeColor(th, widgets.ChatColorDialog), nodeThemeColor(th, widgets.ChatColorDialogBorder)
 }
 
 // openChatPopup shows content below or above the anchor, inside the canvas. It
@@ -51,6 +60,7 @@ func openChatPopup(
 ) (closePopup func()) {
 	p := &chatPopup{canvas: fyneCanvas, anchor: at, layer: container.NewWithoutLayout(), closed: closed}
 	p.padding = theme.Padding()
+	p.colors = chatDialogColors
 	p.tooltips = widgets.NewHoverTooltipManager(p.layer)
 	if fyneCanvas == nil {
 		p.close()
@@ -63,6 +73,7 @@ func openChatPopup(
 		Resize:  p.fit,
 		Close:   p.close, Tooltips: p.tooltips,
 		SetPadding: func(padding float32) { p.padding = padding },
+		SetFace:    func(colors chatPopupColors) { p.colors = colors },
 		ScrollBy: func(dy float32) {
 			if p.frame != nil {
 				p.frame.scroll.ScrollToOffset(p.frame.scroll.Offset.AddXY(0, dy))
@@ -72,7 +83,7 @@ func openChatPopup(
 	if p.done {
 		return p.close
 	}
-	p.frame = newChatPopupFrame(content, p.padding)
+	p.frame = newChatPopupFrame(content, p.padding, p.colors)
 	p.ExtendBaseWidget(p)
 	fyneCanvas.Overlays().Add(p)
 	p.removeEscape = addOverviewEscape(fyneCanvas, p, p.close)
@@ -98,6 +109,7 @@ type chatPopup struct {
 	removeEscape func()
 	done         bool
 	padding      float32
+	colors       chatPopupColors
 	// placedOn is the canvas size for which the face was given its place.
 	placedOn fyne.Size
 }
@@ -250,6 +262,7 @@ type chatPopupFrame struct {
 	content fyne.CanvasObject
 	scroll  *container.Scroll
 	padding float32
+	colors  chatPopupColors
 }
 
 var (
@@ -257,8 +270,8 @@ var (
 	_ fyne.SecondaryTappable = (*chatPopupFrame)(nil)
 )
 
-func newChatPopupFrame(content fyne.CanvasObject, padding float32) *chatPopupFrame {
-	f := &chatPopupFrame{content: content, scroll: container.NewScroll(content), padding: padding}
+func newChatPopupFrame(content fyne.CanvasObject, padding float32, colors chatPopupColors) *chatPopupFrame {
+	f := &chatPopupFrame{content: content, scroll: container.NewScroll(content), padding: padding, colors: colors}
 	f.ExtendBaseWidget(f)
 
 	return f
@@ -302,8 +315,7 @@ func (r *chatPopupFrameRenderer) Layout(size fyne.Size) {
 
 func (r *chatPopupFrameRenderer) Refresh() {
 	th := r.frame.Theme()
-	r.face.FillColor = nodeThemeColor(th, widgets.ChatColorDialog)
-	r.face.StrokeColor = nodeThemeColor(th, widgets.ChatColorDialogBorder)
+	r.face.FillColor, r.face.StrokeColor = r.frame.colors(th)
 	r.face.StrokeWidth = 1
 	r.face.CornerRadius = chatPopupRadius
 	r.face.Refresh()

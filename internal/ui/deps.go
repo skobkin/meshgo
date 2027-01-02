@@ -151,6 +151,7 @@ type ActionDependencies struct {
 	OnChatSelected            func(chatKey string, revision uint64)
 	OnDeleteChat              func(chatKey string) error
 	OnMapViewportChanged      func(zoom int, latitude, longitude float64)
+	OnMapLayersChanged        func(layers config.MapLayersConfig)
 	OnMapDisplayConfigChanged func(cfg config.MapDisplayConfig)
 	OnRetryConnection         func()
 	OnDisconnect              func()
