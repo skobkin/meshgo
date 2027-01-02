@@ -65,7 +65,11 @@ type chatMessageData struct {
 	Relay         string
 	RelayResolved bool
 	Reactions     []chatReaction
-	Actions       chatMessageActions
+	// WaypointID is set for the line of a waypoint whose place can be shown, and
+	// WaypointGone if it was removed or has expired since.
+	WaypointID   uint32
+	WaypointGone bool
+	Actions      chatMessageActions
 }
 
 // equal notices every change which a row shows or an action depends on. It
@@ -80,6 +84,7 @@ func (d chatMessageData) equal(o chatMessageData) bool {
 		equalValues(d.RSSI, o.RSSI) && equalValues(d.SNR, o.SNR) &&
 		d.RelayByte == o.RelayByte && d.Relay == o.Relay && d.RelayResolved == o.RelayResolved &&
 		slices.EqualFunc(d.Reactions, o.Reactions, chatReaction.equal) &&
+		d.WaypointID == o.WaypointID && d.WaypointGone == o.WaypointGone &&
 		d.Actions == o.Actions
 }
 
@@ -148,6 +153,9 @@ type chatMessageInput struct {
 	// NodeKnown tells whether a node overview can be opened. Without it every
 	// identified sender has one.
 	NodeKnown func(string) bool
+	// WaypointKnown tells whether a waypoint exists. Without it the lines of
+	// waypoints can't show their place.
+	WaypointKnown func(uint32) bool
 }
 
 // buildChatMessageData returns one entry for every message of the timeline.
@@ -169,6 +177,9 @@ func buildChatMessageData(in chatMessageInput) []chatMessageData {
 			continue
 		}
 		data := in.message(msg, metas[i], relayName)
+		if id, ok := domain.WaypointIDFromMeta(msg.MetaJSON); ok && in.WaypointKnown != nil {
+			data.WaypointID, data.WaypointGone = id, !in.WaypointKnown(id)
+		}
 		seen[data.Key]++
 		if n := seen[data.Key]; n > 1 {
 			data.Key += chatRowKey("#" + strconv.Itoa(n))

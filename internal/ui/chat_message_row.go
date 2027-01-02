@@ -57,6 +57,9 @@ type chatMessageRow struct {
 	transportIcon, statusIcon, shieldIcon                  chatMessageRowIcon
 	reactIcon, replyIcon, moreIcon                         chatMessageRowIcon
 	bars                                                   [3]*canvas.Rectangle
+	waypointFace                                           *canvas.Rectangle
+	waypointText                                           *canvas.Text
+	waypointIcon                                           chatMessageRowIcon
 	// body and chips grow as needed and are reused.
 	body  []*canvas.Text
 	chips []*chatMessageRowChip
@@ -97,6 +100,7 @@ func newChatMessageRow() *chatMessageRow {
 		highlightBar: rect(), bubble: rect(), quoteBack: rect(), quoteBar: rect(), actionsFace: rect(),
 		nameText: text(), labelText: text(), timeText: text(), quoteSender: text(), quoteText: text(),
 		bars: [3]*canvas.Rectangle{rect(), rect(), rect()}, hoverMark: rect(),
+		waypointFace: rect(), waypointText: text(),
 	}
 	r.ExtendBaseWidget(r)
 
@@ -226,6 +230,10 @@ func (r *chatMessageRow) draw() {
 			})
 		}
 		r.drawChip(r.chips[i], chip, s, rect, text, add)
+	}
+
+	if g.Waypoint.Box.W > 0 {
+		r.drawWaypointButton(th, s, add)
 	}
 
 	text(r.timeText, g.Time, muted, s.meta, false)
@@ -378,6 +386,10 @@ func (r *chatMessageRow) areas() []chatMessageRowArea {
 			area = chatRowAttempt
 		}
 		add(area, chip.Box, chip.Raw, func() []chatMessageTooltipLine { return chatMessageTooltipChip(data, chip.Raw, chip.Attempt) })
+	}
+	// A gone one has no action, and the click is the bubble's.
+	if !data.WaypointGone {
+		add(chatRowWaypoint, g.Waypoint.Box, "", nil)
 	}
 	add(chatRowSender, g.Name.Box, "", func() []chatMessageTooltipLine { return chatMessageTooltipSender(data) })
 	add(chatRowQuote, g.Quote, "", func() []chatMessageTooltipLine { return chatMessageTooltipQuote(data) })

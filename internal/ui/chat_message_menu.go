@@ -22,6 +22,8 @@ type chatMessageActions struct {
 	// menu opens, as that changes without the chat.
 	ShowOnMap bool
 	Resend    bool
+	// ShowWaypoint is about the waypoint of the line.
+	ShowWaypoint bool
 }
 
 // chatMessageActionsFor is the only place which says what a message allows.
@@ -35,6 +37,7 @@ func chatMessageActionsFor(data chatMessageData) chatMessageActions {
 		NodeInfo:     !data.outgoing() && data.SenderID != "",
 		ShowOnMap:    !data.outgoing() && data.SenderID != "",
 		Resend:       canResendMessage(data.Message),
+		ShowWaypoint: data.WaypointID != 0 && !data.WaypointGone,
 	}
 }
 
@@ -49,6 +52,7 @@ type chatMessageMenuHandlers struct {
 	ShowOriginal func(chatMessageData)
 	NodeInfo     func(chatMessageData)
 	ShowOnMap    func(chatMessageData)
+	ShowWaypoint func(chatMessageData)
 }
 
 // newChatMessageMenu builds the menu of a message. sendBlocked means that the
@@ -71,6 +75,11 @@ func newChatMessageMenu(data chatMessageData, sendBlocked bool, handlers chatMes
 	add("Packet details", handlers.Details, actions.Details, true)
 	add("Show original", handlers.ShowOriginal, actions.ShowOriginal, data.Quote != nil)
 	add("Sender's node info", handlers.NodeInfo, actions.NodeInfo, !data.outgoing())
+	waypoint := chatWaypointMenuText
+	if data.WaypointGone {
+		waypoint = chatWaypointMenuGone
+	}
+	add(waypoint, handlers.ShowWaypoint, actions.ShowWaypoint, data.WaypointID != 0)
 	add("Show sender on map", handlers.ShowOnMap, actions.ShowOnMap, !data.outgoing())
 
 	return fyne.NewMenu(chatMenuTitle(data.Message.Body), items...)

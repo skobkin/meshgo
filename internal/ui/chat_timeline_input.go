@@ -174,6 +174,8 @@ func (t *chatTimeline) clickable(data chatMessageData, area chatRowArea) bool {
 		return data.Actions.Reply
 	case chatRowMore:
 		return true
+	case chatRowWaypoint:
+		return data.Actions.ShowWaypoint
 	case chatRowSender:
 		return data.Actions.NodeInfo
 	case chatRowQuote:
@@ -357,6 +359,10 @@ func (t *chatTimeline) Tapped(event *fyne.PointEvent) {
 		}
 	case chatRowMore:
 		t.menu(data, anchor, false)
+	case chatRowWaypoint:
+		if t.events.ShowWaypoint != nil {
+			t.events.ShowWaypoint(data)
+		}
 	case chatRowSender:
 		if t.events.NodeInfo != nil {
 			t.events.NodeInfo(data)

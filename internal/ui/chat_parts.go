@@ -93,6 +93,7 @@ const (
 	chatRowReact
 	chatRowReply
 	chatRowMore
+	chatRowWaypoint // the button which shows the waypoint on the map
 )
 
 // chatRowHit is an area of a row. A dimmed action is not reported as its own:
@@ -118,6 +119,8 @@ type chatTimelineEvents struct {
 	Reply    func(data chatMessageData)
 	Details  func(data chatMessageData, at chatAnchor, byKeyboard bool)
 	NodeInfo func(data chatMessageData)
+	// ShowWaypoint may be nil.
+	ShowWaypoint func(data chatMessageData)
 	// Escape is Esc while the timeline has the focus.
 	Escape func()
 	// Interacted follows every pointer move, key and scroll in the timeline, for

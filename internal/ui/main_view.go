@@ -163,6 +163,18 @@ func buildMainView(
 	var showOnMap func(string)
 	openOnMap := func(string) {}
 	mapEscape := func() bool { return false }
+	// showWaypoint stays nil without a map.
+	var showWaypoint func(uint32)
+	// The chats follow the waypoints through this, as the service has one reader.
+	waypointChanges := make(chan struct{}, 1)
+	var waypointKnown func(uint32) bool
+	if source := dep.Actions.Waypoints; source != nil {
+		waypointKnown = func(id uint32) bool {
+			_, ok := source.Get(id)
+
+			return ok
+		}
+	}
 	openDMChat := func(chatKey string) {
 		select {
 		case dmOpenRequests <- chatKey:
@@ -210,6 +222,14 @@ func buildMainView(
 			return showOnMap != nil && nodeActionAvailable(dep, nodeID, NodeActionShowOnMap)
 		},
 		OnShowOnMap: func(nodeID string) { openOnMap(nodeID) },
+		// The map is made below.
+		WaypointKnown:   waypointKnown,
+		WaypointChanges: waypointChanges,
+		OnShowWaypoint: func(id uint32) {
+			if showWaypoint != nil {
+				showWaypoint(id)
+			}
+		},
 		OtherEscape: func() bool { return mapEscape() },
 	})
 	// Read on each use: the switches are only set once the sidebar exists.
@@ -277,6 +297,11 @@ func buildMainView(
 			mapWidget.focusMap()
 		}
 		dep.showOnMap = showOnMap
+		showWaypoint = func(id uint32) {
+			switchToMap()
+			mapWidget.showWaypoint(id)
+			mapWidget.focusMap()
+		}
 		if clearCache := dep.Actions.OnClearCache; clearCache != nil {
 			dep.Actions.OnClearCache = func() error {
 				err := clearCache()
@@ -290,6 +315,10 @@ func buildMainView(
 	followWaypoints(dep.Actions.Waypoints, func() {
 		if mapWidget, ok := mapTab.(*mapTabWidget); ok {
 			mapWidget.reloadWaypoints()
+		}
+		select {
+		case waypointChanges <- struct{}{}:
+		default:
 		}
 	})
 	// The header is made below. Saving is only possible once it is.

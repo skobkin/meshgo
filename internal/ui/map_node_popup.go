@@ -340,13 +340,16 @@ func (t *mapTabWidget) showNode(nodeID string) {
 
 		return
 	}
-	t.halt()
-
 	zoom := float64(nodePositionLinkZoomLevel(node.coordinate.Latitude, node.node.PositionPrecisionBits))
-	view := mapwidgets.NewViewport(node.coordinate, max(zoom, t.motion.TargetView().Zoom))
+	t.showItem(nodeSelection(nodeID), node.coordinate, zoom)
+}
+
+// showItem centres the map on an item, at least at the zoom, and opens its card.
+func (t *mapTabWidget) showItem(item mapSelection, coordinate mapwidgets.Coordinate, zoom float64) {
+	t.halt()
+	view := mapwidgets.NewViewport(coordinate, max(zoom, t.motion.TargetView().Zoom))
 	// As a move by the user, so that no later position replaces the view.
 	t.autoCentered = true
-	item := nodeSelection(nodeID)
 	t.setSelection(item)
 	t.openPopup(item, false)
 	view = t.makeRoom(view, item)

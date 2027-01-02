@@ -52,6 +52,12 @@ type chatsTabOptions struct {
 	// CanShowOnMap tells whether OnShowOnMap can show a node. Both may be nil.
 	CanShowOnMap func(string) bool
 	OnShowOnMap  func(nodeID string)
+	// WaypointKnown tells whether the waypoint of a line exists, and
+	// OnShowWaypoint shows it. WaypointChanges has a value after the waypoints
+	// have changed. All may be nil.
+	WaypointKnown   func(uint32) bool
+	OnShowWaypoint  func(id uint32)
+	WaypointChanges <-chan struct{}
 	// OtherEscape is asked first about an Escape with nothing focused. It tells
 	// whether another tab took it. A canvas gives each press to one handler only.
 	OtherEscape func() bool
@@ -196,6 +202,8 @@ func (t *chatsTab) buildMessages(messages []domain.ChatMessage) []chatMessageDat
 		Metas:       &t.metas,
 		LocalNodeID: t.opts.LocalNodeID,
 		NodeKnown:   t.opts.NodeKnown,
+		// Without a way to show them, the lines need nothing of the waypoints.
+		WaypointKnown: t.opts.WaypointKnown,
 	})
 }
 
@@ -277,6 +285,9 @@ func (t *chatsTab) build() *fyne.Container {
 	}
 	if t.opts.OnNodeInfo != nil {
 		events.NodeInfo = t.showSenderInfo
+	}
+	if t.opts.OnShowWaypoint != nil {
+		events.ShowWaypoint = t.showWaypoint
 	}
 	t.timeline = newChatTimeline(chatMessageRowKind(), events, t.tooltipManager)
 
@@ -672,6 +683,9 @@ func (t *chatsTab) openMessageMenu(data chatMessageData, at chatAnchor, byKeyboa
 		if t.opts.OnNodeInfo != nil {
 			handlers.NodeInfo = inChat(t.showSenderInfo)
 		}
+	}
+	if t.opts.OnShowWaypoint != nil {
+		handlers.ShowWaypoint = inChat(t.showWaypoint)
 	}
 	if t.opts.OnShowOnMap != nil && t.opts.CanShowOnMap != nil && t.opts.CanShowOnMap(data.SenderID) {
 		handlers.ShowOnMap = inChat(func(data chatMessageData) { t.opts.OnShowOnMap(data.SenderID) })
@@ -1256,6 +1270,25 @@ func (t *chatsTab) refreshNodeLabels() {
 	t.refreshDetails()
 }
 
+// refreshWaypointLines follows which waypoints still exist.
+func (t *chatsTab) refreshWaypointLines() {
+	if t.opts.WaypointKnown == nil || !slices.ContainsFunc(t.messages, func(m chatMessageData) bool {
+		return m.WaypointID != 0 && m.WaypointGone == t.opts.WaypointKnown(m.WaypointID)
+	}) {
+		return
+	}
+	t.messages = t.buildMessages(t.shown.Messages(t.selectedKey))
+	t.timeline.Update(t.messages)
+}
+
+func (t *chatsTab) showWaypoint(data chatMessageData) {
+	// The menu may be older than the row.
+	if t.opts.OnShowWaypoint == nil || data.WaypointID == 0 || data.WaypointGone {
+		return
+	}
+	t.opts.OnShowWaypoint(data.WaypointID)
+}
+
 // nodeKnownChanged reports whether a sender has come to have a node overview, or
 // has lost it.
 func (t *chatsTab) nodeKnownChanged() bool {
@@ -1296,6 +1329,13 @@ func (t *chatsTab) listen() {
 		listenNodeStoreChanges(t.opts.Bus, t.refreshNodeLabels)
 		// Catches a name that changed after it was read and before the subscription.
 		t.refreshNodeLabels()
+	}
+	if t.opts.WaypointChanges != nil {
+		go func() {
+			for range t.opts.WaypointChanges {
+				fyne.Do(t.refreshWaypointLines)
+			}
+		}()
 	}
 	if t.opts.OpenRequests != nil {
 		chatsLogger.Debug("starting chat open request listener")

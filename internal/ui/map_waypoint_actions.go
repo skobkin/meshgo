@@ -13,6 +13,8 @@ import (
 
 const (
 	mapAddWaypointText = "Add waypoint here"
+	// mapWaypointZoom is the farthest which showing a waypoint leaves the map at.
+	mapWaypointZoom = 14
 	// mapWaypointNoteTime is how long a note stays while the map is shown.
 	mapWaypointNoteTime = 12 * time.Second
 )
@@ -64,6 +66,29 @@ func (t *mapTabWidget) addWaypointAtCenter() {
 		return
 	}
 	t.addWaypoint(t.placeAt(fyne.NewPos(size.Width/2, size.Height/2)))
+}
+
+// showWaypoint centres the map on a waypoint and opens its card. The tab may not
+// have been shown or laid out yet.
+func (t *mapTabWidget) showWaypoint(id uint32) {
+	if t.wp.source == nil {
+		return
+	}
+	waypoint, ok := t.wp.source.Get(id)
+	if !ok {
+		t.showWaypointNote("The waypoint is gone")
+
+		return
+	}
+	// The user asked to see it, so the layer is switched on, and that is said.
+	if !t.layers.Waypoints {
+		t.changeMapLayers(func(l *config.MapLayersConfig) { l.Waypoints = true })
+		t.showWaypointNote("The Waypoints layer was switched on")
+	}
+	// The list may be behind the service.
+	t.reloadWaypoints()
+	t.showItem(waypointSelection(id),
+		mapwidgets.Coordinate{Latitude: waypoint.Latitude, Longitude: waypoint.Longitude}, mapWaypointZoom)
 }
 
 // showWaypointNotice notes on the map what has become of a sent change.

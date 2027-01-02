@@ -127,6 +127,8 @@ type chatMessageGeometry struct {
 	Body   []chatMessageGeometryLine
 	Chips  []chatMessageGeometryChip
 	Status chatMessageGeometryBox
+	// Waypoint is the button of a waypoint's line.
+	Waypoint chatWaypointButton
 
 	// Actions is the face behind React, Reply and More. An action which has no
 	// room or does not apply has an empty box.
@@ -491,6 +493,35 @@ func chatMessageGeometryChips(data chatMessageData, s chatMessageGeometrySizes, 
 	return items
 }
 
+// flowAfter wraps what follows a line of the width used into rows of room. The
+// first row is beside that line.
+func flowAfter(
+	items []chatMessageGeometryItem, used, room float32, s chatMessageGeometrySizes,
+) ([][]chatMessageGeometryItem, []float32) {
+	flow, flowW := [][]chatMessageGeometryItem{nil}, []float32{used}
+	spacing := 6 * s.scale
+	for _, item := range items {
+		row := len(flow) - 1
+		gap := spacing
+		// The first item keeps off the text.
+		if row == 0 && len(flow[row]) == 0 {
+			gap = 8 * s.scale
+			if item.chip == nil {
+				gap = 16 * s.scale
+			}
+		}
+		if flowW[row]+gap+item.width > room && flowW[row] > 0 {
+			flow, flowW = append(flow, []chatMessageGeometryItem{item}), append(flowW, item.width)
+
+			continue
+		}
+		flow[row] = append(flow[row], item)
+		flowW[row] += gap + item.width
+	}
+
+	return flow, flowW
+}
+
 // chatMessageGeometryFor lays out a row of the width. Measuring and drawing both
 // use it, so that they can't disagree.
 func chatMessageGeometryFor(data chatMessageData, width, textSize float32) chatMessageGeometry {
@@ -527,27 +558,14 @@ func chatMessageGeometryFor(data chatMessageData, width, textSize float32) chatM
 				chatMessageGeometryItem{width: timeW, time: true})
 		}
 	}
-	lastW := lines[len(lines)-1].Width
 	// flow[0] shares the last line of the body.
-	flow, flowW := [][]chatMessageGeometryItem{nil}, []float32{lastW}
 	spacing := 6 * s.scale
-	for _, item := range items {
-		row := len(flow) - 1
-		gap := spacing
-		// The first item keeps off the text.
-		if row == 0 && len(flow[row]) == 0 {
-			gap = 8 * s.scale
-			if item.chip == nil {
-				gap = 16 * s.scale
-			}
-		}
-		if flowW[row]+gap+item.width > maxInner && flowW[row] > 0 {
-			flow, flowW = append(flow, []chatMessageGeometryItem{item}), append(flowW, item.width)
+	flow, flowW := flowAfter(items, lines[len(lines)-1].Width, maxInner, s)
 
-			continue
-		}
-		flow[row] = append(flow[row], item)
-		flowW[row] += gap + item.width
+	// The button has a line below the body, which what follows may share.
+	button := chatWaypointButtonFor(data, s, maxInner)
+	if button.Box.W > 0 {
+		flow, flowW = flowAfter(items, button.Box.W, maxInner, s)
 	}
 
 	inner := header.width
@@ -616,12 +634,20 @@ func chatMessageGeometryFor(data chatMessageData, width, textSize float32) chatM
 	}
 	lastTop := y + float32(len(lines)-1)*s.bodyLine
 	y += float32(len(lines)) * s.bodyLine
+	lineHeight := s.bodyLine
+	if button.Box.W > 0 {
+		y += 4 * s.scale
+		button.moveTo(x, y)
+		g.Waypoint = button
+		lastTop, lineHeight = y, button.Box.H
+		y += button.Box.H
+	}
 
 	for row, rowItems := range flow {
 		if len(rowItems) == 0 {
 			continue
 		}
-		top, height := lastTop, s.bodyLine
+		top, height := lastTop, lineHeight
 		if row > 0 {
 			y += 3 * s.scale
 			top = y
