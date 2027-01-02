@@ -453,16 +453,10 @@ func nodeDiscoveredContent(event domain.NodeDiscovered) string {
 		nodeID = "unknown"
 	}
 
-	longName := strings.TrimSpace(event.Node.LongName)
-	if longName == "" {
-		return nodeID
-	}
-	shortName := strings.TrimSpace(event.Node.ShortName)
-	if shortName == "" {
-		return longName
-	}
+	node := event.Node
+	node.NodeID = nodeID
 
-	return fmt.Sprintf("[%s] %s", shortName, longName)
+	return domain.NodeTaggedName(node)
 }
 
 func notificationTransportName(name string) string {

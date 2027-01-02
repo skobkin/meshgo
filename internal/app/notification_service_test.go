@@ -177,6 +177,31 @@ func TestNotificationServiceNodeDiscoveredFormatting(t *testing.T) {
 	}
 }
 
+func TestNodeDiscoveredContent(t *testing.T) {
+	yes := true
+	tests := []struct {
+		name string
+		node domain.Node
+		want string
+	}{
+		{name: "short and long", node: domain.Node{ShortName: "ABCD", LongName: "Alpha Node"}, want: "[ABCD] Alpha Node"},
+		{name: "long only", node: domain.Node{LongName: "Alpha Node"}, want: "Alpha Node"},
+		{name: "short only", node: domain.Node{ShortName: "ABCD"}, want: "[ABCD]"},
+		{name: "unnamed", want: "!00000001"},
+		{name: "unnamed unmessageable", node: domain.Node{IsUnmessageable: &yes}, want: "!00000001"},
+	}
+
+	for _, tc := range tests {
+		got := nodeDiscoveredContent(domain.NodeDiscovered{NodeID: "!00000001", Node: tc.node})
+		if got != tc.want {
+			t.Errorf("%s: got %q want %q", tc.name, got, tc.want)
+		}
+	}
+	if got := nodeDiscoveredContent(domain.NodeDiscovered{}); got != "unknown" {
+		t.Errorf("no ID: got %q", got)
+	}
+}
+
 func TestNotificationServiceConnectionStatusFilteringAndFormatting(t *testing.T) {
 	messageBus := newTestMessageBus(t)
 	cfg := config.Default()
