@@ -106,7 +106,7 @@ func (n *mapNode) update(node domain.Node, coordinate mapwidgets.Coordinate) boo
 func (t *mapTabWidget) styleNode(nodeID string, n *mapNode, now time.Time) bool {
 	changed := false
 	own := isLocalNode(n.node, localNodeIDValue(t.localNodeID))
-	selected := nodeID == t.selectedNode
+	selected := t.selected == nodeSelection(nodeID)
 	if own != n.own {
 		n.own, changed = own, true
 	}
@@ -143,8 +143,8 @@ func (t *mapTabWidget) styleNode(nodeID string, n *mapNode, now time.Time) bool 
 // dropPin forgets the hover and the tooltip of a pin which goes away.
 func (t *mapTabWidget) dropPin(nodeID string, n *mapNode) {
 	// Cleared first, so that the hover handler does nothing.
-	if t.hoveredNodeID == nodeID {
-		t.hoveredNodeID = ""
+	if t.hovered == nodeSelection(nodeID) {
+		t.hovered = mapSelection{}
 	}
 	n.pin.SetHovered(false)
 	t.tooltipManager.Hide(n.pin)
@@ -180,8 +180,8 @@ func (t *mapTabWidget) setNodes(nodes []domain.Node) {
 		t.dropPin(id, entry)
 		delete(t.pins, id)
 		changed = true
-		if t.selectedNode == id {
-			t.selectedNode, deselected = "", true
+		if t.selected == nodeSelection(id) {
+			t.selected, deselected = mapSelection{}, true
 		}
 	}
 
@@ -198,11 +198,11 @@ func (t *mapTabWidget) setNodes(nodes []domain.Node) {
 
 func (t *mapTabWidget) pinRank(nodeID string, n *mapNode) int {
 	switch {
-	case nodeID == t.selectedNode:
+	case t.selected == nodeSelection(nodeID):
 		return mapRankSelected
 	case n.own:
 		return mapRankOwn
-	case nodeID == t.hoveredNodeID:
+	case t.hovered == nodeSelection(nodeID):
 		return mapRankHovered
 	default:
 		return mapRankOther
@@ -336,17 +336,17 @@ func (t *mapTabWidget) recenter() {
 	t.move(func(now time.Time) { t.motion.MoveTo(view, now) })
 }
 
-// setSelectedNode marks the node's pin, and no pin if the ID is empty.
-func (t *mapTabWidget) setSelectedNode(nodeID string) {
-	previous := t.selectedNode
-	if previous == nodeID {
+// setSelection marks the marker of the item, and none for the zero value.
+func (t *mapTabWidget) setSelection(item mapSelection) {
+	previous := t.selected
+	if previous == item {
 		return
 	}
-	t.selectedNode = nodeID
+	t.selected = item
 	now := t.now()
-	for _, id := range []string{previous, nodeID} {
-		if entry := t.pins[id]; entry != nil {
-			t.styleNode(id, entry, now)
+	for _, changed := range []mapSelection{previous, item} {
+		if entry := t.pins[changed.id]; changed.kind == mapItemNode && entry != nil {
+			t.styleNode(changed.id, entry, now)
 		}
 	}
 	t.listNodeObjects()
@@ -354,20 +354,9 @@ func (t *mapTabWidget) setSelectedNode(nodeID string) {
 	t.render()
 }
 
-// pinRect is where the node's pin is in the tab. ok is false if the node isn't
-// on the map.
-func (t *mapTabWidget) pinRect(nodeID string) (position fyne.Position, size fyne.Size, ok bool) {
-	node := t.pins[nodeID]
-	if node == nil || node.hidden || t.Size().IsZero() {
-		return fyne.Position{}, fyne.Size{}, false
-	}
-
-	return node.pin.Position(), node.pin.Size(), true
-}
-
 // selectNode is a click on a pin.
 func (t *mapTabWidget) selectNode(nodeID string) {
-	t.setSelectedNode(nodeID)
+	t.setSelection(nodeSelection(nodeID))
 	if t.onNodeSelected != nil {
 		t.onNodeSelected(nodeID)
 	}
@@ -376,9 +365,9 @@ func (t *mapTabWidget) selectNode(nodeID string) {
 func (t *mapTabWidget) handleMarkerHoverChanged(nodeID string, hovered bool) {
 	switch {
 	case hovered:
-		t.hoveredNodeID = nodeID
-	case t.hoveredNodeID == nodeID:
-		t.hoveredNodeID = ""
+		t.hovered = nodeSelection(nodeID)
+	case t.hovered == nodeSelection(nodeID):
+		t.hovered = mapSelection{}
 	default:
 		return
 	}
@@ -402,7 +391,7 @@ func (t *mapTabWidget) placeNodes(view mapwidgets.Viewport, size fyne.Size) {
 		setShown(node.pin, inView)
 
 		if node.name != "" {
-			if inView && (names || node.own || id == t.selectedNode) {
+			if inView && (names || node.own || t.selected == nodeSelection(id)) {
 				node.label.moveUnder(pos)
 				node.label.show()
 			} else {
@@ -411,7 +400,8 @@ func (t *mapTabWidget) placeNodes(view mapwidgets.Viewport, size fyne.Size) {
 		}
 
 		show := !node.hidden && t.showPrecisionCircles && node.radiusMeters > 0 &&
-			(!t.showPrecisionCirclesOnlyOnHover || id == t.hoveredNodeID || id == t.selectedNode)
+			(!t.showPrecisionCirclesOnlyOnHover ||
+				t.hovered == nodeSelection(id) || t.selected == nodeSelection(id))
 		radius := 0.0
 		if show {
 			radius = node.radiusMeters / view.MetersPerPixel(node.coordinate.Latitude, t.tileSize)

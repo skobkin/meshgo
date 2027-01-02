@@ -65,18 +65,19 @@ type mapTabWidget struct {
 	// pinPixels is the canvas scale which the pins were rendered for.
 	pinPixels int
 
-	nodes         []domain.Node
-	localNodeID   func() string
-	pins          map[string]*mapNode
-	selectedNode  string
-	hoveredNodeID string
+	nodes       []domain.Node
+	localNodeID func() string
+	pins        map[string]*mapNode
+	// selected has its marker marked and is the item of the popup; hovered is
+	// under the pointer.
+	selected, hovered mapSelection
 	// onNodeSelected is told of a click on a pin.
 	onNodeSelected func(nodeID string)
 	// onPinMenu is told of a right click on a pin, at a place on the canvas.
 	onPinMenu func(nodeID string, position fyne.Position)
 
-	// popup is the card of the selected node, nil while closed.
-	popup   *mapNodePopup
+	// popup is the card of the selected item, nil while closed.
+	popup   *mapPopup
 	actions mapNodeActions
 	// window is the canvas of the app's window, nil until setNodeActions.
 	window fyne.Canvas

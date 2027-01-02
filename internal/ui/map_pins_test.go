@@ -98,7 +98,7 @@ func TestMapTab_PinTipIsAtThePlaceInEveryState(t *testing.T) {
 	pin.MouseIn(nil)
 	check("hovered", mapwidgets.MapMarkerWidth*mapwidgets.MapMarkerHoverScale)
 	pin.MouseOut()
-	f.tab.setSelectedNode("!00000001")
+	f.tab.setSelection(nodeSelection("!00000001"))
 	check("selected", mapwidgets.MapMarkerWidth*mapwidgets.MapMarkerSelectedScale)
 }
 
@@ -199,7 +199,7 @@ func TestMapTab_DrawingOrder(t *testing.T) {
 		agedMapNode("!own", 3*time.Hour), agedMapNode("!selected", 5*time.Hour))
 	f.tab.localNodeID = func() string { return "!own" }
 	f.tab.setNodes(f.tab.nodes)
-	f.tab.setSelectedNode("!selected")
+	f.tab.setSelection(nodeSelection("!selected"))
 	order := func() []string {
 		var ids []string
 		for _, object := range f.tab.nodeLayer.Objects {
@@ -234,22 +234,22 @@ func TestMapTab_Selection(t *testing.T) {
 	var told []string
 	f.tab.onNodeSelected = func(id string) { told = append(told, id) }
 
-	if _, _, ok := f.tab.pinRect("!old"); ok {
+	if _, _, ok := f.tab.itemRect(nodeSelection("!old")); ok {
 		t.Fatal("a hidden node is not on the map")
 	}
-	if _, _, ok := f.tab.pinRect("!unknown"); ok {
+	if _, _, ok := f.tab.itemRect(nodeSelection("!unknown")); ok {
 		t.Fatal("an unknown node is not on the map")
 	}
 
-	f.tab.setSelectedNode("!old")
-	position, size, ok := f.tab.pinRect("!old")
+	f.tab.setSelection(nodeSelection("!old"))
+	position, size, ok := f.tab.itemRect(nodeSelection("!old"))
 	pin := f.tab.pins["!old"].pin
 	if !ok || !pin.Visible() || position != pin.Position() || size != pin.Size() ||
 		size.Height <= mapwidgets.MapMarkerHeight {
 		t.Fatalf("rect %v %v %t", position, size, ok)
 	}
-	f.tab.setSelectedNode("")
-	if pin.Visible() || pin.Size().Height != mapwidgets.MapMarkerHeight || f.tab.selectedNode != "" {
+	f.tab.setSelection(nodeSelection(""))
+	if pin.Visible() || pin.Size().Height != mapwidgets.MapMarkerHeight || f.tab.selected != (mapSelection{}) {
 		t.Fatal("expected the old pin to be hidden again")
 	}
 	if len(told) != 0 {
@@ -258,8 +258,8 @@ func TestMapTab_Selection(t *testing.T) {
 
 	f.tab.pins["!a"].pin.Tapped(nil)
 	f.tab.setNodes([]domain.Node{agedMapNode("!old", time.Minute)})
-	if f.tab.selectedNode != "" || !slices.Equal(told, []string{"!a", ""}) {
-		t.Fatalf("selected %q, told %q", f.tab.selectedNode, told)
+	if f.tab.selected != (mapSelection{}) || !slices.Equal(told, []string{"!a", ""}) {
+		t.Fatalf("selected %q, told %q", f.tab.selected.id, told)
 	}
 }
 
@@ -304,11 +304,11 @@ func TestMapTab_ShortNames(t *testing.T) {
 	if shown("!a") || !shown("!own") || shown("!blank") {
 		t.Fatal("zoom 12: expected the own name only")
 	}
-	f.tab.setSelectedNode("!a")
+	f.tab.setSelection(nodeSelection("!a"))
 	if !shown("!a") {
 		t.Fatal("expected the selected name")
 	}
-	f.tab.setSelectedNode("")
+	f.tab.setSelection(nodeSelection(""))
 	zoomTo(13)
 	if !shown("!a") || shown("!blank") {
 		t.Fatal("zoom 13: expected the names")
@@ -357,7 +357,7 @@ func TestMapTab_SelectedNodeHasItsCircle(t *testing.T) {
 	}}, node)
 	circle := f.tab.pins["!a"].circle
 
-	f.tab.setSelectedNode("!a")
+	f.tab.setSelection(nodeSelection("!a"))
 	if !circle.Visible() {
 		t.Fatal("expected the selected node's circle")
 	}

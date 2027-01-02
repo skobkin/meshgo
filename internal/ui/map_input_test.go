@@ -46,7 +46,7 @@ func TestMapInput_ShortDragOnAPinIsAClick(t *testing.T) {
 	f.tab.input.MouseUp(primaryAt(fyne.Position{}))
 	f.tab.input.DragEnd()
 
-	if len(selected) != 1 || selected[0] != "!00000001" || f.tab.selectedNode != "!00000001" {
+	if len(selected) != 1 || selected[0] != "!00000001" || f.tab.selected != nodeSelection("!00000001") {
 		t.Fatalf("selected %v", selected)
 	}
 	if f.tab.motion.View() != view {

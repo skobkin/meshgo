@@ -60,6 +60,8 @@ func (f *mapFixture) clickAt(pos fyne.Position) {
 	f.tab.input.Tapped(&fyne.PointEvent{Position: pos})
 }
 
+func nodeCardOf(tab *mapTabWidget) *mapNodeCard { return tab.popup.content.(*mapNodeCard) }
+
 func (f *mapFixture) popupShown() bool { return f.tab.popup != nil && f.tab.popup.Visible() }
 
 func (f *mapFixture) pressEscape() {
@@ -81,24 +83,24 @@ func TestMapPopup_OpensAndCloses(t *testing.T) {
 	f, _ := popupFixture(t, testMapNode(popupTestNode, testMapPlace), other)
 
 	f.clickPin(popupTestNode)
-	if !f.popupShown() || f.tab.popup.nodeID != popupTestNode || f.tab.selectedNode != popupTestNode {
+	if !f.popupShown() || f.tab.popup.item != nodeSelection(popupTestNode) || f.tab.selected != nodeSelection(popupTestNode) {
 		t.Fatal("a click on a pin opened no popup")
 	}
 	assertInside(t, f)
 
 	f.clickPin(other.NodeID)
-	if !f.popupShown() || f.tab.popup.nodeID != other.NodeID || len(f.tab.popupLayer.Objects) != 1 {
+	if !f.popupShown() || f.tab.popup.item != nodeSelection(other.NodeID) || len(f.tab.popupLayer.Objects) != 1 {
 		t.Fatal("a click on another pin did not change the popup")
 	}
 
 	f.clickPin(other.NodeID)
-	if f.tab.popup != nil || f.tab.selectedNode != "" || len(f.tab.popupLayer.Objects) != 0 {
+	if f.tab.popup != nil || f.tab.selected != (mapSelection{}) || len(f.tab.popupLayer.Objects) != 0 {
 		t.Fatal("a click on the selected pin did not close the popup")
 	}
 
 	f.clickPin(popupTestNode)
 	f.clickAt(fyne.NewPos(20, 500))
-	if f.tab.popup != nil || f.tab.selectedNode != "" {
+	if f.tab.popup != nil || f.tab.selected != (mapSelection{}) {
 		t.Fatal("a click on the map did not close the popup")
 	}
 }
@@ -138,7 +140,7 @@ func TestMapPopup_DoubleClickClosesAndZooms(t *testing.T) {
 	f.tab.input.Tapped(&fyne.PointEvent{Position: at})
 	f.settle()
 
-	if f.tab.motion.View().Zoom != zoom+1 || f.tab.popup != nil || f.tab.selectedNode != "" {
+	if f.tab.motion.View().Zoom != zoom+1 || f.tab.popup != nil || f.tab.selected != (mapSelection{}) {
 		t.Fatalf("zoom %v, popup %v", f.tab.motion.View().Zoom, f.tab.popup != nil)
 	}
 }
@@ -161,7 +163,7 @@ func TestMapPopup_Escape(t *testing.T) {
 	}
 
 	f.clickPin(popupTestNode)
-	button := f.tab.popup.details
+	button := nodeCardOf(f.tab).details
 	f.window.Canvas().Focus(button)
 	event := &fyne.KeyEvent{Name: fyne.KeyEscape}
 	button.KeyDown(event)
@@ -176,9 +178,9 @@ func TestMapPopup_ButtonsAndPinMenu(t *testing.T) {
 	f.tab.pins[popupTestNode].pin.TappedSecondary(&fyne.PointEvent{})
 	f.clickPin(popupTestNode)
 
-	fynetest.Tap(f.tab.popup.details)
-	fynetest.Tap(f.tab.popup.message)
-	fynetest.Tap(f.tab.popup.more)
+	fynetest.Tap(nodeCardOf(f.tab).details)
+	fynetest.Tap(nodeCardOf(f.tab).message)
+	fynetest.Tap(nodeCardOf(f.tab).more)
 
 	if !slices.Equal(calls.dispatched, []NodeAction{NodeActionInfo, NodeActionDirectMessage}) {
 		t.Fatalf("dispatched %v", calls.dispatched)
@@ -203,27 +205,28 @@ func TestMapPopup_UpdatesLive(t *testing.T) {
 	t.Cleanup(func() { startMapAgeTimer = previous })
 	f.clickPin(popupTestNode)
 	popup := f.tab.popup
-	f.window.Canvas().Focus(popup.details)
+	card := nodeCardOf(f.tab)
+	f.window.Canvas().Focus(card.details)
 	height := popup.Size().Height
 
 	level := uint32(15)
 	node.LongName, node.BatteryLevel = "After", &level
 	f.tab.showNodes([]domain.Node{node})
 
-	if f.tab.popup != popup || popup.name.Text != "After" || !popup.battery.object.Visible() {
-		t.Fatalf("the card shows %q", popup.name.Text)
+	if f.tab.popup != popup || card.name.Text != "After" || !card.battery.object.Visible() {
+		t.Fatalf("the card shows %q", card.name.Text)
 	}
 	if popup.Size().Height <= height {
 		t.Fatal("the card did not grow for the new row")
 	}
-	if f.window.Canvas().Focused() != fyne.Focusable(popup.details) {
+	if f.window.Canvas().Focused() != fyne.Focusable(card.details) {
 		t.Fatal("the update lost the focus")
 	}
 
 	f.clock = f.clock.Add(3 * time.Minute)
 	timers[len(timers)-1]()
-	if popup.heard.text.Text != "3 min ago" || len(timers) < 2 {
-		t.Fatalf("last heard %q after the tick, %d timers", popup.heard.text.Text, len(timers))
+	if card.heard.text.Text != "3 min ago" || len(timers) < 2 {
+		t.Fatalf("last heard %q after the tick, %d timers", card.heard.text.Text, len(timers))
 	}
 }
 
@@ -231,15 +234,15 @@ func TestMapPopup_ClosesWithItsNodeAndWithTheTab(t *testing.T) {
 	f, _ := popupFixture(t)
 	f.clickPin(popupTestNode)
 	f.tab.showNodes(nil)
-	if f.tab.popup != nil || f.tab.selectedNode != "" {
+	if f.tab.popup != nil || f.tab.selected != (mapSelection{}) {
 		t.Fatal("the popup outlived its node")
 	}
 
 	f.tab.showNodes([]domain.Node{testMapNode(popupTestNode, testMapPlace)})
 	f.clickPin(popupTestNode)
-	f.window.Canvas().Focus(f.tab.popup.details)
+	f.window.Canvas().Focus(nodeCardOf(f.tab).details)
 	f.tab.Hide()
-	if f.tab.popup != nil || f.tab.selectedNode != "" || f.window.Canvas().Focused() != nil {
+	if f.tab.popup != nil || f.tab.selected != (mapSelection{}) || f.window.Canvas().Focused() != nil {
 		t.Fatal("leaving the tab left the popup or its focus")
 	}
 }
@@ -247,7 +250,7 @@ func TestMapPopup_ClosesWithItsNodeAndWithTheTab(t *testing.T) {
 func TestMapPopup_HidesWithItsPin(t *testing.T) {
 	f, _ := popupFixture(t)
 	f.clickPin(popupTestNode)
-	f.window.Canvas().Focus(f.tab.popup.details)
+	f.window.Canvas().Focus(nodeCardOf(f.tab).details)
 
 	f.drag(fyne.NewPos(20, 500), fyne.NewDelta(2000, 0))
 	if f.popupShown() || f.tab.popup == nil {
@@ -398,7 +401,7 @@ func TestMapShowNode_BeforeTheTabIsLaidOut(t *testing.T) {
 	if view != mapwidgets.NewViewport(testMapPlace, nodePositionLinkPreciseZoom) {
 		t.Fatalf("view %+v", view)
 	}
-	if tab.popup == nil || tab.selectedNode != popupTestNode || tab.pins[popupTestNode].hidden {
+	if tab.popup == nil || tab.selected != nodeSelection(popupTestNode) || tab.pins[popupTestNode].hidden {
 		t.Fatal("no popup of the old node")
 	}
 	// A later position doesn't take the view.
@@ -438,12 +441,12 @@ func TestMapPopup_FollowsTheTheme(t *testing.T) {
 	t.Cleanup(func() { app.Settings().SetTheme(previous) })
 	app.Settings().SetTheme(nodesAppearanceTestTheme(theme.VariantDark))
 	f.clickPin(popupTestNode)
-	dark := toNRGBA(f.tab.popup.name.look().first)
+	dark := toNRGBA(nodeCardOf(f.tab).name.look().first)
 
 	app.Settings().SetTheme(nodesAppearanceTestTheme(theme.VariantLight))
 	f.tab.applyThemeVariant(theme.VariantLight)
 
-	if f.popupShown() && toNRGBA(f.tab.popup.name.drawn.first) == dark {
+	if f.popupShown() && toNRGBA(nodeCardOf(f.tab).name.drawn.first) == dark {
 		t.Fatal("the card kept the old colors")
 	}
 }
@@ -478,7 +481,7 @@ func TestMainViewShowOnMap(t *testing.T) {
 	mapTab := view.sidebar.tabs["Map"].(*mapTabWidget)
 	assertShown := func(from string) {
 		t.Helper()
-		if !mapTab.Visible() || mapTab.popup == nil || mapTab.popup.nodeID != popupTestNode {
+		if !mapTab.Visible() || mapTab.popup == nil || mapTab.popup.item != nodeSelection(popupTestNode) {
 			t.Fatalf("%s: the node is not shown on the map", from)
 		}
 		if window.Canvas().Focused() != fyne.Focusable(mapTab.input) {
@@ -659,7 +662,7 @@ func TestMapEscapeWithNothingFocused(t *testing.T) {
 
 func TestMapOverviewChatLeavesNoFocusOnTheCard(t *testing.T) {
 	view, ui, window, mapTab := mapAppView(t)
-	details := mapTab.popup.details
+	details := nodeCardOf(mapTab).details
 	window.Canvas().Focus(details)
 	details.KeyDown(&fyne.KeyEvent{Name: fyne.KeyReturn})
 	details.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
@@ -684,7 +687,7 @@ func TestMapOverviewChatLeavesNoFocusOnTheCard(t *testing.T) {
 func TestMapPopup_NodeGoneUnderADialog(t *testing.T) {
 	f, calls := popupFixture(t)
 	f.clickPin(popupTestNode)
-	details := f.tab.popup.details
+	details := nodeCardOf(f.tab).details
 	f.window.Canvas().Focus(details)
 	dialog := widget.NewModalPopUp(widget.NewLabel("above"), f.window.Canvas())
 	dialog.Show()
@@ -712,7 +715,7 @@ func TestMapShowNode_MakesRoomInASmallTab(t *testing.T) {
 	f.settle()
 
 	assertInside(t, f)
-	pin, size, _ := f.tab.pinRect(popupTestNode)
+	pin, size, _ := f.tab.itemRect(nodeSelection(popupTestNode))
 	card, cardSize := f.tab.popup.Position(), f.tab.popup.Size()
 	if card.Y+cardSize.Height > pin.Y && card.Y < pin.Y+size.Height &&
 		card.X+cardSize.Width > pin.X && card.X < pin.X+size.Width {
@@ -767,7 +770,7 @@ func TestMapPopup_PressOnAButtonStopsAPan(t *testing.T) {
 	f.clickPin(popupTestNode)
 	f.tab.panBy(50, 0)
 	f.runFrame()
-	details := f.tab.popup.details
+	details := nodeCardOf(f.tab).details
 
 	details.MouseDown(primaryAt(fyne.NewPos(5, 5)))
 	view := f.tab.motion.View()
@@ -788,19 +791,20 @@ func TestMapPopup_ShortDragOnAButtonIsAClick(t *testing.T) {
 	f, calls := popupFixture(t)
 	f.clickPin(popupTestNode)
 	popup := f.tab.popup
+	card := nodeCardOf(f.tab)
 	drag := func(leave bool) {
-		popup.details.MouseDown(primaryAt(fyne.NewPos(5, 5)))
+		card.details.MouseDown(primaryAt(fyne.NewPos(5, 5)))
 		popup.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(3, 0)})
 		if leave {
-			popup.details.MouseOut()
+			card.details.MouseOut()
 		}
 		popup.MouseUp(primaryAt(fyne.NewPos(5, 5)))
 		popup.DragEnd()
 	}
 
 	drag(false)
-	if !slices.Equal(calls.dispatched, []NodeAction{NodeActionInfo}) || popup.details.pressed {
-		t.Fatalf("dispatched %v, pressed %v", calls.dispatched, popup.details.pressed)
+	if !slices.Equal(calls.dispatched, []NodeAction{NodeActionInfo}) || card.details.pressed {
+		t.Fatalf("dispatched %v, pressed %v", calls.dispatched, card.details.pressed)
 	}
 	drag(true)
 	if len(calls.dispatched) != 1 {
