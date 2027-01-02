@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/skobkin/meshgo/internal/bus"
 	"github.com/skobkin/meshgo/internal/radio"
@@ -32,6 +33,8 @@ type Service struct {
 	wake    chan struct{}
 	// activity tells about the data which goes to and from the broker.
 	activity bus.Activity
+	// confirmed has the packets whose gateway is still to be published.
+	confirmed chan busmsg.GatewayPacket
 
 	mu        sync.Mutex
 	allowed   bool
@@ -55,6 +58,8 @@ func NewService(logger *slog.Logger, node NodeSender, allowed bool) *Service {
 		dial:    pahoDialer{timeout: dialTimeout}.dial,
 		changes: make(chan struct{}, 1),
 		wake:    make(chan struct{}, 1),
+
+		confirmed: make(chan busmsg.GatewayPacket, 16),
 	}
 }
 
@@ -75,6 +80,11 @@ func (s *Service) Start(ctx context.Context, messageBus bus.MessageBus) {
 					return
 				}
 				messageBus.Publish(bus.TopicMQTTProxyStatus, busmsg.MQTTProxyStatusChanged{})
+			case packet := <-s.confirmed:
+				if ctx.Err() != nil {
+					return
+				}
+				messageBus.Publish(bus.TopicGatewayPacket, packet)
 			}
 		}
 	}()
@@ -169,8 +179,28 @@ func (s *Service) handleFrame(frame radio.DecodedFrame) {
 			s.reconcile()
 		})
 	}
+	if frame.Heard != nil && frame.Heard.ViaMQTT {
+		s.confirmGateway(*frame.Heard)
+	}
 	if frame.MQTTProxyMessage != nil {
 		s.fromNode(frame.MQTTProxyMessage)
+	}
+}
+
+// confirmGateway tells which gateway a packet came from, if it came through us.
+func (s *Service) confirmGateway(packet busmsg.PacketHeard) {
+	current := s.wanted()
+	if current == nil {
+		return
+	}
+	gateway, ok := current.gateways.take(packet.From, packet.ID, time.Now())
+	if !ok {
+		return
+	}
+	select {
+	case s.confirmed <- busmsg.GatewayPacket{Gateway: gateway, From: packet.From, At: packet.At}:
+	default:
+		// It only drives a picture.
 	}
 }
 

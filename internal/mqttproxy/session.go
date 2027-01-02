@@ -42,6 +42,7 @@ type session struct {
 
 	toBroker *queue[brokerMessage]
 	toNode   *queue[*generated.MqttClientProxyMessage]
+	gateways uplinks
 }
 
 func newSession(
@@ -132,8 +133,15 @@ func (s *session) connect(ctx context.Context) (time.Duration, error) {
 
 // fromBroker must not block.
 func (s *session) fromBroker(message brokerMessage) {
-	if !wantedByNode(message.Payload, s.settings.NodeNum) {
+	envelope, wanted := wantedByNode(message.Payload, s.settings.NodeNum)
+	if !wanted {
 		return
+	}
+	// Before the message is queued, as the node can give the packet back at once.
+	packet := envelope.GetPacket()
+	gateway, ok := gatewayNum(envelope.GetGatewayId())
+	if ok && packet.GetId() != 0 && gateway != s.settings.NodeNum {
+		s.gateways.note(packet.GetFrom(), packet.GetId(), gateway, time.Now())
 	}
 	s.toNode.put(&generated.MqttClientProxyMessage{
 		Topic: message.Topic, Retained: message.Retained,

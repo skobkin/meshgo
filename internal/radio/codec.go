@@ -32,6 +32,8 @@ type DecodedFrame struct {
 	// NodeData marks data from the mesh or for the MQTT broker, also if it can't
 	// be read.
 	NodeData bool
+	// Heard is set for a live packet of another node.
+	Heard *busmsg.PacketHeard
 	// DownloadStart is set on MyInfo, with which a node starts a download.
 	DownloadStart *DownloadStart
 	// NodeInfo tells whose entry of the node database the frame has, if any.

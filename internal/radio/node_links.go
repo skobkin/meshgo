@@ -13,14 +13,21 @@ import (
 // unknownRouteSNR stands in a route for a signal which nobody noted.
 const unknownRouteSNR = math.MinInt8
 
-// decodeNodeLinks returns what a packet tells about who hears whom.
+// decodeNodeLinks returns what a packet which has waited for the app tells about
+// who hears whom.
 func decodeNodeLinks(packet *generated.MeshPacket, localNode uint32, now time.Time) []domain.NodeLink {
-	// A replay is no reception, and can be any age.
-	if isReplayShaped(packet, localNode) {
-		return nil
-	}
 	heardAt, ok := nodeLinkTime(packet, now)
 	if !ok {
+		return nil
+	}
+
+	return nodeLinksHeardAt(packet, localNode, heardAt)
+}
+
+// nodeLinksHeardAt is decodeNodeLinks for a packet whose time is known.
+func nodeLinksHeardAt(packet *generated.MeshPacket, localNode uint32, heardAt time.Time) []domain.NodeLink {
+	// A replay is no reception, and can be any age.
+	if isReplayShaped(packet, localNode) {
 		return nil
 	}
 	links := &nodeLinks{heardAt: heardAt}

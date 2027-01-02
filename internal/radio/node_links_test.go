@@ -500,3 +500,34 @@ func TestDecodeFromRadioNodeLinks(t *testing.T) {
 		t.Fatalf("expected no report, got %+v", frame.NodeLinks)
 	}
 }
+
+// A node whose clock is far behind still has links, once it can't be handing over
+// what it has kept.
+func TestDecodeFromRadioNodeLinksOfAClockFarBehind(t *testing.T) {
+	tests := []struct {
+		name       string
+		downloaded time.Duration
+		want       bool
+	}{
+		{"right after the download", time.Second, false},
+		{"later", backlogWindow + time.Second, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			codec := replayCodec(t)
+			before := time.Now()
+			codec.downloadedAt.Store(before.Add(-tt.downloaded).UnixNano())
+			rxTime := uint32(before.Add(-2 * domain.NodeLinkMaxAge).Unix()) //nolint:gosec // A time of this century.
+			packet := linkPacket(broadcastNodeNum, nil)
+			packet.HopLimit, packet.RxTime = 3, &rxTime
+
+			frame := decodePacketFrame(t, codec, packet)
+			if (frame.NodeLinks != nil) != tt.want {
+				t.Fatalf("got %+v", frame.NodeLinks)
+			}
+			if tt.want && frame.NodeLinks.Links[0].HeardAt.Before(before.Round(0)) {
+				t.Fatalf("heard at %v, before %v", frame.NodeLinks.Links[0].HeardAt, before)
+			}
+		})
+	}
+}

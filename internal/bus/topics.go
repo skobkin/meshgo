@@ -38,4 +38,8 @@ const (
 	TopicMQTTProxyStatus = "mqtt_proxy.status"
 	// TopicPacketActivity carries busmsg.PacketActivity.
 	TopicPacketActivity = "packet.activity"
+	// TopicPacketHeard carries busmsg.PacketHeard, and TopicGatewayPacket
+	// busmsg.GatewayPacket.
+	TopicPacketHeard   = "packet.heard"
+	TopicGatewayPacket = "packet.gateway"
 )

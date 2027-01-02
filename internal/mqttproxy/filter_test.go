@@ -57,7 +57,7 @@ func TestWantedByNode(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			if got := wantedByNode(tt.payload, testNodeNum); got != tt.want {
+			if _, got := wantedByNode(tt.payload, testNodeNum); got != tt.want {
 				t.Fatalf("got %v, want %v", got, tt.want)
 			}
 		})

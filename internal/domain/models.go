@@ -59,6 +59,9 @@ type ChatMessage struct {
 	StatusReason string
 	At           time.Time
 	MetaJSON     string
+	// Delayed is set on a message which the node had kept while the app was away.
+	// It is not stored.
+	Delayed bool
 	// ReplacesDeviceMessageID is set on a published new attempt to send a failed
 	// message: the packet ID that one has. It is not stored.
 	ReplacesDeviceMessageID string

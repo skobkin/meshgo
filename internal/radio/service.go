@@ -723,6 +723,10 @@ func (s *Service) handleFrame(ctx context.Context, payload []byte) {
 	if decoded.NodeTelemetryUpdate != nil {
 		s.bus.Publish(bus.TopicNodeTelemetry, *decoded.NodeTelemetryUpdate)
 	}
+	// After the node's data, which can put a new node on the map.
+	if decoded.Heard != nil {
+		s.bus.Publish(bus.TopicPacketHeard, *decoded.Heard)
+	}
 	if decoded.Channels != nil {
 		s.bus.Publish(bus.TopicChannels, *decoded.Channels)
 	}

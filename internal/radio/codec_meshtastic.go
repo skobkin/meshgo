@@ -32,6 +32,9 @@ type MeshtasticCodec struct {
 	heartbeatID  atomic.Uint32
 	channels     *channelTitles
 	mqttProxy    mqttProxyCollector
+	// downloadedAt is when the latest download was completed, in Unix
+	// nanoseconds, or 0 while none is.
+	downloadedAt atomic.Int64
 }
 
 func NewMeshtasticCodec() (*MeshtasticCodec, error) {
@@ -303,6 +306,7 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 		// A node starts sending its config with this.
 		c.channels.reset()
 		c.mqttProxy.reset()
+		c.downloadedAt.Store(0)
 		out.DownloadStart = &DownloadStart{NodesTotal: int(my.GetNodedbCount())}
 		if my.GetMyNodeNum() != 0 {
 			c.localNodeNum.Store(my.GetMyNodeNum())
@@ -329,6 +333,7 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 		download := c.channels.takeDownload()
 		if expected != 0 && configID == expected {
 			out.WantConfigReady = true
+			c.downloadedAt.Store(now.UnixNano())
 			out.ChannelDownload = download
 			out.MQTTProxySetup = c.mqttProxy.setup(c.localNodeNum.Load())
 		}
@@ -366,7 +371,15 @@ func (c *MeshtasticCodec) DecodeFromRadio(payload []byte) (DecodedFrame, error) 
 	}
 
 	if packet := wire.GetPacket(); packet != nil {
-		decodePacket(packet, now, c.localNodeNum.Load(), &out)
+		localNode := c.localNodeNum.Load()
+		backlog := c.isBacklog(packet, now)
+		if !backlog {
+			out.Heard = heardPacket(packet, localNode, now)
+		}
+		decodePacket(packet, now, localNode, backlog, &out)
+		if out.TextMessage != nil {
+			out.TextMessage.Delayed = backlog
+		}
 	}
 
 	return out, nil
@@ -392,9 +405,44 @@ func isDownloadFrame(wire *generated.FromRadio) bool {
 	}
 }
 
-func decodePacket(packet *generated.MeshPacket, now time.Time, localNode uint32, out *DecodedFrame) {
+// heardPacket is nil for our own packets and for replays.
+func heardPacket(packet *generated.MeshPacket, localNode uint32, now time.Time) *busmsg.PacketHeard {
+	from := packet.GetFrom()
+	if from == 0 || from == localNode || isReplayShaped(packet, localNode) {
+		return nil
+	}
+
+	return &busmsg.PacketHeard{
+		From: from, ID: packet.GetId(), At: now,
+		ViaMQTT: fromBroker(packet),
+	}
+}
+
+// fromBroker reports whether the node itself got the packet from a broker. A
+// rebroadcast of one keeps via_mqtt. Older firmware names no transport, and gives
+// rx_rssi only for what it has received over the air.
+func fromBroker(packet *generated.MeshPacket) bool {
+	if !packet.GetViaMqtt() {
+		return false
+	}
+	transport := packet.GetTransportMechanism()
+
+	return transport == generated.MeshPacket_TRANSPORT_MQTT ||
+		transport == generated.MeshPacket_TRANSPORT_INTERNAL && packet.RxRssi == nil
+}
+
+// decodePacket reads a packet into out. backlog tells that the node has kept it
+// while the app was away.
+func decodePacket(packet *generated.MeshPacket, now time.Time, localNode uint32, backlog bool, out *DecodedFrame) {
 	// Before the check below, as a direct reception needs no content.
-	if links := decodeNodeLinks(packet, localNode, now); len(links) > 0 {
+	var links []domain.NodeLink
+	if backlog {
+		links = decodeNodeLinks(packet, localNode, now)
+	} else {
+		// Heard now, also if the clock of the node is far behind.
+		links = nodeLinksHeardAt(packet, localNode, now.Round(0))
+	}
+	if len(links) > 0 {
 		out.NodeLinks = &domain.NodeLinkReport{Links: links, ReceivedAt: now}
 	}
 	decoded := packet.GetDecoded()

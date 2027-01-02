@@ -260,3 +260,23 @@ type PacketActivity struct {
 	// At is when it happened.
 	At time.Time
 }
+
+// PacketHeard tells that a packet of another node has just arrived, also one
+// which can't be decrypted. What a node replays, or keeps in its database, is no
+// such packet.
+type PacketHeard struct {
+	From uint32
+	// ID is the packet's, or zero.
+	ID uint32
+	// ViaMQTT means that the node got it from a broker, not over the air.
+	ViaMQTT bool
+	At      time.Time
+}
+
+// GatewayPacket tells which gateway uplinked a packet which the node has then
+// received through the MQTT proxy. The node itself doesn't keep it.
+type GatewayPacket struct {
+	Gateway uint32
+	From    uint32
+	At      time.Time
+}
