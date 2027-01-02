@@ -100,7 +100,7 @@ func experimentalSettingsTab(t *testing.T, goos string) *settingsTabWidget {
 	fynetest.NewTempApp(t)
 	cfg := config.Default()
 	cfg.Connection.Transport = config.TransportBluetooth
-	// Behind the testing flag the row also has the button for the system settings.
+	// Shows the Bluetooth settings without Platform.BluetoothEnabled.
 	cfg.Connection.BluetoothTestingEnabled = true
 
 	return newSettingsTab(RuntimeDependencies{
@@ -112,8 +112,7 @@ func experimentalSettingsTab(t *testing.T, goos string) *settingsTabWidget {
 func TestExperimentalBluetoothMarkDependsOnTheSystem(t *testing.T) {
 	for goos, want := range map[string]bool{"windows": true, "linux": false} {
 		tab := experimentalSettingsTab(t, goos)
-		// The mark comes after both buttons.
-		mark := mustFindMarkBeside(t, tab, mustFindButtonByText(t, tab, openBluetoothSettingsText))
+		mark := mustFindMarkBeside(t, tab, mustFindButtonByText(t, tab, "Choose node..."))
 		if mark.Visible() != want {
 			t.Errorf("%s: visible %t, want %t", goos, mark.Visible(), want)
 		}

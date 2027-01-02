@@ -16,7 +16,7 @@ import (
 )
 
 func TestWinBLEBluetoothScannerDevices(t *testing.T) {
-	service := bluetoothutil.MeshtasticServiceUUID().String()
+	service := bluetoothutil.MeshtasticServiceUUID
 	tests := []struct {
 		name  string
 		heard winble.Advertisement

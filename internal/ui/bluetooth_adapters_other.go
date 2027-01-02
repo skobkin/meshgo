@@ -4,12 +4,7 @@ package ui
 
 import "context"
 
-// Connecting is not reliable enough here yet, and pairing is not implemented.
 const bluetoothEnabled = false
 
-// The Bluetooth library can't choose an adapter here.
+// There are no adapters to choose from without Bluetooth support.
 var listBluetoothAdapters func(ctx context.Context) ([]BluetoothAdapter, error)
-
-func resolveBluetoothAdapterID(_ context.Context, id string) (string, error) {
-	return id, nil
-}

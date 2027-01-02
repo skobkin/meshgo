@@ -76,10 +76,6 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 	bluetoothAvailable := func(testingEnabled bool) bool {
 		return dep.Platform.BluetoothEnabled || testingEnabled
 	}
-	bluetoothStatusText := bluetoothPairingHint
-	if dep.Platform.BluetoothEnabled {
-		bluetoothStatusText = ""
-	}
 	transportSelect := widget.NewSelect(transportOptions(bluetoothAvailable(current.Connection.BluetoothTestingEnabled)), nil)
 	transportSelect.SetSelected(transportOptionFromType(normalizeTransportForOptions(
 		current.Connection.Transport,
@@ -303,11 +299,6 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		if next == config.TransportSerial {
 			refreshPorts()
 		}
-		if next == config.TransportBluetooth {
-			status.SetText(bluetoothStatusText)
-
-			return
-		}
 		status.SetText("")
 	}
 	bluetoothTestingEnabledCheck.OnChanged = func(enabled bool) {
@@ -317,11 +308,6 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		setTransportFields(selected, enabled)
 		if selected == config.TransportSerial {
 			refreshPorts()
-		}
-		if selected == config.TransportBluetooth {
-			status.SetText(bluetoothStatusText)
-
-			return
 		}
 		status.SetText("")
 	}
@@ -380,11 +366,6 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		setTransportFields(selected, next.Connection.BluetoothTestingEnabled)
 		if selected == config.TransportSerial {
 			refreshPorts()
-		}
-		if selected == config.TransportBluetooth {
-			status.SetText(bluetoothStatusText)
-
-			return
 		}
 		status.SetText("")
 	}

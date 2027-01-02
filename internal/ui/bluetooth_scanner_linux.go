@@ -45,7 +45,7 @@ func (bluezBluetoothScanner) Scan(ctx context.Context, adapterID string, onDevic
 }
 
 func scanDeviceFromBlueZ(advertisement bluez.Advertisement) DiscoveredBluetoothDevice {
-	service := bluetoothutil.MeshtasticServiceUUID().String()
+	service := bluetoothutil.MeshtasticServiceUUID
 
 	return DiscoveredBluetoothDevice{
 		Name:    strings.TrimSpace(advertisement.Name),

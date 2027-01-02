@@ -44,7 +44,7 @@ func (s *winBLEBluetoothScanner) Scan(ctx context.Context, _ string, onDevice fu
 }
 
 func scanDeviceFromAdvertisement(advertisement winble.Advertisement) DiscoveredBluetoothDevice {
-	service := bluetoothutil.MeshtasticServiceUUID().String()
+	service := bluetoothutil.MeshtasticServiceUUID
 
 	return DiscoveredBluetoothDevice{
 		Name:    strings.TrimSpace(advertisement.Name),
