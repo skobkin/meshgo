@@ -187,7 +187,10 @@ func TestBluezTransportPairing(t *testing.T) {
 		{name: "new pairing", pairing: bluezfake.NodePairing{PIN: pin}, prompter: fakePrompter{passkey: passkey}, passkeys: 1},
 		{name: "existing pairing", pairing: bluezfake.NodePairing{PIN: pin, PairedWithPIN: true}, background: true},
 		{name: "no PIN", background: true},
-		{name: "no PIN and no pairing", pairing: bluezfake.NodePairing{RejectsPairing: true}, background: true},
+		{
+			name: "refused pairing", pairing: bluezfake.NodePairing{RejectsPairing: true},
+			background: true, want: bluez.ErrPairingFailed,
+		},
 		{
 			name: "background attempt asks nothing", pairing: bluezfake.NodePairing{PIN: pin},
 			prompter: fakePrompter{passkey: passkey}, background: true, want: ErrPairingNeeded, wantPause: true,
@@ -314,6 +317,34 @@ func TestBluezTransportDoesNotSkipPairingAfterLostConnection(t *testing.T) {
 	}
 	if service.Calls("Connect") != 0 {
 		t.Fatal("connected without pairing")
+	}
+}
+
+// BlueZ may keep a read which an unpaired node didn't answer, and crash on the
+// next one.
+func TestBluezTransportDoesNotConnectAfterFailedPairing(t *testing.T) {
+	for name, pairing := range map[string]bluezfake.NodePairing{
+		"refused":  {RejectsPairing: true},
+		"canceled": {CancelsPairing: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			service := bluezfake.Start(t)
+			node := newBluezNode()
+			node.NodePairing = pairing
+			service.AddNode(node)
+			tr := newBluezTransport(defaultBluezLimits)
+
+			userAction := new(UserActionError)
+			if err := tr.Connect(t.Context()); !errors.Is(err, bluez.ErrPairingFailed) || errors.As(err, &userAction) {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if service.Calls("Connect") != 0 || service.Calls("ReadValue char0003") != 0 {
+				t.Fatal("connected without pairing")
+			}
+			if service.Flag(node, "Connected") {
+				t.Fatal("the node was left connected")
+			}
+		})
 	}
 }
 

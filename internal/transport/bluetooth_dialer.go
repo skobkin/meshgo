@@ -464,7 +464,7 @@ func (d *pairingDialer) pair(ctx context.Context, device bluetoothDevice, state 
 
 	switch class := d.backend.classify(err); {
 	case class == bluetoothErrorPairingUnavailable:
-		// Normal for a node without a PIN. If it does need a pairing, the access check
+		// Normal on Windows for a node without a PIN. If it does need a pairing, the access check
 		// finds that out.
 		d.logger.Info("pairing is not available, connecting without it", "error", err)
 

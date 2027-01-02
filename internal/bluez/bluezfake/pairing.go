@@ -30,6 +30,8 @@ type NodePairing struct {
 	// RejectsPairing makes the node refuse to pair before a PIN is requested. The
 	// connection stays open, but BlueZ is going to close it.
 	RejectsPairing bool
+	// CancelsPairing makes BlueZ cancel the pairing before a PIN is requested.
+	CancelsPairing bool
 	// PairLosesConnection makes the connection fail before pairing starts.
 	PairLosesConnection bool
 	// ForgotPairing makes the node reject connections with the existing pairing.
@@ -87,6 +89,9 @@ func (m deviceMethods) Pair(sender dbus.Sender) *dbus.Error {
 	}
 	if m.node.PairLosesConnection {
 		return bluezError("Failed", "Software caused connection abort")
+	}
+	if m.node.CancelsPairing {
+		return bluezError("AuthenticationCanceled", "Authentication Canceled")
 	}
 	if m.node.RejectsPairing {
 		m.s.connect(m.node)

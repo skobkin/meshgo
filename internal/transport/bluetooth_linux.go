@@ -48,10 +48,7 @@ func (b *bluezBackend) openSession(ctx context.Context) (bluetoothSession, error
 }
 
 func (b *bluezBackend) classify(err error) bluetoothErrorClass {
-	unavailable := new(bluez.PairingUnavailableError)
 	switch {
-	case errors.As(err, &unavailable):
-		return bluetoothErrorPairingUnavailable
 	case errors.Is(err, bluez.ErrPairingRejected), errors.Is(err, bluez.ErrPairingTimeout):
 		return bluetoothErrorPairingNeedsUser
 	case errors.Is(err, bluez.ErrAccessDenied):

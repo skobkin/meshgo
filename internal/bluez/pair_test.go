@@ -26,14 +26,12 @@ func waitForEnd(ctx context.Context) (uint32, error) {
 }
 
 func TestPair(t *testing.T) {
-	unavailable := new(PairingUnavailableError)
 	tests := []struct {
 		name      string
 		pairing   bluezfake.NodePairing
 		ask       PasskeyFunc
 		limit     time.Duration
 		want      error // checked with errors.Is
-		wantNoPIN bool  // expects a PairingUnavailableError
 		wantAsked bool
 	}{
 		{name: "right PIN", pairing: bluezfake.NodePairing{PIN: "001234"}, ask: answer(1234), wantAsked: true},
@@ -52,7 +50,8 @@ func TestPair(t *testing.T) {
 			ask: waitForEnd, limit: 100 * time.Millisecond, want: ErrPairingTimeout, wantAsked: true,
 		},
 		{name: "no PIN"},
-		{name: "no PIN and no pairing", pairing: bluezfake.NodePairing{RejectsPairing: true}, wantNoPIN: true},
+		{name: "no PIN and no pairing", pairing: bluezfake.NodePairing{RejectsPairing: true}, want: ErrPairingFailed},
+		{name: "canceled before the PIN", pairing: bluezfake.NodePairing{CancelsPairing: true}, want: ErrPairingFailed},
 		{name: "already paired", pairing: bluezfake.NodePairing{PIN: "001234", PairedWithPIN: true}},
 		{
 			name:    "BlueZ never replies",
@@ -86,12 +85,7 @@ func TestPair(t *testing.T) {
 
 				return tc.ask(ctx)
 			})
-			switch {
-			case tc.wantNoPIN:
-				if !errors.As(err, &unavailable) {
-					t.Fatalf("unexpected error: %v", err)
-				}
-			case !errors.Is(err, tc.want):
+			if !errors.Is(err, tc.want) {
 				t.Fatalf("got error %v, want %v", err, tc.want)
 			}
 			if (asked == 1) != tc.wantAsked || asked > 1 {
@@ -153,6 +147,29 @@ func TestForget(t *testing.T) {
 		}
 		if service.Known(node) != stuck {
 			t.Fatalf("stuck pairing %t: node known: %t", stuck, service.Known(node))
+		}
+	}
+}
+
+// Only a failure of the pairing itself counts towards asking the user for help.
+func TestPairErrorClasses(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{name: "org.bluez.Error.AuthenticationFailed", want: true},
+		{name: "org.bluez.Error.AuthenticationCanceled", want: true},
+		{name: errorInProgress, want: true},
+		{name: errorFailed},
+		{name: errorAttemptFailed},
+		{name: errorNotReady},
+		{name: errorServiceUnknown},
+		{name: errorUnknownObject},
+	}
+	for _, tc := range tests {
+		err := pairError(t.Context(), dbus.Error{Name: tc.name}, &agent{})
+		if got := errors.Is(err, ErrPairingFailed); got != tc.want {
+			t.Errorf("%s: failed pairing is %t, want %t: %v", tc.name, got, tc.want, err)
 		}
 	}
 }
