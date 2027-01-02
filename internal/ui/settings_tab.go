@@ -473,7 +473,7 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 		switch {
 		case dep.Data.CurrentConfig != nil:
 			icon = dep.Data.CurrentConfig().UI.ApplicationIcon
-		case err == nil || isAutostartWarning(err):
+		case err == nil || isSaveWarning(err):
 			icon = saved.UI.ApplicationIcon
 		default:
 			return
@@ -498,6 +498,17 @@ func newSettingsTab(dep RuntimeDependencies, connStatus fyne.CanvasObject) *sett
 	showSaveResult := func(cfg config.AppConfig, err error) {
 		applyStoredIcon(&cfg, err)
 		if err != nil {
+			// First, as it may come together with an autostart warning, which would
+			// hide it.
+			var logWarning *app.LoggingWarning
+			if errors.As(err, &logWarning) {
+				settingsLogger.Info("settings saved with warning", "warning", err.Error())
+				applySavedConfigState(cfg, "Saved with warning: "+strings.ReplaceAll(err.Error(), "\n", "; "))
+				notifySaved(cfg)
+
+				return
+			}
+
 			var devWarning *app.AutostartDevBuildSkipWarning
 			if errors.As(err, &devWarning) {
 				settingsLogger.Info("settings saved with dev-build autostart skip", "autostart_enabled", devWarning.Enabled)
@@ -841,12 +852,13 @@ func newSettingsSubTabPage(tooltips *widgets.HoverTooltipManager, content ...fyn
 	return newTooltipScroll(tooltips, container.NewPadded(page))
 }
 
-// isAutostartWarning reports an error of a save which has stored the settings.
-func isAutostartWarning(err error) bool {
+// isSaveWarning reports an error of a save which has stored the settings.
+func isSaveWarning(err error) bool {
+	var logWarning *app.LoggingWarning
 	var devWarning *app.AutostartDevBuildSkipWarning
 	var warning *app.AutostartSyncWarning
 
-	return errors.As(err, &devWarning) || errors.As(err, &warning)
+	return errors.As(err, &logWarning) || errors.As(err, &devWarning) || errors.As(err, &warning)
 }
 
 func historyLimitOptionLabels() []string {

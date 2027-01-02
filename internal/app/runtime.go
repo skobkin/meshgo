@@ -111,7 +111,7 @@ func Initialize(parent context.Context) (*Runtime, error) {
 	}
 
 	logMgr := logging.NewManager()
-	if err := logMgr.Configure(cfg.Logging, paths.LogFile); err != nil {
+	if err := configureStartupLogging(logMgr, cfg.Logging, paths.LogFile); err != nil {
 		_ = logMgr.Close()
 		cancel()
 
@@ -243,6 +243,22 @@ func Initialize(parent context.Context) (*Runtime, error) {
 	return rt, nil
 }
 
+// configureStartupLogging is Configure for the start of the app, which a log
+// file that can't be opened must not stop. It then logs to stdout only.
+func configureStartupLogging(logMgr *logging.Manager, cfg config.LoggingConfig, path string) error {
+	fileErr := logMgr.Configure(cfg, path)
+	if fileErr == nil {
+		return nil
+	}
+	cfg.LogToFile = false
+	if err := logMgr.Configure(cfg, path); err != nil {
+		return err
+	}
+	slog.Warn("configure logging on startup, logging to stdout only", "log_file", path, "error", fileErr)
+
+	return nil
+}
+
 func (r *Runtime) captureConnStatus(ctx context.Context, sub bus.Subscription) {
 	for {
 		select {
@@ -298,7 +314,21 @@ func (r *Runtime) CurrentConfig() config.AppConfig {
 	return cfg
 }
 
-func (r *Runtime) SaveAndApplyConfig(cfg config.AppConfig) error {
+// LoggingWarning signals that the config was saved and applied, but not the
+// logging settings.
+type LoggingWarning struct {
+	Err error
+}
+
+func (w *LoggingWarning) Error() string {
+	return "logging settings not applied: " + w.Err.Error()
+}
+
+func (w *LoggingWarning) Unwrap() error {
+	return w.Err
+}
+
+func (r *Runtime) SaveAndApplyConfig(cfg config.AppConfig) (err error) {
 	cfg.FillMissingDefaults()
 	if err := cfg.Validate(); err != nil {
 		return err
@@ -319,8 +349,13 @@ func (r *Runtime) SaveAndApplyConfig(cfg config.AppConfig) error {
 	}
 	r.mu.Unlock()
 
-	if err := r.Core.LogManager.Configure(cfg.Logging, r.Core.Paths.LogFile); err != nil {
-		return err
+	// A log file which can't be opened must not keep the connection from being
+	// applied, so this is reported at the end.
+	if logErr := r.Core.LogManager.Configure(cfg.Logging, r.Core.Paths.LogFile); logErr != nil {
+		slog.Warn("configure logging after save", "log_file", r.Core.Paths.LogFile, "error", logErr)
+		defer func() {
+			err = errors.Join(&LoggingWarning{Err: logErr}, err)
+		}()
 	}
 
 	connectionChanged := cfg.Connection != prevConnection

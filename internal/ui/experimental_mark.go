@@ -47,9 +47,8 @@ var (
 const (
 	experimentalMarkTitle = "Experimental"
 	// The log hint is needed: by default there is no log file and no debug output.
-	// So is the restart: loggers made at the start keep the previous settings.
 	experimentalMarkAdvice = "It may not work as expected. Please report problems with a debug log: " +
-		"in App > Maintenance set Log Level to debug, turn on \"Log to file\", press Save and restart MeshGo. " +
+		"in App > Maintenance set Log Level to debug, turn on \"Log to file\", press Save. " +
 		"To report, open the Source link in App > About."
 	experimentalMarkEmoji                   = "🛠️"
 	experimentalMarkPictureSize     float32 = 18

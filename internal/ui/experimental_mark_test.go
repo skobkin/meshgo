@@ -297,11 +297,15 @@ func TestExperimentalMarkTooltipOnHover(t *testing.T) {
 	shown := strings.Join(renderedTexts(f.layer), " ")
 	for _, want := range []string{
 		"Experimental", experimentalMQTTProxy.status, "It may not work as expected.", `turn on "Log to file"`,
-		"restart MeshGo.", "open the Source link in App > About.",
+		"press Save.", "open the Source link in App > About.",
 	} {
 		if !strings.Contains(shown, want) {
 			t.Errorf("no %q in %q", want, shown)
 		}
+	}
+	// A changed log level applies at once.
+	if strings.Contains(shown, "restart") {
+		t.Errorf("a restart is still advised: %q", shown)
 	}
 	f.mark.MouseMoved(event)
 	f.open(t, true)

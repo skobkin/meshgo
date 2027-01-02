@@ -2,30 +2,14 @@ package logging
 
 import (
 	"bytes"
-	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/skobkin/meshgo/internal/config"
 )
-
-func TestFanoutWriter_ContinuesWhenOneDestinationFails(t *testing.T) {
-	var dst bytes.Buffer
-	w := newFanoutWriter(errorWriter{err: errors.New("broken stdout")}, &dst)
-
-	n, err := w.Write([]byte("test"))
-	if err != nil {
-		t.Fatalf("write returned error: %v", err)
-	}
-	if n != len("test") {
-		t.Fatalf("unexpected bytes written: got %d, want %d", n, len("test"))
-	}
-	if got := dst.String(); got != "test" {
-		t.Fatalf("unexpected destination contents: got %q", got)
-	}
-}
 
 func TestManagerConfigure_LogFileStillReceivesLogsWhenStdoutFails(t *testing.T) {
 	origDefault := slog.Default()
@@ -191,10 +175,97 @@ func TestManagerConfigure_AgainRecreatesADeletedFile(t *testing.T) {
 	}
 }
 
-type errorWriter struct {
-	err error
+// Services keep the loggers which they were given at the start.
+func TestManagerConfigure_LoggersMadeBeforeFollowChanges(t *testing.T) {
+	origDefault, origLevel := slog.Default(), slog.SetLogLoggerLevel(slog.LevelInfo)
+	t.Cleanup(func() {
+		slog.SetDefault(origDefault)
+		slog.SetLogLoggerLevel(origLevel)
+	})
+	logPath := filepath.Join(t.TempDir(), "app.log")
+	m := NewManager()
+	t.Cleanup(func() { _ = m.Close() })
+	service := m.Logger("service")
+	configure := func(cfg config.LoggingConfig) {
+		t.Helper()
+		if err := m.Configure(cfg, logPath); err != nil {
+			t.Fatalf("configure manager: %v", err)
+		}
+	}
+
+	// Writes go on while the settings change.
+	var writers sync.WaitGroup
+	stop := make(chan struct{})
+	writers.Go(func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				service.Info("meanwhile")
+			}
+		}
+	})
+	configure(config.LoggingConfig{Level: "info", LogToFile: true})
+	service.Debug("too early for debug")
+	configure(config.LoggingConfig{Level: "debug", LogToFile: true})
+	service.Debug("after turning on debug")
+	configure(config.LoggingConfig{Level: "error", LogToFile: true})
+	service.Warn("after turning the level up")
+	configure(config.LoggingConfig{Level: "info"})
+	service.Error("after turning the file off")
+	configure(config.LoggingConfig{Level: "info", LogToFile: true})
+	service.Info("after turning the file on again")
+	close(stop)
+	writers.Wait()
+
+	// #nosec G304 -- logPath is created from t.TempDir() in this test.
+	raw, err := os.ReadFile(filepath.Clean(logPath))
+	if err != nil {
+		t.Fatalf("read log file: %v", err)
+	}
+	for _, text := range []string{"after turning on debug", "after turning the file on again", "component=service"} {
+		if !bytes.Contains(raw, []byte(text)) {
+			t.Errorf("no %q in the file", text)
+		}
+	}
+	for _, text := range []string{"too early for debug", "after turning the level up", "after turning the file off"} {
+		if bytes.Contains(raw, []byte(text)) {
+			t.Errorf("unexpected %q in the file", text)
+		}
+	}
 }
 
-func (w errorWriter) Write(_ []byte) (int, error) {
-	return 0, w.err
+func TestManagerConfigure_FailureLeavesEverythingAsItWas(t *testing.T) {
+	origDefault, origLevel := slog.Default(), slog.SetLogLoggerLevel(slog.LevelInfo)
+	t.Cleanup(func() {
+		slog.SetDefault(origDefault)
+		slog.SetLogLoggerLevel(origLevel)
+	})
+	logPath := filepath.Join(t.TempDir(), "app.log")
+	m := NewManager()
+	t.Cleanup(func() { _ = m.Close() })
+	if err := m.Configure(config.LoggingConfig{Level: "info", LogToFile: true}, logPath); err != nil {
+		t.Fatalf("configure manager: %v", err)
+	}
+	service := m.Logger("service")
+
+	// A directory can't be opened as a log file.
+	if err := m.Configure(config.LoggingConfig{Level: "debug", LogToFile: true}, t.TempDir()); err == nil {
+		t.Fatal("a directory was taken for a log file")
+	}
+	service.Debug("debug after the failure")
+	service.Info("info after the failure")
+
+	// #nosec G304 -- logPath is created from t.TempDir() in this test.
+	raw, err := os.ReadFile(filepath.Clean(logPath))
+	if err != nil {
+		t.Fatalf("read log file: %v", err)
+	}
+	if !bytes.Contains(raw, []byte("info after the failure")) {
+		t.Errorf("the previous file is no longer written: %q", raw)
+	}
+	if bytes.Contains(raw, []byte("debug after the failure")) {
+		t.Errorf("the level has changed: %q", raw)
+	}
 }

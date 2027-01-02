@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net"
 	"path/filepath"
@@ -514,5 +515,24 @@ func TestRuntimeSaveAndApplyConfig_AppliesTheMQTTProxySetting(t *testing.T) {
 	}
 	if got := rt.Connectivity.MQTTProxy.Status().State; got != busmsg.MQTTProxyNoNode {
 		t.Fatalf("the proxy is still turned off: %s", got)
+	}
+}
+
+func TestRuntimeSaveAndApplyConfig_UnusableLogFileStillAppliesTheConnection(t *testing.T) {
+	rt := newRuntimeForSaveConfigTests(t)
+	rt.Core.Paths.LogFile = t.TempDir()
+	before := rt.Connectivity.ConnectionTransport.current()
+
+	next := rt.Core.Config
+	next.Connection.Host = "192.168.1.20"
+	next.Logging.LogToFile = true
+	err := rt.SaveAndApplyConfig(next)
+
+	var warning *LoggingWarning
+	if !errors.As(err, &warning) {
+		t.Fatalf("expected a logging warning, got %v", err)
+	}
+	if rt.Connectivity.ConnectionTransport.current() == before {
+		t.Fatal("the connection was not applied")
 	}
 }

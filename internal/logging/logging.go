@@ -14,18 +14,23 @@ import (
 
 // Manager owns app logger configuration and optional log file lifecycle.
 type Manager struct {
-	mu     sync.RWMutex
+	// mu serializes Configure and Close.
+	mu sync.Mutex
+	// All loggers share one handler for the life of the manager, so that those
+	// handed out before follow a change of the level or the file.
+	level  slog.LevelVar
+	out    *output
 	logger *slog.Logger
-	file   *os.File
 }
 
 func NewManager() *Manager {
-	m := &Manager{}
-	m.logger = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	m := &Manager{out: &output{stdout: os.Stdout}}
+	m.logger = slog.New(slog.NewTextHandler(m.out, &slog.HandlerOptions{Level: &m.level}))
 
 	return m
 }
 
+// Configure applies the level and the log file. On failure both stay as they were.
 func (m *Manager) Configure(cfg config.LoggingConfig, filePath string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -36,54 +41,85 @@ func (m *Manager) Configure(cfg config.LoggingConfig, filePath string) error {
 	}
 
 	cleanPath := filepath.Clean(filePath)
-	// Loggers made before write to the open file, so it is kept if it is still the
-	// one to use. One which was deleted or moved meanwhile isn't.
-	if m.file != nil && (!cfg.LogToFile || !isFileAt(m.file, cleanPath)) {
-		_ = m.file.Close()
-		m.file = nil
-	}
-
-	writer := io.Writer(os.Stdout)
+	var file *os.File
 	if cfg.LogToFile {
-		if m.file == nil {
+		file = m.out.current()
+		// An open file is kept if it is still the one to use. One which was
+		// deleted or moved meanwhile isn't.
+		if file == nil || !isFileAt(file, cleanPath) {
 			// #nosec G304 -- path is resolved by app runtime and points to user config dir.
-			file, err := os.OpenFile(cleanPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+			file, err = os.OpenFile(cleanPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 			if err != nil {
 				return fmt.Errorf("open log file: %w", err)
 			}
-			m.file = file
 		}
-		writer = newFanoutWriter(os.Stdout, m.file)
 	}
 
-	h := slog.NewTextHandler(writer, &slog.HandlerOptions{Level: level})
-	m.logger = slog.New(h)
+	if previous := m.out.swap(file); previous != nil && previous != file {
+		_ = previous.Close()
+	}
+	m.level.Set(level)
 	slog.SetDefault(m.logger)
 	// Loggers in package variables are made before this and write through the log
 	// package, which has a level of its own.
-	slog.SetLogLoggerLevel(level.Level())
+	slog.SetLogLoggerLevel(level)
 
 	return nil
 }
 
 func (m *Manager) Logger(component string) *slog.Logger {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
 	return m.logger.With("component", component)
 }
 
 func (m *Manager) Close() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.file != nil {
-		if err := m.file.Close(); err != nil {
-			return err
-		}
-		m.file = nil
+	if file := m.out.swap(nil); file != nil {
+		return file.Close()
 	}
 
 	return nil
+}
+
+// output writes to stdout and, if set, to the log file.
+type output struct {
+	mu     sync.Mutex
+	stdout io.Writer
+	file   *os.File
+}
+
+func (o *output) current() *os.File {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	return o.file
+}
+
+func (o *output) swap(file *os.File) (previous *os.File) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	previous, o.file = o.file, file
+
+	return previous
+}
+
+// Write succeeds if one destination takes the data: a closed stdout must not
+// keep it from the file.
+func (o *output) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	_, err := o.stdout.Write(p)
+	if o.file != nil {
+		if _, fileErr := o.file.Write(p); fileErr == nil {
+			err = nil
+		}
+	}
+	if err != nil {
+		return 0, err
+	}
+
+	return len(p), nil
 }
 
 // isFileAt tells whether the path still leads to the open file.
@@ -97,7 +133,7 @@ func isFileAt(file *os.File, path string) bool {
 	return err == nil && os.SameFile(opened, current)
 }
 
-func parseLevel(raw string) (slog.Leveler, error) {
+func parseLevel(raw string) (slog.Level, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "debug":
 		return slog.LevelDebug, nil
@@ -108,56 +144,6 @@ func parseLevel(raw string) (slog.Leveler, error) {
 	case "error":
 		return slog.LevelError, nil
 	default:
-		return nil, fmt.Errorf("unsupported log level: %q", raw)
+		return 0, fmt.Errorf("unsupported log level: %q", raw)
 	}
-}
-
-type fanoutWriter struct {
-	writers []io.Writer
-}
-
-func newFanoutWriter(writers ...io.Writer) io.Writer {
-	filtered := make([]io.Writer, 0, len(writers))
-	for _, w := range writers {
-		if w != nil {
-			filtered = append(filtered, w)
-		}
-	}
-
-	return &fanoutWriter{writers: filtered}
-}
-
-func (w *fanoutWriter) Write(p []byte) (int, error) {
-	var (
-		wroteAny bool
-		firstErr error
-	)
-
-	for _, dst := range w.writers {
-		n, err := dst.Write(p)
-		if err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
-
-			continue
-		}
-		if n != len(p) {
-			if firstErr == nil {
-				firstErr = io.ErrShortWrite
-			}
-
-			continue
-		}
-		wroteAny = true
-	}
-
-	if wroteAny {
-		return len(p), nil
-	}
-	if firstErr != nil {
-		return 0, firstErr
-	}
-
-	return len(p), nil
 }

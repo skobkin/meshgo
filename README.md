@@ -26,7 +26,7 @@ A 🛠️ next to a setting or a button marks a feature which is experimental: i
 or reach it with Tab, to read about it.
 
 Please report problems with a debug log. In **App** > **Maintenance** set **Log Level** to **debug**, turn on
-**Log to file**, press **Save**, restart MeshGo and repeat what failed. The log is `app.log` in the `meshgo` folder of
+**Log to file**, press **Save** and repeat what failed. The log is `app.log` in the `meshgo` folder of
 the system's configuration directory. To report, open the **Source** link in **App** > **About**.
 
 **Save** needs the address of a node. If the search finds none, enter it by hand first: in **IP Host**, or for Bluetooth in

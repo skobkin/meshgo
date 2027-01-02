@@ -490,6 +490,35 @@ func TestSettingsTabAutostartWarningDoesNotBlockSave(t *testing.T) {
 	}
 }
 
+func TestSettingsTabLoggingWarningSavesTheRest(t *testing.T) {
+	dep := RuntimeDependencies{
+		Data:    DataDependencies{Config: config.Default()},
+		UIHooks: synchronousUIHooks(),
+		Actions: ActionDependencies{
+			OnSave: func(config.AppConfig) error {
+				return errors.Join(
+					&app.LoggingWarning{Err: errors.New("open log file: denied")},
+					&app.AutostartSyncWarning{Err: errors.New("registry denied")},
+				)
+			},
+		},
+	}
+
+	tab := newSettingsTab(dep, widget.NewLabel(""))
+	_ = fynetest.NewTempWindow(t, tab)
+	fynetest.Tap(mustFindButtonByText(t, tab, "Save"))
+
+	got := mustFindLabelByPrefix(t, tab, "Saved with warning:").Text
+	for _, want := range []string{"open log file: denied", "autostart sync failed"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("no %q in %q", want, got)
+		}
+	}
+	if strings.Contains(got, "\n") {
+		t.Fatalf("the status has more than one line: %q", got)
+	}
+}
+
 func TestSettingsTabAutostartDevBuildSkipShowsInfoAndDoesNotBlockSave(t *testing.T) {
 	cfg := config.Default()
 	cfg.UI.Autostart.Enabled = true
